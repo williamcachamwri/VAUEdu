@@ -20,7 +20,7 @@ public struct AdmissionEndpoints: Sendable {
         }
 
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/student/admission",
             queryItems: [URLQueryItem(name: "code", value: trimmed)],
             headers: ["Accept": "application/json"]

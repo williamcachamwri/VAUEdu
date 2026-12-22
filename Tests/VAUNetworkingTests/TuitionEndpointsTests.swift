@@ -74,9 +74,11 @@ struct TuitionEndpointsTests {
         #expect(result.updatedCount == 1)
 
         let requests = await mock.requests()
+        #expect(requests[0].url.host == "portal.vau.edu.vn")
         #expect(requests[0].url.path == "/bff/v1/integrations/students/by-code/2254810128/tuition-extension")
         #expect(requests[0].url.query == "semesterId=20261")
         #expect(requests[1].method == .put)
+        #expect(requests[1].url.host == "portal.vau.edu.vn")
         #expect(requests[1].url.path == "/bff/v1/integrations/students/by-code/2254810128/tuition-extension")
         #expect(requests[1].url.query == nil)
 

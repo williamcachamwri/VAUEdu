@@ -24,12 +24,21 @@ public struct AttendanceEndpoints: Sendable {
 
     public func fetchStudentHistory() async throws -> AttendanceHistory {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/attendance/students/history",
             headers: ["Accept": "application/json"]
         )
         let response = try await client.execute(request)
-        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+
+        let payload: Any
+        do {
+            (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        } catch BFFDecodeError.missingDataField {
+            return AttendanceHistory(
+                stats: AttendanceStats(presentCount: 0, lateCount: 0, excusedCount: 0, absentCount: 0),
+                records: []
+            )
+        }
 
         let recordObjects: [[String: Any]]
         let statsDict: [String: Any]?
@@ -58,13 +67,18 @@ public struct AttendanceEndpoints: Sendable {
         }
 
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/attendance/records/history",
             queryItems: [URLQueryItem(name: "recordId", value: trimmedID)],
             headers: ["Accept": "application/json"]
         )
         let response = try await client.execute(request)
-        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        let payload: Any
+        do {
+            (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        } catch BFFDecodeError.missingDataField {
+            return []
+        }
 
         let objects: [[String: Any]]
         if let list = payload as? [[String: Any]] {
@@ -98,7 +112,7 @@ public struct AttendanceEndpoints: Sendable {
 
         let body = try HTTPRequest.jsonBody(ComplaintRequestBody(content: validated))
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/attendance/records/complaints",
             method: .post,
             queryItems: [URLQueryItem(name: "recordId", value: trimmedID)],

@@ -17,7 +17,7 @@ public struct ScheduleEndpoints: Sendable {
 
     public func fetchSemesters() async throws -> [SemesterInfo] {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/academic/semesters",
             headers: ["Accept": "application/json"]
         )
@@ -54,7 +54,7 @@ public struct ScheduleEndpoints: Sendable {
         ]
 
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/academic/weekly-schedule",
             queryItems: queryItems,
             headers: ["Accept": "application/json"]
@@ -73,7 +73,7 @@ public struct ScheduleEndpoints: Sendable {
         ]
 
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/academic/semester-schedule",
             queryItems: queryItems,
             headers: ["Accept": "application/json"]
@@ -168,6 +168,14 @@ public struct ScheduleEndpoints: Sendable {
         let id = JSONExtract.string(dict, keys: ["id", "scheduleId"])
             ?? "lesson-\(Self.formatYYYYMMDD(date))-\(courseCode)-\(periodRange.lowerBound)-\(fallbackIndex)"
 
+        let timeSlotClocks = extractClockPair(
+            from: JSONExtract.string(dict, keys: ["timeSlot", "time_slot", "examTime"])
+        )
+        let startTime = normalizeClock(JSONExtract.string(dict, keys: ["periodStartTime", "startTime", "gioBatDau"]))
+            ?? timeSlotClocks.start
+        let endTime = normalizeClock(JSONExtract.string(dict, keys: ["periodEndTime", "endTime", "gioKetThuc"]))
+            ?? timeSlotClocks.end
+
         return ScheduleEntry(
             id: id,
             kind: .lesson,
@@ -178,8 +186,8 @@ public struct ScheduleEndpoints: Sendable {
             date: date,
             startPeriod: periodRange.lowerBound,
             endPeriod: periodRange.upperBound,
-            startTimeText: normalizeClock(JSONExtract.string(dict, keys: ["periodStartTime", "startTime", "gioBatDau"])),
-            endTimeText: normalizeClock(JSONExtract.string(dict, keys: ["periodEndTime", "endTime", "gioKetThuc"])),
+            startTimeText: startTime,
+            endTimeText: endTime,
             lecturerName: JSONExtract.string(dict, keys: ["lecturerName", "tenGiangVien", "giangVien", "lecturer"]),
             campusName: JSONExtract.string(dict, keys: ["campusName", "coSo", "tenCoSo"]),
             note: JSONExtract.string(dict, keys: ["note", "ghiChu", "description"])
@@ -317,15 +325,44 @@ public struct ScheduleEndpoints: Sendable {
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 
+    private func extractClockPair(from raw: String?) -> (start: String?, end: String?) {
+        guard let raw else { return (nil, nil) }
+        let pattern = #/(\d{1,2}):(\d{2})/#
+        let clocks: [String] = raw.matches(of: pattern).compactMap { match in
+            guard let hour = Int(match.output.1),
+                  let minute = Int(match.output.2),
+                  (0...23).contains(hour),
+                  (0...59).contains(minute)
+            else {
+                return nil
+            }
+            return String(format: "%02d:%02d", hour, minute)
+        }
+        return (clocks.first, clocks.count >= 2 ? clocks[1] : nil)
+    }
+
     private func extractArrayPayload(from body: Data) throws -> [[String: Any]] {
-        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: body)
+        let payload: Any
+        do {
+            (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: body)
+        } catch BFFDecodeError.missingDataField {
+            return []
+        }
+
         if let list = payload as? [[String: Any]] {
             return list
         }
-        if let dict = payload as? [String: Any],
-           let nested = JSONExtract.objectArray(dict, keys: ["items", "schedules", "events", "data"])
-        {
-            return nested
+        if let dict = payload as? [String: Any] {
+            let nestedKeys = [
+                "items", "schedules", "events", "data", "days",
+                "scheduleItems", "weeklySchedules", "semesterSchedules", "semesters", "list",
+            ]
+            if let nested = JSONExtract.objectArray(dict, keys: nestedKeys) {
+                return nested
+            }
+            if nestedKeys.contains(where: { dict[$0] is NSNull }) {
+                return []
+            }
         }
         throw BFFDecodeError.decodingFailed("Expected array payload for schedule endpoint")
     }

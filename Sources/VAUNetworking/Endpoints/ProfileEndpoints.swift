@@ -15,7 +15,7 @@ public struct ProfileEndpoints: Sendable {
 
     public func fetchSummaryProfile() async throws -> StudentSummaryProfile {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/user/get-summary-profile",
             headers: ["Accept": "application/json"]
         )
@@ -29,7 +29,7 @@ public struct ProfileEndpoints: Sendable {
 
     public func fetchFullProfile() async throws -> StudentFullProfile {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/user/profile",
             headers: ["Accept": "application/json"]
         )
@@ -43,20 +43,25 @@ public struct ProfileEndpoints: Sendable {
 
     public func fetchAvatarData() async throws -> Data? {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/user/image",
             headers: ["Accept": "application/json, image/*"]
         )
         let response = try await client.execute(request)
         guard !response.body.isEmpty else { return nil }
 
-        if let contentType = response.headerValue("Content-Type")?.lowercased(),
-           contentType.hasPrefix("image/")
-        {
+        let contentType = response.headerValue("Content-Type")?.lowercased() ?? ""
+        if contentType.hasPrefix("image/") {
             return response.body
         }
 
-        if let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body) {
+        let isJSONPayload = contentType.contains("json")
+            || (try? JSONSerialization.jsonObject(with: response.body, options: [.fragmentsAllowed])) != nil
+
+        if isJSONPayload {
+            guard let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body) else {
+                return nil
+            }
             let base64String: String?
             if let direct = payload as? String {
                 base64String = direct
@@ -65,9 +70,7 @@ public struct ProfileEndpoints: Sendable {
             } else {
                 base64String = nil
             }
-            if let base64String {
-                return decodeBase64Image(base64String)
-            }
+            return base64String.flatMap(decodeBase64Image)
         }
 
         if let rawText = String(data: response.body, encoding: .utf8) {
@@ -78,7 +81,7 @@ public struct ProfileEndpoints: Sendable {
 
     public func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/personal-profile/me",
             headers: ["Accept": "application/json"]
         )

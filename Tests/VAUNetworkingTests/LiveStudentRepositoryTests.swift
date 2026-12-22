@@ -53,6 +53,9 @@ struct LiveStudentRepositoryTests {
         #expect(eligible == true)
 
         let requests = await mock.requests()
+        #expect(requests.first?.url.host == "portal.vau.edu.vn")
+        #expect(requests.first?.url.path == "/api/user/get-summary-profile")
+        #expect(requests.last?.url.host == "portal.vau.edu.vn")
         #expect(requests.last?.url.path == "/api/student/admission")
         #expect(requests.last?.url.query == "code=abc123token")
     }

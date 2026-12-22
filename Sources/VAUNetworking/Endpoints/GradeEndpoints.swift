@@ -15,12 +15,45 @@ public struct GradeEndpoints: Sendable {
 
     public func fetchAcademicTranscript() async throws -> AcademicTranscript {
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: "/api/academic/results",
             headers: ["Accept": "application/json"]
         )
         let response = try await client.execute(request)
-        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+
+        let payload: Any
+        do {
+            (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        } catch BFFDecodeError.missingDataField {
+            let emptyOverview = AcademicOverview(
+                cumulativeGPA4: 0,
+                cumulativeGPA10: 0,
+                cumulativeCredits: 0,
+                registeredCredits: 0,
+                debtCredits: 0,
+                requiredCredits: 132,
+                academicRank: ""
+            )
+            return AcademicTranscript(overview: emptyOverview, semesters: [])
+        }
+
+        if let semesterList = payload as? [[String: Any]] {
+            let semesters = semesterList.enumerated().map { index, semDict in
+                parseSemester(from: semDict, fallbackIndex: index)
+            }
+            let registered = semesters.reduce(0) { $0 + $1.registeredCredits }
+            let passed = semesters.reduce(0) { $0 + $1.passedCredits }
+            let overview = AcademicOverview(
+                cumulativeGPA4: 0,
+                cumulativeGPA10: 0,
+                cumulativeCredits: passed,
+                registeredCredits: registered,
+                debtCredits: max(0, registered - passed),
+                requiredCredits: 132,
+                academicRank: ""
+            )
+            return AcademicTranscript(overview: overview, semesters: semesters)
+        }
 
         guard let root = payload as? [String: Any] else {
             throw BFFDecodeError.decodingFailed("Expected object for academic transcript")
@@ -39,7 +72,7 @@ public struct GradeEndpoints: Sendable {
 
         let semesterObjects = JSONExtract.objectArray(
             root,
-            keys: ["semesters", "items", "hocKys", "ketQuaTheoHocKy"]
+            keys: ["semesters", "items", "hocKys", "ketQuaTheoHocKy", "ketQuaHocTap", "list"]
         ) ?? []
 
         let semesters = semesterObjects.enumerated().map { index, semDict in

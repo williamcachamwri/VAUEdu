@@ -69,14 +69,54 @@ struct ScheduleEndpointsTests {
         let merged = ScheduleEndpoints.mergeSchedule(lessons: weekly, exams: exams)
         #expect(merged.map(\.id) == ["lesson-1", "exam-1"])
 
+        await mock.enqueueJSON(#"{"success":true,"data":[{"semesterId":20261,"tenDot":"HK1 2026-2027","isActive":true}]}"#)
+        let semesters = try await endpoints.fetchSemesters()
+        #expect(semesters.count == 1)
+        #expect(semesters[0].id == 20261)
+
+        await mock.enqueueJSON("""
+        {
+          "success": true,
+          "data": [
+            {
+              "id": "sem-lesson-1",
+              "courseSectionCode": "010100420101",
+              "subjectName": "Kien truc hang khong",
+              "studyDate": "2026-12-23",
+              "periodFrom": 4,
+              "periodTo": 6,
+              "timeSlot": "09:50 - 12:20"
+            }
+          ]
+        }
+        """)
+        let semesterLessons = try await endpoints.fetchSemesterSchedule(semesterID: 20261)
+        #expect(semesterLessons.count == 1)
+        #expect(semesterLessons[0].startTimeText == "09:50")
+        #expect(semesterLessons[0].endTimeText == "12:20")
+
+        await mock.enqueueJSON(#"{"success":true,"data":null}"#)
+        let emptyExams = try await endpoints.fetchExamSchedule()
+        #expect(emptyExams.isEmpty)
+
         let recorded = await mock.requests()
+        #expect(recorded.count == 5)
+        #expect(recorded[0].url.host == "portal.vau.edu.vn")
+        #expect(recorded[0].url.path == "/api/academic/weekly-schedule")
         #expect(recorded[0].url.query?.contains("date=2026-12-22") == true)
         #expect(recorded[0].url.query?.contains("viewMode=weekly") == true)
         #expect(recorded[0].url.query?.contains("scheduleType=0") == true)
         #expect(recorded[0].url.query?.contains("isEnglish=true") == true)
-        // Exam schedule endpoint MUST NOT pass any query parameters.
+        // Exam schedule endpoint MUST hit bff.vau.edu.vn and MUST NOT pass any query parameters.
+        #expect(recorded[1].url.host == "bff.vau.edu.vn")
         #expect(recorded[1].url.path == "/api/v1/mobile/exam/schedule/by-day")
         #expect(recorded[1].url.query == nil)
+        #expect(recorded[2].url.host == "portal.vau.edu.vn")
+        #expect(recorded[2].url.path == "/api/academic/semesters")
+        #expect(recorded[3].url.host == "portal.vau.edu.vn")
+        #expect(recorded[3].url.path == "/api/academic/semester-schedule")
+        #expect(recorded[3].url.query == "semesterId=20261&scheduleType=0")
+        #expect(recorded[4].url.host == "bff.vau.edu.vn")
     }
 
     private func makeAuthenticatedMock() throws -> (AuthenticatedHTTPClient, MockHTTPTransport) {

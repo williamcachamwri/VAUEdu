@@ -46,20 +46,20 @@ struct TokenRefreshCoordinatorTests {
         let coordinator = TokenRefreshCoordinator(sessionVault: vault, oidcEndpoints: oidc)
         let authed = AuthenticatedHTTPClient(client: httpClient, refreshCoordinator: coordinator)
 
-        let paths = [
-            "/api/user/get-summary-profile",
-            "/api/academic/weekly-schedule",
-            "/api/v1/mobile/exam/schedule/by-day",
-            "/api/news",
-            "/api/academic/results",
-            "/api/attendance/students/history",
-            "/api/personal-profile/me",
-            "/api/academic/semesters",
+        let targets: [(URL, String)] = [
+            (AppEnvironment.production.portalBaseURL, "/api/user/get-summary-profile"),
+            (AppEnvironment.production.portalBaseURL, "/api/academic/weekly-schedule"),
+            (AppEnvironment.production.bffBaseURL, "/api/v1/mobile/exam/schedule/by-day"),
+            (AppEnvironment.production.portalBaseURL, "/api/news"),
+            (AppEnvironment.production.portalBaseURL, "/api/academic/results"),
+            (AppEnvironment.production.portalBaseURL, "/api/attendance/students/history"),
+            (AppEnvironment.production.portalBaseURL, "/api/personal-profile/me"),
+            (AppEnvironment.production.portalBaseURL, "/api/academic/semesters"),
         ]
 
         let responses = try await withThrowingTaskGroup(of: HTTPResponse.self) { group in
-            for path in paths {
-                let request = try HTTPRequest.make(baseURL: AppEnvironment.production.bffBaseURL, path: path)
+            for (baseURL, path) in targets {
+                let request = try HTTPRequest.make(baseURL: baseURL, path: path)
                 group.addTask {
                     try await authed.execute(request)
                 }
@@ -71,7 +71,7 @@ struct TokenRefreshCoordinatorTests {
             return collected
         }
 
-        #expect(responses.count == paths.count)
+        #expect(responses.count == targets.count)
         #expect(responses.allSatisfy { $0.statusCode == 200 })
         #expect(refreshCallCount.withLock { $0 } == 1)
         #expect(try vault.loadTokens()?.accessToken == "fresh-token-v2")

@@ -43,16 +43,25 @@ struct AttendanceEndpointsTests {
         #expect(history.stats.presentCount == 1)
         #expect(history.stats.lateCount == 1)
 
+        await mock.enqueueJSON(#"{"data":[{"id":"h1","newStatus":"Late","lateSeconds":420,"actorName":"GV A"}]}"#)
+        let audit = try await endpoints.fetchRecordAuditLog(recordID: "rec-1")
+        #expect(audit.count == 1)
+
         await mock.enqueueJSON(#"{"data":{"id":"cmp-99","recordId":"rec-1","content":"Em bi ket xe","status":"pending"}}"#)
         let complaint = try await endpoints.submitComplaint(recordID: "rec-1", content: "  Em bi ket xe  ")
         #expect(complaint.id == "cmp-99")
         #expect(complaint.recordID == "rec-1")
 
         let requests = await mock.requests()
-        #expect(requests[1].method == .post)
-        #expect(requests[1].url.path == "/api/attendance/records/complaints")
+        #expect(requests.count == 3)
+        #expect(requests.allSatisfy { $0.url.host == "portal.vau.edu.vn" })
+        #expect(requests[0].url.path == "/api/attendance/students/history")
+        #expect(requests[1].url.path == "/api/attendance/records/history")
         #expect(requests[1].url.query == "recordId=rec-1")
-        let bodyText = String(data: requests[1].body ?? Data(), encoding: .utf8) ?? ""
+        #expect(requests[2].method == .post)
+        #expect(requests[2].url.path == "/api/attendance/records/complaints")
+        #expect(requests[2].url.query == "recordId=rec-1")
+        let bodyText = String(data: requests[2].body ?? Data(), encoding: .utf8) ?? ""
         #expect(bodyText == #"{"content":"Em bi ket xe"}"#)
 
         await #expect(throws: AttendanceEndpointError.invalidComplaintContent) {

@@ -62,6 +62,19 @@ struct ProfileEndpointsTests {
         let confirmation = try await endpoints.fetchProfileConfirmationStatus()
         #expect(confirmation.isConfirmed == false)
         #expect(confirmation.confirmationURL == AppEnvironment.production.personalProfileWebURL)
+
+        await mock.enqueueJSON(#"{"success":true,"data":null}"#)
+        let missingAvatar = try await endpoints.fetchAvatarData()
+        #expect(missingAvatar == nil)
+
+        let requests = await mock.requests()
+        #expect(requests.count == 5)
+        #expect(requests.allSatisfy { $0.url.host == "portal.vau.edu.vn" })
+        #expect(requests[0].url.path == "/api/user/get-summary-profile")
+        #expect(requests[1].url.path == "/api/user/profile")
+        #expect(requests[2].url.path == "/api/user/image")
+        #expect(requests[3].url.path == "/api/personal-profile/me")
+        #expect(requests[4].url.path == "/api/user/image")
     }
 
     private func makeAuthenticatedMock() throws -> (AuthenticatedHTTPClient, MockHTTPTransport) {

@@ -36,7 +36,7 @@ public struct TuitionEndpoints: Sendable {
     ) async throws -> TuitionOverview {
         let path = try extensionPath(forStudentCode: studentCode)
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: path,
             queryItems: [URLQueryItem(name: "semesterId", value: "\(semesterID)")],
             headers: ["Accept": "application/json"]
@@ -98,7 +98,7 @@ public struct TuitionEndpoints: Sendable {
         )
         let encodedBody = try HTTPRequest.jsonBody(wireBody)
         let request = try HTTPRequest.make(
-            baseURL: environment.bffBaseURL,
+            baseURL: environment.portalBaseURL,
             path: path,
             method: .put,
             headers: [

@@ -67,5 +67,10 @@ struct GradeEndpointsTests {
         #expect(transcript.semesters[0].conductScore == 92)
         #expect(transcript.semesters[0].courses[0].totalScore10 == 8.8)
         #expect(transcript.semesters[0].courses[0].letterGrade == "A")
+
+        let requests = await mock.requests()
+        #expect(requests.count == 1)
+        #expect(requests[0].url.host == "portal.vau.edu.vn")
+        #expect(requests[0].url.path == "/api/academic/results")
     }
 }
