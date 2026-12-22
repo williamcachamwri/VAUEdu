@@ -13,6 +13,7 @@ struct AppEnvironmentTests {
         #expect(env.ssoRedirectScheme == "vn.vaa.edu.portal")
         #expect(env.bffBaseURL.absoluteString == "https://bff.vau.edu.vn")
         #expect(env.portalBaseURL.absoluteString == "https://portal.vau.edu.vn")
+        #expect(env.mediaBaseURL.absoluteString == "https://media.vaa.edu.vn")
         #expect(env.libraryBaseURL.absoluteString == "https://dev-library.vau.edu.vn")
         #expect(env.lmsBaseURL.absoluteString == "https://lms.vau.edu.vn")
         #expect(env.supportBaseURL.absoluteString == "https://support.vau.edu.vn")

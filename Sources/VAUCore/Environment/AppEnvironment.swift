@@ -6,6 +6,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
     public let ssoRedirectURI: String
     public let bffBaseURL: URL
     public let portalBaseURL: URL
+    public let mediaBaseURL: URL
     public let libraryBaseURL: URL
     public let lmsBaseURL: URL
     public let supportBaseURL: URL
@@ -27,6 +28,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         ssoRedirectURI: String,
         bffBaseURL: URL,
         portalBaseURL: URL,
+        mediaBaseURL: URL = URL(string: "https://media.vaa.edu.vn")!,
         libraryBaseURL: URL,
         lmsBaseURL: URL,
         supportBaseURL: URL,
@@ -47,6 +49,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         self.ssoRedirectURI = ssoRedirectURI
         self.bffBaseURL = bffBaseURL
         self.portalBaseURL = portalBaseURL
+        self.mediaBaseURL = mediaBaseURL
         self.libraryBaseURL = libraryBaseURL
         self.lmsBaseURL = lmsBaseURL
         self.supportBaseURL = supportBaseURL
@@ -69,6 +72,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         ssoRedirectURI: "vn.vaa.edu.portal://oauth/callback",
         bffBaseURL: URL(string: "https://bff.vau.edu.vn")!,
         portalBaseURL: URL(string: "https://portal.vau.edu.vn")!,
+        mediaBaseURL: URL(string: "https://media.vaa.edu.vn")!,
         libraryBaseURL: URL(string: "https://dev-library.vau.edu.vn")!,
         lmsBaseURL: URL(string: "https://lms.vau.edu.vn")!,
         supportBaseURL: URL(string: "https://support.vau.edu.vn")!,
