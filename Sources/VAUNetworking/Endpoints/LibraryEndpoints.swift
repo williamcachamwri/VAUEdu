@@ -51,9 +51,11 @@ public struct LibraryEndpoints: Sendable {
         pageSize: Int = defaultPageSize,
         search: String? = nil
     ) async throws -> LibraryPage {
+        let safePage = max(1, page)
+        let safePageSize = max(1, pageSize)
         var queryItems = [
-            URLQueryItem(name: "page", value: "\(max(1, page))"),
-            URLQueryItem(name: "pageSize", value: "\(max(1, pageSize))"),
+            URLQueryItem(name: "page", value: "\(safePage)"),
+            URLQueryItem(name: "pageSize", value: "\(safePageSize)"),
             URLQueryItem(name: "onlyPublished", value: "true"),
         ]
         if let trimmedSearch = search?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -69,20 +71,44 @@ public struct LibraryEndpoints: Sendable {
             headers: ["Accept": "application/json"]
         )
         let response = try await publicClient.execute(request)
-        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+
+        let payload: Any
+        do {
+            (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        } catch BFFDecodeError.missingDataField {
+            return LibraryPage(items: [], page: safePage, pageSize: safePageSize, totalCount: 0, totalPages: 0)
+        }
+
+        if let list = payload as? [[String: Any]] {
+            let books = list.compactMap(parseBook)
+            let firstItemTotal = list.first.flatMap { JSONExtract.int($0, keys: ["totalCount", "totalItems"]) }
+            let totalCount = max(firstItemTotal ?? books.count, books.count)
+            let totalPages = totalCount == 0 ? 0 : Int(ceil(Double(totalCount) / Double(safePageSize)))
+            return LibraryPage(
+                items: books,
+                page: safePage,
+                pageSize: safePageSize,
+                totalCount: totalCount,
+                totalPages: totalPages
+            )
+        }
+
         guard let dict = payload as? [String: Any] else {
-            throw BFFDecodeError.decodingFailed("Expected object for library page")
+            throw BFFDecodeError.decodingFailed("Expected object or array for library page")
         }
 
         let itemObjects = JSONExtract.objectArray(dict, keys: ["items", "books", "data"]) ?? []
         let books = itemObjects.compactMap(parseBook)
+        let resolvedPageSize = max(1, JSONExtract.int(dict, keys: ["pageSize"]) ?? safePageSize)
+        let totalCount = JSONExtract.int(dict, keys: ["totalCount", "totalItems"]) ?? books.count
+        let computedPages = totalCount == 0 ? 0 : Int(ceil(Double(totalCount) / Double(resolvedPageSize)))
 
         return LibraryPage(
             items: books,
-            page: JSONExtract.int(dict, keys: ["page"]) ?? max(1, page),
-            pageSize: JSONExtract.int(dict, keys: ["pageSize"]) ?? max(1, pageSize),
-            totalCount: JSONExtract.int(dict, keys: ["totalCount", "totalItems"]) ?? books.count,
-            totalPages: JSONExtract.int(dict, keys: ["totalPages"]) ?? (books.isEmpty ? 0 : 1)
+            page: JSONExtract.int(dict, keys: ["page"]) ?? safePage,
+            pageSize: resolvedPageSize,
+            totalCount: totalCount,
+            totalPages: JSONExtract.int(dict, keys: ["totalPages"]) ?? computedPages
         )
     }
 
@@ -149,7 +175,8 @@ public struct LibraryEndpoints: Sendable {
 
         let probeResponse = try await mobileClient.executeRaw(probeRequest)
         guard probeResponse.statusCode == 206 || probeResponse.statusCode == 200 else {
-            throw HTTPError.httpStatus(code: probeResponse.statusCode, message: nil, body: probeResponse.body)
+            let message = HTTPClient.extractServerMessage(from: probeResponse.body)
+            throw HTTPError.httpStatus(code: probeResponse.statusCode, message: message, body: probeResponse.body)
         }
 
         if let contentType = probeResponse.headerValue("Content-Type")?.lowercased(),
@@ -309,13 +336,21 @@ public struct LibraryEndpoints: Sendable {
             return nil
         }
 
-        let coverURL = JSONExtract.string(dict, keys: ["coverUrl", "coverURL"]).flatMap { raw -> URL? in
+        let coverRaw = JSONExtract.string(dict, keys: ["coverUrl", "coverURL"])
+            ?? (dict["coverUrls"] as? [String])?
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first(where: { !$0.isEmpty })
+        let coverURL = coverRaw.flatMap { raw -> URL? in
             if let direct = URL(string: raw), direct.scheme != nil {
                 return direct
             }
             let path = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
             return environment.libraryBaseURL.appending(path: path)
         }
+
+        let physicalDescription = JSONExtract.string(dict, keys: ["physicalDescription"])
+        let pageCount = JSONExtract.int(dict, keys: ["pageCount", "totalPages", "pages"])
+            ?? physicalDescription.flatMap(parsePageCount(fromPhysicalDescription:))
 
         return LibraryBook(
             id: id,
@@ -325,11 +360,22 @@ public struct LibraryEndpoints: Sendable {
             publicationYear: JSONExtract.int(dict, keys: ["publicationYear"]),
             isbn: JSONExtract.string(dict, keys: ["isbn"]),
             location: JSONExtract.string(dict, keys: ["location"]),
-            description: JSONExtract.string(dict, keys: ["description"]),
+            description: JSONExtract.string(dict, keys: ["description", "physicalDescription"]),
             coverURL: coverURL,
-            pageCount: JSONExtract.int(dict, keys: ["pageCount"]),
+            pageCount: pageCount,
             hasPDF: JSONExtract.bool(dict, keys: ["hasPdf", "hasPDF"]) ?? true
         )
+    }
+
+    private func parsePageCount(fromPhysicalDescription raw: String) -> Int? {
+        let labeledPattern = #/(\d+)\s*(?:trang|tr\b|pages?|p\b)/#.ignoresCase()
+        if let match = raw.firstMatch(of: labeledPattern),
+           let pages = Int(match.output.1),
+           pages > 0
+        {
+            return pages
+        }
+        return nil
     }
 
     private func parseTOCItem(

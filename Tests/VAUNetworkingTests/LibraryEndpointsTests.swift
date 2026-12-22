@@ -141,4 +141,92 @@ struct LibraryEndpointsTests {
             _ = try await endpoints.fetchPDFData(bookID: "book-1", session: validSession)
         }
     }
+
+    @Test func decodesLiveLibraryBareArrayAndPaginatedCatalogPayloads() async throws {
+        let vault = SessionVault(backend: MemoryKeychainBackend())
+        let publicMock = MockHTTPTransport()
+        let mobileHTTP = HTTPClient(transport: MockHTTPTransport())
+        let coordinator = TokenRefreshCoordinator(sessionVault: vault, oidcEndpoints: OIDCEndpoints(client: mobileHTTP))
+        let endpoints = LibraryEndpoints(
+            publicClient: HTTPClient(transport: publicMock),
+            mobileClient: AuthenticatedHTTPClient(client: mobileHTTP, refreshCoordinator: coordinator)
+        )
+
+        // Bare array response shape observed on dev-library.vau.edu.vn/api/books?pageSize=2&onlyPublished=true.
+        await publicMock.enqueueJSON("""
+        [
+          {
+            "id": "f6fec4ed-f709-4353-b9a8-3088b63a7d61",
+            "title": "Giáo trình tổng quan khách sạn",
+            "author": "Ts. Vũ Thị Thu Huyền (c.b), Ts. Trần Thị Tuyết (c.b)",
+            "isbn": null,
+            "coverUrl": "/uploads/books/covers/1797579819050-09229d4449b2e7e1.jpg",
+            "coverUrls": ["/uploads/books/covers/1797579819050-09229d4449b2e7e1.jpg"],
+            "hasPdf": true,
+            "description": null,
+            "location": "Kho Mượn - Tầng 2",
+            "publicationYear": 2026,
+            "publisher": "Kinh Tế - Tài chính",
+            "physicalDescription": "348 trang"
+          }
+        ]
+        """)
+
+        let barePage = try await endpoints.fetchBooks(page: 1, pageSize: 2)
+        #expect(barePage.items.count == 1)
+        #expect(barePage.totalCount == 1)
+        #expect(barePage.totalPages == 1)
+        let firstBook = barePage.items[0]
+        #expect(firstBook.id == "f6fec4ed-f709-4353-b9a8-3088b63a7d61")
+        #expect(firstBook.title == "Giáo trình tổng quan khách sạn")
+        #expect(firstBook.publicationYear == 2026)
+        #expect(firstBook.publisher == "Kinh Tế - Tài chính")
+        #expect(firstBook.location == "Kho Mượn - Tầng 2")
+        #expect(firstBook.hasPDF == true)
+        #expect(firstBook.pageCount == 348)
+        #expect(firstBook.description == "348 trang")
+        #expect(
+            firstBook.coverURL?.absoluteString
+                == "https://dev-library.vau.edu.vn/uploads/books/covers/1797579819050-09229d4449b2e7e1.jpg"
+        )
+
+        // Paginated object response shape observed on dev-library.vau.edu.vn/api/books?page=1&pageSize=2&onlyPublished=true.
+        await publicMock.enqueueJSON("""
+        {
+          "items": [
+            {
+              "id": "54f7764d-e534-4cfd-83c4-b0a2fe6efa20",
+              "title": "Giáo trình ngữ pháp tiếng Hán hiện đại",
+              "author": "Kaixin, Tô Cẩm Duy chủ biên",
+              "coverUrl": null,
+              "coverUrls": ["/uploads/books/covers/1797499207106-07945e2b14cf6990.png"],
+              "hasPdf": true,
+              "publicationYear": 2020,
+              "publisher": "Hồng Đức",
+              "physicalDescription": "324 trang"
+            }
+          ],
+          "totalCount": 714,
+          "page": 1,
+          "pageSize": 2,
+          "totalPages": 357
+        }
+        """)
+
+        let paginated = try await endpoints.fetchBooks(page: 1, pageSize: 2)
+        #expect(paginated.items.count == 1)
+        #expect(paginated.totalCount == 714)
+        #expect(paginated.totalPages == 357)
+        #expect(paginated.hasNextPage == true)
+        #expect(paginated.items[0].pageCount == 324)
+        #expect(
+            paginated.items[0].coverURL?.absoluteString
+                == "https://dev-library.vau.edu.vn/uploads/books/covers/1797499207106-07945e2b14cf6990.png"
+        )
+
+        let requests = await publicMock.requests()
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy { $0.url.host == "dev-library.vau.edu.vn" })
+        #expect(requests.allSatisfy { $0.url.path == "/api/books" })
+    }
 }
