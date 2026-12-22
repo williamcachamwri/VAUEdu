@@ -2132,6 +2132,449 @@ public struct NativePortalEndpoints: Sendable {
         )
     }
 
+    // MARK: - 7. Cổng Thi VAU (thi.vau.edu.vn / thi-api.vau.edu.vn)
+
+    public func fetchExamPortalOverview(
+        academicYearID: String? = nil,
+        semesterID: String? = nil
+    ) async throws -> ExamPortalOverview {
+        var regQuery: [URLQueryItem] = []
+        if let academicYearID, !academicYearID.isEmpty {
+            regQuery.append(URLQueryItem(name: "academicYearId", value: academicYearID))
+        }
+        if let semesterID, !semesterID.isEmpty {
+            regQuery.append(URLQueryItem(name: "semesterId", value: semesterID))
+        }
+
+        async let regsTask = executeExamAPIRequest(
+            path: "/students/me/exam-registrations",
+            queryItems: regQuery,
+            method: .get
+        )
+        async let nonMcqTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/students/me/exam-registrations/non-online-mcq",
+            method: .get
+        )
+        async let coursesTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/students/me/available-exam-periods",
+            queryItems: [URLQueryItem(name: "groupBy", value: "courseSection")],
+            method: .get
+        )
+        async let reviewableTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/exam-review-requests/reviewable-results",
+            method: .get
+        )
+        async let myReviewsTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/exam-review-requests/my",
+            queryItems: [URLQueryItem(name: "page", value: "1"), URLQueryItem(name: "pageSize", value: "50")],
+            method: .get
+        )
+        async let yearsTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/academic-years",
+            queryItems: [URLQueryItem(name: "page", value: "1"), URLQueryItem(name: "pageSize", value: "20")],
+            method: .get
+        )
+        async let semestersTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/semesters",
+            queryItems: [URLQueryItem(name: "page", value: "1"), URLQueryItem(name: "pageSize", value: "50")],
+            method: .get
+        )
+
+        let regsResp = try await regsTask
+        guard regsResp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: regsResp.body)
+            throw HTTPError.httpStatus(code: regsResp.statusCode, message: msg ?? "Không tải được lịch thi", body: regsResp.body)
+        }
+        let (nonMcqResp, coursesResp, reviewableResp, myReviewsResp, yearsResp, semestersResp) = await (
+            nonMcqTask, coursesTask, reviewableTask, myReviewsTask, yearsTask, semestersTask
+        )
+
+        var registrations = extractExamDataArray(from: regsResp.body).enumerated().map { idx, d in
+            parseExamRegistration(from: d, fallbackIndex: idx, isNonOnlineMCQ: false)
+        }
+        if let nonMcqResp, nonMcqResp.isSuccess {
+            var seen = Set(registrations.map(\.id))
+            let extras = extractExamDataArray(from: nonMcqResp.body).enumerated().map { idx, d in
+                parseExamRegistration(from: d, fallbackIndex: idx + 1000, isNonOnlineMCQ: true)
+            }
+            registrations.append(contentsOf: extras.filter { seen.insert($0.id).inserted })
+        }
+
+        let courseGroups: [ExamCoursePeriodGroup] = (coursesResp?.isSuccess == true)
+            ? extractExamDataArray(from: coursesResp!.body).compactMap(parseExamCoursePeriodGroup)
+            : []
+        let reviewableResults: [ExamReviewableResultItem] = (reviewableResp?.isSuccess == true)
+            ? extractExamDataArray(from: reviewableResp!.body).enumerated().map { idx, d in
+                parseExamReviewableResult(from: d, fallbackIndex: idx)
+            }
+            : []
+        let reviewRequests: [ExamReviewRequestItem] = (myReviewsResp?.isSuccess == true)
+            ? extractExamDataArray(from: myReviewsResp!.body).enumerated().map { idx, d in
+                parseExamReviewRequest(from: d, fallbackIndex: idx)
+            }
+            : []
+        let academicYears: [ExamAcademicYearItem] = (yearsResp?.isSuccess == true)
+            ? extractExamDataArray(from: yearsResp!.body).compactMap { d in
+                guard let id = JSONExtract.string(d, keys: ["id"]),
+                      let name = JSONExtract.string(d, keys: ["name"])
+                else { return nil }
+                return ExamAcademicYearItem(
+                    id: id,
+                    name: name,
+                    yearStart: JSONExtract.int(d, keys: ["yearStart"]),
+                    yearEnd: JSONExtract.int(d, keys: ["yearEnd"])
+                )
+            }
+            : []
+        let semesters: [ExamSemesterItem] = (semestersResp?.isSuccess == true)
+            ? extractExamDataArray(from: semestersResp!.body).compactMap { d in
+                guard let id = JSONExtract.string(d, keys: ["id"]),
+                      let name = JSONExtract.string(d, keys: ["name"])
+                else { return nil }
+                let yrObj = JSONExtract.object(d, keys: ["academicYear"])
+                return ExamSemesterItem(
+                    id: id,
+                    name: name,
+                    academicYearID: JSONExtract.string(d, keys: ["academicYearId"]) ?? yrObj.flatMap { JSONExtract.string($0, keys: ["id"]) },
+                    academicYearName: yrObj.flatMap { JSONExtract.string($0, keys: ["name"]) }
+                )
+            }
+            : []
+
+        return ExamPortalOverview(
+            registrations: registrations,
+            courseGroups: courseGroups,
+            reviewableResults: reviewableResults,
+            reviewRequests: reviewRequests,
+            academicYears: academicYears,
+            semesters: semesters
+        )
+    }
+
+    public func fetchExamPeriodsForCourse(courseSectionID: String) async throws -> [ExamAvailablePeriodItem] {
+        let resp = try await executeExamAPIRequest(
+            path: "/students/me/available-exam-periods",
+            queryItems: [URLQueryItem(name: "courseSectionId", value: courseSectionID)],
+            method: .get
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không tải được đợt thi", body: resp.body)
+        }
+        return extractExamDataArray(from: resp.body).compactMap(parseExamAvailablePeriod)
+    }
+
+    public func fetchExamDatesForSlotBooking(
+        courseSectionID: String,
+        examPeriodID: String,
+        examSkillCode: String? = nil,
+        fromDate: String? = nil,
+        toDate: String? = nil
+    ) async throws -> [ExamAvailableDateGroup] {
+        var queryItems = [
+            URLQueryItem(name: "courseSectionIds", value: courseSectionID),
+            URLQueryItem(name: "examPeriodId", value: examPeriodID),
+        ]
+        if let fromDate, !fromDate.isEmpty {
+            queryItems.append(URLQueryItem(name: "filters[fromDate]", value: String(fromDate.prefix(10))))
+        }
+        if let toDate, !toDate.isEmpty {
+            queryItems.append(URLQueryItem(name: "filters[toDate]", value: String(toDate.prefix(10))))
+        }
+        if let examSkillCode, !examSkillCode.isEmpty {
+            queryItems.append(URLQueryItem(name: "examSkillCode", value: examSkillCode))
+        }
+        let resp = try await executeExamAPIRequest(
+            path: "/students/me/exam-dates",
+            queryItems: queryItems,
+            method: .get
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không tải được danh sách ca thi", body: resp.body)
+        }
+        return extractExamDataArray(from: resp.body).compactMap { dayDict in
+            guard let examDate = JSONExtract.string(dayDict, keys: ["examDate", "date"]) else { return nil }
+            let rawSlots = JSONExtract.objectArray(dayDict, keys: ["timeSlots", "slots"]) ?? []
+            let slots = rawSlots.compactMap { s -> ExamAvailableDateSlot? in
+                guard let slotID = JSONExtract.string(s, keys: ["examRegistrationSlotId", "id"]) else { return nil }
+                return ExamAvailableDateSlot(
+                    examRegistrationSlotID: slotID,
+                    startTime: JSONExtract.string(s, keys: ["startTime", "examStartTime"]) ?? "",
+                    endTime: JSONExtract.string(s, keys: ["endTime", "examEndTime"]) ?? "",
+                    remainingCapacity: JSONExtract.int(s, keys: ["remainingCapacity", "availableSlots"]) ?? 0,
+                    totalCapacity: JSONExtract.int(s, keys: ["capacity", "totalCapacity"]),
+                    roomName: JSONExtract.string(s, keys: ["roomName", "roomCode"])
+                )
+            }
+            return ExamAvailableDateGroup(examDate: examDate, timeSlots: slots)
+        }
+    }
+
+    public func createExamRegistration(
+        courseSectionID: String,
+        examPeriodID: String,
+        examSkillCode: String? = nil,
+        slotID: String,
+        examDate: String,
+        startTime: String,
+        endTime: String
+    ) async throws {
+        var payload: [String: Any] = [
+            "courseSectionId": courseSectionID,
+            "examPeriodId": examPeriodID,
+            "examRegistrationSlotId": slotID,
+            "examDate": examDate,
+            "startTime": startTime,
+            "endTime": endTime,
+        ]
+        if let examSkillCode, !examSkillCode.isEmpty {
+            payload["examSkillCode"] = examSkillCode
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let resp = try await executeExamAPIRequest(
+            path: "/students/me/exam-registrations",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Đăng ký ca thi thất bại", body: resp.body)
+        }
+    }
+
+    public func submitExamReviewRequest(
+        examReviewPeriodID: String,
+        examResultID: String,
+        reason: String
+    ) async throws {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "examReviewPeriodId": examReviewPeriodID,
+            "examResultId": examResultID,
+            "reason": reason.trimmingCharacters(in: .whitespacesAndNewlines),
+        ])
+        let resp = try await executeExamAPIRequest(
+            path: "/exam-review-requests",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Đăng ký phúc khảo thất bại", body: resp.body)
+        }
+    }
+
+    public func cancelExamReviewRequest(id: String) async throws {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let resp = try await executeExamAPIRequest(
+            path: "/exam-review-requests/\(encoded)",
+            method: .delete
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không thể hủy đơn phúc khảo", body: resp.body)
+        }
+    }
+
+    private func executeExamAPIRequest(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: HTTPMethod,
+        body: Data? = nil
+    ) async throws -> HTTPResponse {
+        guard let provider = cookieProvider else {
+            throw HTTPError.httpStatus(code: 401, message: "Chưa kết nối phiên Cổng thi", body: Data())
+        }
+        func formatBearer(_ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.lowercased().hasPrefix("bearer ") ? trimmed : "Bearer \(trimmed)"
+        }
+        func send(tokenHeader: String) async throws -> HTTPResponse {
+            var headers: [String: String] = [
+                "Accept": "application/json",
+                "Authorization": formatBearer(tokenHeader),
+            ]
+            if body != nil {
+                headers["Content-Type"] = "application/json"
+            }
+            let req = try HTTPRequest.make(
+                baseURL: environment.examPortalAPIBaseURL,
+                path: path,
+                method: method,
+                queryItems: queryItems,
+                headers: headers,
+                body: body,
+                timeoutInterval: 25,
+                followRedirects: false
+            )
+            return try await client.executeRaw(req)
+        }
+
+        guard let initial = try await provider(.examPortal, false), !initial.isEmpty else {
+            throw HTTPError.httpStatus(code: 401, message: "Không có phiên đăng nhập Cổng thi", body: Data())
+        }
+        let first = try await send(tokenHeader: initial)
+        if first.statusCode != 401 {
+            return first
+        }
+        guard let refreshed = try await provider(.examPortal, true), !refreshed.isEmpty else {
+            return first
+        }
+        return try await send(tokenHeader: refreshed)
+    }
+
+    private func extractExamDataArray(from body: Data) -> [[String: Any]] {
+        guard let root = try? JSONSerialization.jsonObject(with: body) else { return [] }
+        if let arr = root as? [[String: Any]] { return arr }
+        if let dict = root as? [String: Any] {
+            if let direct = dict["data"] as? [[String: Any]] { return direct }
+            if let nested = dict["data"] as? [String: Any] {
+                return JSONExtract.objectArray(nested, keys: ["items", "records", "data", "results"]) ?? []
+            }
+            return JSONExtract.objectArray(dict, keys: ["items", "records", "results"]) ?? []
+        }
+        return []
+    }
+
+    private func parseExamRegistration(
+        from d: [String: Any],
+        fallbackIndex: Int,
+        isNonOnlineMCQ: Bool
+    ) -> ExamRegistrationItem {
+        let canExamInt = JSONExtract.int(d, keys: ["canExam"])
+        let canExamBool = JSONExtract.bool(d, keys: ["canExam"]) ?? (canExamInt.map { $0 != 0 } ?? true)
+        return ExamRegistrationItem(
+            id: JSONExtract.string(d, keys: ["examRegistrationId", "id"]) ?? "exam-reg-\(fallbackIndex)",
+            examPeriodID: JSONExtract.string(d, keys: ["examPeriodId"]),
+            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName"]) ?? "Đợt thi",
+            courseSectionID: JSONExtract.string(d, keys: ["courseSectionId"]),
+            courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode", "subjectCode"]) ?? "",
+            courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Môn thi",
+            examDate: JSONExtract.string(d, keys: ["examDate"]),
+            examStartTime: JSONExtract.string(d, keys: ["examStartTime", "examSessionStartTime"]),
+            examEndTime: JSONExtract.string(d, keys: ["examEndTime", "examSessionEndTime"]),
+            examDurationMinutes: JSONExtract.int(d, keys: ["examDurationMinutes", "durationMinutes"]),
+            examFormat: JSONExtract.string(d, keys: ["examFormat"]),
+            examFormatTitle: JSONExtract.string(d, keys: ["examFormatTitle"]),
+            examSessionName: JSONExtract.string(d, keys: ["examSessionName"]),
+            examSessionStatus: JSONExtract.string(d, keys: ["examSessionStatus", "status"]),
+            roomName: JSONExtract.string(d, keys: ["roomName", "roomCode"]),
+            computerName: JSONExtract.string(d, keys: ["computerName", "computerCode"]),
+            documentNote: JSONExtract.string(d, keys: ["documentNote", "note"]),
+            canExam: canExamBool,
+            canExamReason: JSONExtract.string(d, keys: ["canExamReason"]),
+            isNonOnlineMCQ: isNonOnlineMCQ
+        )
+    }
+
+    private func parseExamCoursePeriodGroup(from d: [String: Any]) -> ExamCoursePeriodGroup? {
+        guard let courseID = JSONExtract.string(d, keys: ["courseSectionId", "id"]) else { return nil }
+        let hasOpen = JSONExtract.bool(d, keys: ["hasOpenRegistration"])
+            ?? ((JSONExtract.int(d, keys: ["hasOpenRegistration"]) ?? 0) != 0)
+        return ExamCoursePeriodGroup(
+            courseSectionID: courseID,
+            courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode"]) ?? "",
+            courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Học phần",
+            subjectName: JSONExtract.string(d, keys: ["subjectName", "courseSectionName"]) ?? "Học phần",
+            academicYearName: JSONExtract.string(d, keys: ["academicYearName"]),
+            semesterName: JSONExtract.string(d, keys: ["semesterName"]),
+            periodCount: JSONExtract.int(d, keys: ["periodCount"]) ?? 0,
+            hasOpenRegistration: hasOpen,
+            earliestExamStartDate: JSONExtract.date(d, keys: ["earliestExamStartDate"])
+        )
+    }
+
+    private func parseExamAvailablePeriod(from d: [String: Any]) -> ExamAvailablePeriodItem? {
+        let periodObj = JSONExtract.object(d, keys: ["examPeriod"]) ?? d
+        let regInfo = JSONExtract.object(d, keys: ["registrationInfo"]) ?? [:]
+        let myReg = JSONExtract.object(d, keys: ["myRegistration"])
+        guard let courseID = JSONExtract.string(d, keys: ["courseSectionId"]),
+              let periodID = JSONExtract.string(periodObj, keys: ["id", "examPeriodId"])
+        else { return nil }
+
+        let canExam = JSONExtract.bool(d, keys: ["canExam"])
+            ?? ((JSONExtract.int(d, keys: ["canExam"]) ?? 1) != 0)
+        let isRegistered = JSONExtract.bool(regInfo, keys: ["isRegistered"])
+            ?? ((JSONExtract.int(regInfo, keys: ["isRegistered"]) ?? 0) != 0)
+            || myReg != nil
+        let canRegister = JSONExtract.bool(regInfo, keys: ["canRegister"])
+            ?? ((JSONExtract.int(regInfo, keys: ["canRegister"]) ?? 0) != 0)
+        let isLocked = JSONExtract.bool(regInfo, keys: ["isLocked"])
+            ?? ((JSONExtract.int(regInfo, keys: ["isLocked"]) ?? 0) != 0)
+
+        return ExamAvailablePeriodItem(
+            courseSectionID: courseID,
+            courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode"]) ?? "",
+            courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Học phần",
+            examPeriodID: periodID,
+            examPeriodName: JSONExtract.string(periodObj, keys: ["name", "examPeriodName"]) ?? "Đợt thi",
+            academicYearName: JSONExtract.string(periodObj, keys: ["academicYearName"]),
+            semesterName: JSONExtract.string(periodObj, keys: ["semesterName"]),
+            examSkillCode: JSONExtract.string(d, keys: ["examSkillCode"]),
+            canExam: canExam,
+            canExamReason: JSONExtract.string(d, keys: ["canExamReason"]),
+            isRegistered: isRegistered,
+            canRegister: canRegister,
+            canRegisterReason: JSONExtract.string(regInfo, keys: ["canRegisterReason"]),
+            isLocked: isLocked,
+            startDate: JSONExtract.string(regInfo, keys: ["startDate"]),
+            endDate: JSONExtract.string(regInfo, keys: ["endDate"]),
+            registrationStartDate: JSONExtract.date(regInfo, keys: ["registrationStartDate"]),
+            registrationEndDate: JSONExtract.date(regInfo, keys: ["registrationEndDate"]),
+            bookedRoomName: myReg.flatMap { JSONExtract.string($0, keys: ["roomName", "roomCode"]) },
+            bookedComputerName: myReg.flatMap { JSONExtract.string($0, keys: ["computerName", "computerCode"]) },
+            bookedDate: myReg.flatMap { JSONExtract.string($0, keys: ["examDate"]) },
+            bookedStartTime: myReg.flatMap { JSONExtract.string($0, keys: ["examSessionStartTime", "examStartTime"]) },
+            bookedEndTime: myReg.flatMap { JSONExtract.string($0, keys: ["examSessionEndTime", "examEndTime"]) },
+            bookedStatus: myReg.flatMap { JSONExtract.string($0, keys: ["status"]) }
+        )
+    }
+
+    private func parseExamReviewableResult(from d: [String: Any], fallbackIndex: Int) -> ExamReviewableResultItem {
+        let alreadyReq = JSONExtract.bool(d, keys: ["alreadyRequested"])
+            ?? ((JSONExtract.int(d, keys: ["alreadyRequested"]) ?? 0) != 0)
+        return ExamReviewableResultItem(
+            examResultID: JSONExtract.string(d, keys: ["examResultId", "id"]) ?? "res-\(fallbackIndex)",
+            examRegistrationID: JSONExtract.string(d, keys: ["examRegistrationId"]),
+            courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode"]) ?? "",
+            courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"])
+                ?? JSONExtract.string(d, keys: ["courseSectionCode"])
+                ?? "Học phần",
+            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName"]) ?? "Đợt thi",
+            academicYearName: JSONExtract.string(d, keys: ["academicYearName"]),
+            examDate: JSONExtract.string(d, keys: ["examDate"]),
+            examSessionName: JSONExtract.string(d, keys: ["examSessionName"]),
+            examFormat: JSONExtract.string(d, keys: ["examFormat"]),
+            originalScore: JSONExtract.double(d, keys: ["originalScore"]),
+            finalScore: JSONExtract.double(d, keys: ["finalScore"]),
+            letterGrade: JSONExtract.string(d, keys: ["letterGrade"]),
+            status: JSONExtract.string(d, keys: ["examResultStatus", "status"]),
+            alreadyRequested: alreadyReq,
+            examReviewPeriodID: JSONExtract.string(d, keys: ["examReviewPeriodId"]),
+            examReviewPeriodName: JSONExtract.string(d, keys: ["examReviewPeriodName"]),
+            fee: JSONExtract.double(d, keys: ["fee"])
+        )
+    }
+
+    private func parseExamReviewRequest(from d: [String: Any], fallbackIndex: Int) -> ExamReviewRequestItem {
+        let feePaid = JSONExtract.bool(d, keys: ["feePaid"])
+            ?? ((JSONExtract.int(d, keys: ["feePaid"]) ?? 0) != 0)
+        return ExamReviewRequestItem(
+            id: JSONExtract.string(d, keys: ["id"]) ?? "rev-\(fallbackIndex)",
+            courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode"]) ?? "",
+            courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Môn phúc khảo",
+            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName", "examReviewPeriodName"]),
+            originalScore: JSONExtract.double(d, keys: ["originalScore"]),
+            reviewedScore: JSONExtract.double(d, keys: ["reviewedScore", "finalScore"]),
+            reason: JSONExtract.string(d, keys: ["reason"]),
+            status: JSONExtract.string(d, keys: ["status"]) ?? "PENDING",
+            createdAt: JSONExtract.date(d, keys: ["createdAt", "registeredAt"]),
+            fee: JSONExtract.double(d, keys: ["fee"]),
+            feePaid: feePaid
+        )
+    }
+
     // MARK: - Shared Helpers
 
     private func fetchDepartmentsList(baseURL: URL, queryItems: [URLQueryItem]) async -> [PortalDepartment] {

@@ -260,6 +260,15 @@ public struct StudentAppRootView<
                         router.openRoute(.campusMap(focusRoom: room))
                     }
                 )
+            case .examPortal:
+                ExamPortalView(
+                    environment: sessionStore.environment,
+                    platformBridge: sessionStore.platformBridge,
+                    language: sessionStore.language,
+                    onFocusRoom: { room in
+                        router.openRoute(.campusMap(focusRoom: room))
+                    }
+                )
             case .degreeLookup:
                 DegreeLookupView(
                     environment: sessionStore.environment,

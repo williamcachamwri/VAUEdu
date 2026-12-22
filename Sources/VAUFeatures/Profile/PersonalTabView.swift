@@ -355,6 +355,13 @@ public struct PersonalTabView: View {
                     )
                     ObsidianDivider(inset: 52)
                     routeRow(
+                        title: language == .en ? "Exam Portal (VAA Exam)" : "Cổng thi VAU",
+                        symbol: "checklist.checked",
+                        tint: palette.accentBlue,
+                        route: .webPortal(.examPortal)
+                    )
+                    ObsidianDivider(inset: 52)
+                    routeRow(
                         title: L10n.string("personal.support", language: language),
                         symbol: "lifepreserver",
                         tint: palette.accentBlue,

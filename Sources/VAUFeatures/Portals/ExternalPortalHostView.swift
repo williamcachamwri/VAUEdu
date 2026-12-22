@@ -454,6 +454,8 @@ public struct ExternalPortalHostView<WebContent: View>: View {
             "VAU LMS"
         case .trainingDays:
             L10n.string("home.utility_training_days", language: language)
+        case .examPortal:
+            language == .en ? "Exam Portal" : "Cổng thi VAU"
         case .support:
             L10n.string("personal.support", language: language)
         case .voice:

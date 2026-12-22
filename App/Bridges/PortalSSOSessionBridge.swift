@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 import VAUCore
@@ -137,9 +138,19 @@ private nonisolated enum DirectPortalSSOExecutor {
         case .support, .voice: environment.supportBaseURL
         case .studentServices:
             URL(string: "https://\(environment.studentServicesURL.host ?? "dichvusinhvien.vau.edu.vn")")!
+        case .examPortal:
+            environment.examPortalBaseURL
         }
         let targetHost = targetBaseURL.host?.lowercased() ?? ""
         let allowedHosts: Set<String> = [targetHost, ssoHost, "voice.vau.edu.vn", "support.vau.edu.vn"]
+
+        if scope == .examPortal {
+            return try await signInExamPortalPKCE(
+                credentials: credentials,
+                environment: environment,
+                allowedHosts: allowedHosts
+            )
+        }
 
         // Use URLSessionConfiguration.ephemeral's built-in ephemeral HTTPCookieStorage (never HTTPCookieStorage()).
         let config = URLSessionConfiguration.ephemeral
@@ -184,6 +195,8 @@ private nonisolated enum DirectPortalSSOExecutor {
                 allowedHosts: allowedHosts,
                 session: session
             )
+        case .examPortal:
+            throw AuthError.networkError("Luồng đăng nhập Cổng thi sử dụng PKCE trực tiếp")
         }
 
         // Step 2: Follow redirects to Keycloak HTML login form.
@@ -432,6 +445,8 @@ private nonisolated enum DirectPortalSSOExecutor {
                         && !lower.contains("antiforgery")
                         && !lower.contains("xsrf")
                         && !lower.contains("csrf"))
+            case .examPortal:
+                return false
             }
         }
         guard hasSessionCookie else { return nil }
@@ -450,6 +465,130 @@ private nonisolated enum DirectPortalSSOExecutor {
         meReq.httpMethod = "GET"
         meReq.setValue("application/json", forHTTPHeaderField: "Accept")
         _ = try? await session.data(for: meReq)
+    }
+
+    /// Pure-HTTP Keycloak OIDC + PKCE (S256) exchange via thi.vau.edu.vn/bff/auth/sso/callback.
+    /// Returns a Bearer access token string for https://thi-api.vau.edu.vn/api/v1.
+    private static func signInExamPortalPKCE(
+        credentials: ExternalWebCredentials,
+        environment: AppEnvironment,
+        allowedHosts: Set<String>
+    ) async throws -> String {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = true
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 14
+        config.timeoutIntervalForResource = 30
+        config.httpAdditionalHeaders = ["User-Agent": browserUA]
+
+        let delegate = NoRedirectDelegate()
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+
+        let state = base64URLEncode(randomBytes(24))
+        let codeVerifier = base64URLEncode(randomBytes(48))
+        let codeChallenge = base64URLEncode(Data(SHA256.hash(data: Data(codeVerifier.utf8))))
+        let redirectURI = environment.examPortalBaseURL.appending(path: "auth/callback").absoluteString
+
+        guard var comps = URLComponents(url: environment.oidcAuthorizationURL, resolvingAgainstBaseURL: false) else {
+            throw AuthError.networkError("Không tạo được liên kết SSO Cổng thi")
+        }
+        comps.queryItems = [
+            URLQueryItem(name: "client_id", value: "vaa-exam-web"),
+            URLQueryItem(name: "redirect_uri", value: redirectURI),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid profile email"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "code_challenge", value: codeChallenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+        ]
+        guard let authURL = comps.url else {
+            throw AuthError.networkError("Liên kết SSO Cổng thi không hợp lệ")
+        }
+
+        // 1. Fetch Keycloak login HTML form
+        var formReq = URLRequest(url: authURL)
+        formReq.httpMethod = "GET"
+        formReq.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        let (formData, _) = try await session.data(for: formReq)
+        let html = String(data: formData, encoding: .utf8) ?? ""
+        guard let formAction = extractKeycloakFormAction(from: html, baseURL: authURL),
+              let actionHost = formAction.host?.lowercased(),
+              allowedHosts.contains(actionHost)
+        else {
+            throw AuthError.networkError("Không tìm thấy biểu mẫu đăng nhập SSO Cổng thi")
+        }
+
+        // 2. Submit student credentials to Keycloak
+        var submitReq = URLRequest(url: formAction)
+        submitReq.httpMethod = "POST"
+        submitReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        submitReq.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        submitReq.setValue(authURL.absoluteString, forHTTPHeaderField: "Referer")
+        submitReq.httpBody = formEncoded([
+            ("username", credentials.username),
+            ("password", credentials.password),
+            ("credentialId", ""),
+        ])
+        let (submitData, submitRaw) = try await session.data(for: submitReq)
+        guard let submitResp = submitRaw as? HTTPURLResponse else {
+            throw AuthError.networkError("Phản hồi đăng nhập Cổng thi không hợp lệ")
+        }
+        if (200..<300).contains(submitResp.statusCode) {
+            let bodyText = String(data: submitData, encoding: .utf8) ?? ""
+            if bodyText.contains("input-error") || bodyText.contains("kc-feedback-text") || bodyText.contains("alert-error") {
+                throw AuthError.invalidCredentials
+            }
+        }
+        guard (300..<400).contains(submitResp.statusCode),
+              let callbackURL = resolvedRedirectURL(from: submitResp, baseURL: formAction, allowedHosts: allowedHosts),
+              let cbComps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+              let code = cbComps.queryItems?.first(where: { $0.name == "code" })?.value,
+              let returnedState = cbComps.queryItems?.first(where: { $0.name == "state" })?.value,
+              returnedState == state,
+              !code.isEmpty
+        else {
+            throw AuthError.networkError("Không nhận được mã xác thực PKCE từ SSO")
+        }
+
+        // 3. Exchange PKCE code via thi.vau.edu.vn/bff/auth/sso/callback
+        let bffURL = environment.examPortalBaseURL.appending(path: "bff/auth/sso/callback")
+        var bffReq = URLRequest(url: bffURL)
+        bffReq.httpMethod = "POST"
+        bffReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        bffReq.setValue("application/json", forHTTPHeaderField: "Accept")
+        bffReq.setValue(environment.examPortalBaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
+        bffReq.httpBody = try JSONSerialization.data(withJSONObject: [
+            "code": code,
+            "state": returnedState,
+            "codeVerifier": codeVerifier,
+        ])
+        let (bffData, bffRaw) = try await session.data(for: bffReq)
+        guard let bffResp = bffRaw as? HTTPURLResponse,
+              (200..<300).contains(bffResp.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: bffData) as? [String: Any],
+              let token = json["accessToken"] as? String,
+              !token.isEmpty
+        else {
+            throw AuthError.networkError("Không thể đổi mã SSO sang phiên Cổng thi")
+        }
+        return "Bearer \(token)"
+    }
+
+    private static func randomBytes(_ count: Int) -> Data {
+        var bytes = [UInt8](repeating: 0, count: count)
+        for idx in 0..<count {
+            bytes[idx] = UInt8.random(in: 0...255)
+        }
+        return Data(bytes)
+    }
+
+    private static func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 
     private static func resolvedRedirectURL(

@@ -5,6 +5,7 @@ public enum NativePortalScope: String, Codable, Hashable, Sendable, CaseIterable
     case support = "support"
     case voice = "voice"
     case studentServices = "dvsv"
+    case examPortal = "exam"
 }
 
 // MARK: - 1. Ngày rèn luyện (nrl.vau.edu.vn)
@@ -1179,5 +1180,387 @@ public struct SupportHelpArticleDetail: Codable, Hashable, Sendable, Identifiabl
         self.content = content
         self.fileURLs = fileURLs
         self.updatedAt = updatedAt
+    }
+}
+
+// MARK: - 7. Cổng Thi VAU (thi.vau.edu.vn / thi-api.vau.edu.vn)
+
+public struct ExamAcademicYearItem: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let yearStart: Int?
+    public let yearEnd: Int?
+
+    public init(id: String, name: String, yearStart: Int? = nil, yearEnd: Int? = nil) {
+        self.id = id
+        self.name = name
+        self.yearStart = yearStart
+        self.yearEnd = yearEnd
+    }
+}
+
+public struct ExamSemesterItem: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let academicYearID: String?
+    public let academicYearName: String?
+
+    public init(id: String, name: String, academicYearID: String? = nil, academicYearName: String? = nil) {
+        self.id = id
+        self.name = name
+        self.academicYearID = academicYearID
+        self.academicYearName = academicYearName
+    }
+}
+
+public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let examPeriodID: String?
+    public let examPeriodName: String
+    public let courseSectionID: String?
+    public let courseSectionCode: String
+    public let courseSectionName: String
+    public let examDate: String?
+    public let examStartTime: String?
+    public let examEndTime: String?
+    public let examDurationMinutes: Int?
+    public let examFormat: String?
+    public let examFormatTitle: String?
+    public let examSessionName: String?
+    public let examSessionStatus: String?
+    public let roomName: String?
+    public let computerName: String?
+    public let documentNote: String?
+    public let canExam: Bool
+    public let canExamReason: String?
+    public let isNonOnlineMCQ: Bool
+
+    public init(
+        id: String,
+        examPeriodID: String? = nil,
+        examPeriodName: String,
+        courseSectionID: String? = nil,
+        courseSectionCode: String,
+        courseSectionName: String,
+        examDate: String? = nil,
+        examStartTime: String? = nil,
+        examEndTime: String? = nil,
+        examDurationMinutes: Int? = nil,
+        examFormat: String? = nil,
+        examFormatTitle: String? = nil,
+        examSessionName: String? = nil,
+        examSessionStatus: String? = nil,
+        roomName: String? = nil,
+        computerName: String? = nil,
+        documentNote: String? = nil,
+        canExam: Bool = true,
+        canExamReason: String? = nil,
+        isNonOnlineMCQ: Bool = false
+    ) {
+        self.id = id
+        self.examPeriodID = examPeriodID
+        self.examPeriodName = examPeriodName
+        self.courseSectionID = courseSectionID
+        self.courseSectionCode = courseSectionCode
+        self.courseSectionName = courseSectionName
+        self.examDate = examDate
+        self.examStartTime = examStartTime
+        self.examEndTime = examEndTime
+        self.examDurationMinutes = examDurationMinutes
+        self.examFormat = examFormat
+        self.examFormatTitle = examFormatTitle
+        self.examSessionName = examSessionName
+        self.examSessionStatus = examSessionStatus
+        self.roomName = roomName
+        self.computerName = computerName
+        self.documentNote = documentNote
+        self.canExam = canExam
+        self.canExamReason = canExamReason
+        self.isNonOnlineMCQ = isNonOnlineMCQ
+    }
+}
+
+public struct ExamCoursePeriodGroup: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { courseSectionID }
+    public let courseSectionID: String
+    public let courseSectionCode: String
+    public let courseSectionName: String
+    public let subjectName: String
+    public let academicYearName: String?
+    public let semesterName: String?
+    public let periodCount: Int
+    public let hasOpenRegistration: Bool
+    public let earliestExamStartDate: Date?
+
+    public init(
+        courseSectionID: String,
+        courseSectionCode: String,
+        courseSectionName: String,
+        subjectName: String,
+        academicYearName: String? = nil,
+        semesterName: String? = nil,
+        periodCount: Int = 0,
+        hasOpenRegistration: Bool = false,
+        earliestExamStartDate: Date? = nil
+    ) {
+        self.courseSectionID = courseSectionID
+        self.courseSectionCode = courseSectionCode
+        self.courseSectionName = courseSectionName
+        self.subjectName = subjectName
+        self.academicYearName = academicYearName
+        self.semesterName = semesterName
+        self.periodCount = periodCount
+        self.hasOpenRegistration = hasOpenRegistration
+        self.earliestExamStartDate = earliestExamStartDate
+    }
+}
+
+public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { "\(courseSectionID)-\(examPeriodID)-\(examSkillCode ?? "")" }
+    public let courseSectionID: String
+    public let courseSectionCode: String
+    public let courseSectionName: String
+    public let examPeriodID: String
+    public let examPeriodName: String
+    public let academicYearName: String?
+    public let semesterName: String?
+    public let examSkillCode: String?
+    public let canExam: Bool
+    public let canExamReason: String?
+    public let isRegistered: Bool
+    public let canRegister: Bool
+    public let canRegisterReason: String?
+    public let isLocked: Bool
+    public let startDate: String?
+    public let endDate: String?
+    public let registrationStartDate: Date?
+    public let registrationEndDate: Date?
+    public let bookedRoomName: String?
+    public let bookedComputerName: String?
+    public let bookedDate: String?
+    public let bookedStartTime: String?
+    public let bookedEndTime: String?
+    public let bookedStatus: String?
+
+    public init(
+        courseSectionID: String,
+        courseSectionCode: String,
+        courseSectionName: String,
+        examPeriodID: String,
+        examPeriodName: String,
+        academicYearName: String? = nil,
+        semesterName: String? = nil,
+        examSkillCode: String? = nil,
+        canExam: Bool = true,
+        canExamReason: String? = nil,
+        isRegistered: Bool = false,
+        canRegister: Bool = false,
+        canRegisterReason: String? = nil,
+        isLocked: Bool = false,
+        startDate: String? = nil,
+        endDate: String? = nil,
+        registrationStartDate: Date? = nil,
+        registrationEndDate: Date? = nil,
+        bookedRoomName: String? = nil,
+        bookedComputerName: String? = nil,
+        bookedDate: String? = nil,
+        bookedStartTime: String? = nil,
+        bookedEndTime: String? = nil,
+        bookedStatus: String? = nil
+    ) {
+        self.courseSectionID = courseSectionID
+        self.courseSectionCode = courseSectionCode
+        self.courseSectionName = courseSectionName
+        self.examPeriodID = examPeriodID
+        self.examPeriodName = examPeriodName
+        self.academicYearName = academicYearName
+        self.semesterName = semesterName
+        self.examSkillCode = examSkillCode
+        self.canExam = canExam
+        self.canExamReason = canExamReason
+        self.isRegistered = isRegistered
+        self.canRegister = canRegister
+        self.canRegisterReason = canRegisterReason
+        self.isLocked = isLocked
+        self.startDate = startDate
+        self.endDate = endDate
+        self.registrationStartDate = registrationStartDate
+        self.registrationEndDate = registrationEndDate
+        self.bookedRoomName = bookedRoomName
+        self.bookedComputerName = bookedComputerName
+        self.bookedDate = bookedDate
+        self.bookedStartTime = bookedStartTime
+        self.bookedEndTime = bookedEndTime
+        self.bookedStatus = bookedStatus
+    }
+}
+
+public struct ExamAvailableDateSlot: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { examRegistrationSlotID }
+    public let examRegistrationSlotID: String
+    public let startTime: String
+    public let endTime: String
+    public let remainingCapacity: Int
+    public let totalCapacity: Int?
+    public let roomName: String?
+
+    public init(
+        examRegistrationSlotID: String,
+        startTime: String,
+        endTime: String,
+        remainingCapacity: Int,
+        totalCapacity: Int? = nil,
+        roomName: String? = nil
+    ) {
+        self.examRegistrationSlotID = examRegistrationSlotID
+        self.startTime = startTime
+        self.endTime = endTime
+        self.remainingCapacity = remainingCapacity
+        self.totalCapacity = totalCapacity
+        self.roomName = roomName
+    }
+}
+
+public struct ExamAvailableDateGroup: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { examDate }
+    public let examDate: String
+    public let timeSlots: [ExamAvailableDateSlot]
+
+    public init(examDate: String, timeSlots: [ExamAvailableDateSlot]) {
+        self.examDate = examDate
+        self.timeSlots = timeSlots
+    }
+}
+
+public struct ExamReviewableResultItem: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { examResultID }
+    public let examResultID: String
+    public let examRegistrationID: String?
+    public let courseSectionCode: String
+    public let courseSectionName: String
+    public let examPeriodName: String
+    public let academicYearName: String?
+    public let examDate: String?
+    public let examSessionName: String?
+    public let examFormat: String?
+    public let originalScore: Double?
+    public let finalScore: Double?
+    public let letterGrade: String?
+    public let status: String?
+    public let alreadyRequested: Bool
+    public let examReviewPeriodID: String?
+    public let examReviewPeriodName: String?
+    public let fee: Double?
+
+    public var canSubmitReview: Bool {
+        !alreadyRequested && (examReviewPeriodID?.isEmpty == false)
+    }
+
+    public init(
+        examResultID: String,
+        examRegistrationID: String? = nil,
+        courseSectionCode: String,
+        courseSectionName: String,
+        examPeriodName: String,
+        academicYearName: String? = nil,
+        examDate: String? = nil,
+        examSessionName: String? = nil,
+        examFormat: String? = nil,
+        originalScore: Double? = nil,
+        finalScore: Double? = nil,
+        letterGrade: String? = nil,
+        status: String? = nil,
+        alreadyRequested: Bool = false,
+        examReviewPeriodID: String? = nil,
+        examReviewPeriodName: String? = nil,
+        fee: Double? = nil
+    ) {
+        self.examResultID = examResultID
+        self.examRegistrationID = examRegistrationID
+        self.courseSectionCode = courseSectionCode
+        self.courseSectionName = courseSectionName
+        self.examPeriodName = examPeriodName
+        self.academicYearName = academicYearName
+        self.examDate = examDate
+        self.examSessionName = examSessionName
+        self.examFormat = examFormat
+        self.originalScore = originalScore
+        self.finalScore = finalScore
+        self.letterGrade = letterGrade
+        self.status = status
+        self.alreadyRequested = alreadyRequested
+        self.examReviewPeriodID = examReviewPeriodID
+        self.examReviewPeriodName = examReviewPeriodName
+        self.fee = fee
+    }
+}
+
+public struct ExamReviewRequestItem: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let courseSectionCode: String
+    public let courseSectionName: String
+    public let examPeriodName: String?
+    public let originalScore: Double?
+    public let reviewedScore: Double?
+    public let reason: String?
+    public let status: String
+    public let createdAt: Date?
+    public let fee: Double?
+    public let feePaid: Bool
+
+    public var canCancel: Bool {
+        let u = status.uppercased()
+        return u.contains("PEND") || u.contains("WAIT") || u.contains("NEW") || u.contains("SUBMIT")
+    }
+
+    public init(
+        id: String,
+        courseSectionCode: String,
+        courseSectionName: String,
+        examPeriodName: String? = nil,
+        originalScore: Double? = nil,
+        reviewedScore: Double? = nil,
+        reason: String? = nil,
+        status: String = "PENDING",
+        createdAt: Date? = nil,
+        fee: Double? = nil,
+        feePaid: Bool = false
+    ) {
+        self.id = id
+        self.courseSectionCode = courseSectionCode
+        self.courseSectionName = courseSectionName
+        self.examPeriodName = examPeriodName
+        self.originalScore = originalScore
+        self.reviewedScore = reviewedScore
+        self.reason = reason
+        self.status = status
+        self.createdAt = createdAt
+        self.fee = fee
+        self.feePaid = feePaid
+    }
+}
+
+public struct ExamPortalOverview: Codable, Hashable, Sendable {
+    public let registrations: [ExamRegistrationItem]
+    public let courseGroups: [ExamCoursePeriodGroup]
+    public let reviewableResults: [ExamReviewableResultItem]
+    public let reviewRequests: [ExamReviewRequestItem]
+    public let academicYears: [ExamAcademicYearItem]
+    public let semesters: [ExamSemesterItem]
+
+    public init(
+        registrations: [ExamRegistrationItem] = [],
+        courseGroups: [ExamCoursePeriodGroup] = [],
+        reviewableResults: [ExamReviewableResultItem] = [],
+        reviewRequests: [ExamReviewRequestItem] = [],
+        academicYears: [ExamAcademicYearItem] = [],
+        semesters: [ExamSemesterItem] = []
+    ) {
+        self.registrations = registrations
+        self.courseGroups = courseGroups
+        self.reviewableResults = reviewableResults
+        self.reviewRequests = reviewRequests
+        self.academicYears = academicYears
+        self.semesters = semesters
     }
 }

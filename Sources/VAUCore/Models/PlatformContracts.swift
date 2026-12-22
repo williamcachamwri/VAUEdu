@@ -41,6 +41,7 @@ public enum SettingsDestination: String, Codable, Hashable, Sendable {
 public enum WebPortalDestination: Codable, Hashable, Sendable {
     case lms(courseID: String?)
     case trainingDays
+    case examPortal
     case support
     case voice
     case profileConfirmation
@@ -54,7 +55,7 @@ public enum WebPortalDestination: Codable, Hashable, Sendable {
 
     public var requiresKeycloakAutoLogin: Bool {
         switch self {
-        case .lms, .trainingDays, .support, .voice, .profileConfirmation, .admissionOnboarding:
+        case .lms, .trainingDays, .examPortal, .support, .voice, .profileConfirmation, .admissionOnboarding:
             true
         case .degreeLookup, .studentServices, .handbook, .vrTour, .keycloakPasswordReset, .external:
             false
@@ -70,6 +71,8 @@ public enum WebPortalDestination: Codable, Hashable, Sendable {
             return environment.lmsLoginURL
         case .trainingDays:
             return environment.trainingDaysPortalURL
+        case .examPortal:
+            return environment.examPortalBaseURL.appending(path: "dashboard")
         case .support:
             return environment.supportBaseURL
         case .voice:

@@ -22,6 +22,8 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
     public let handbookURL: URL
     public let admission2026URL: URL
     public let admissionMasterURL: URL
+    public let examPortalBaseURL: URL
+    public let examPortalAPIBaseURL: URL
 
     public init(
         ssoIssuer: URL,
@@ -44,7 +46,9 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         studentServicesURL: URL,
         handbookURL: URL,
         admission2026URL: URL,
-        admissionMasterURL: URL
+        admissionMasterURL: URL,
+        examPortalBaseURL: URL = URL(string: "https://thi.vau.edu.vn")!,
+        examPortalAPIBaseURL: URL = URL(string: "https://thi-api.vau.edu.vn/api/v1")!
     ) {
         self.ssoIssuer = ssoIssuer
         self.ssoClientID = ssoClientID
@@ -67,6 +71,8 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         self.handbookURL = handbookURL
         self.admission2026URL = admission2026URL
         self.admissionMasterURL = admissionMasterURL
+        self.examPortalBaseURL = examPortalBaseURL
+        self.examPortalAPIBaseURL = examPortalAPIBaseURL
     }
 
     public static let production = AppEnvironment(
