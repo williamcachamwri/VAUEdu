@@ -34,9 +34,11 @@ nonisolated struct TornPaper: Shape {
         path.addLine(to: CGPoint(x: r.maxX, y: cut + sign * 9))
         path.addQuadCurve(to: CGPoint(x: r.maxX - 9, y: cut),
                           control: CGPoint(x: r.maxX - 9, y: cut + sign * 9))
-        for i in stride(from: Int(r.width) - 10, through: 10, by: -2) {
-            let fiber = CGFloat((i * 31 + i * i) % 13) / 7 * fray
-            path.addLine(to: CGPoint(x: CGFloat(i), y: cut + sign * fiber))
+        if fray != 0 {
+            for i in stride(from: Int(r.width) - 10, through: 10, by: -2) {
+                let fiber = CGFloat((i * 31 + i * i) % 13) / 7 * fray
+                path.addLine(to: CGPoint(x: CGFloat(i), y: cut + sign * fiber))
+            }
         }
         path.addLine(to: CGPoint(x: 9, y: cut))
         path.addQuadCurve(to: CGPoint(x: 0, y: cut + sign * 9),
@@ -99,7 +101,11 @@ struct TicketStubMotion: ViewModifier, Animatable {
 
 struct TearableTicket<Body: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @State private var pull: CGFloat = 0
+    #else
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.28))) private var pull: CGFloat = 0
+    #endif
     @State private var released: CGFloat = 0
     let code: String
     let flipped: Bool
@@ -125,7 +131,15 @@ struct TearableTicket<Body: View>: View {
                     .modifier(TicketStubMotion(progress: progress, release: detached ? 1 : 0,
                                                width: width, radius: 20, ink: PassPrint.blue, paper: .white))
                     .contentShape(Rectangle())
+                    #if os(iOS)
+                    .overlay {
+                        StudentTearSurface(zone: .barcode(width: width), update: { pull = $0 }, finish: finish)
+                            .allowsHitTesting(!flipped && !detached)
+                            .accessibilityHidden(true)
+                    }
+                    #else
                     .highPriorityGesture(drag(width: width), including: flipped || detached ? .none : .all)
+                    #endif
             }
             .frame(height: 96)
         }
@@ -139,6 +153,20 @@ struct TearableTicket<Body: View>: View {
         }
     }
 
+    #if os(iOS)
+    private func finish(_ current: CGFloat, _ predicted: CGFloat) {
+        guard !flipped, released == 0, TicketPull.releases(current, predicted: predicted) else {
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { pull = 0 }
+            return
+        }
+        withAnimation(reduceMotion ? nil : .easeIn(duration: 0.24)) {
+            released = current > 0 ? 1 : -1
+            pull = 0
+        } completion: {
+            if !flipped { reveal() }
+        }
+    }
+    #else
     private func drag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($pull) { value, state, _ in
@@ -158,4 +186,5 @@ struct TearableTicket<Body: View>: View {
                 }
             }
     }
+    #endif
 }

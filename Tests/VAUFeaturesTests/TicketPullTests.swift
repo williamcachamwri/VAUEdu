@@ -40,6 +40,47 @@ struct TicketPullTests {
         #expect(TicketPull.releases(0.8, predicted: 0.8))
     }
 
+    @Test func scrollingAndPullToRefreshWinOnBothStudentStubs() {
+        for zone in [StudentTearZone.qr, .barcode(width: 354)] {
+            for dy: CGFloat in [-62, 62] {
+                #expect(!zone.starts(.init(width: 0, height: dy)))
+                #expect(!zone.starts(.init(width: -16, height: dy)))
+                #expect(!zone.starts(.init(width: 16, height: dy)))
+                #expect(!zone.starts(.init(width: dy, height: dy)))
+            }
+            #expect(!zone.starts(.zero))
+            #expect(!zone.starts(.init(width: -CGFloat.infinity, height: 0)))
+            #expect(!zone.starts(.init(width: -100, height: CGFloat.nan)))
+        }
+        #expect(!StudentTearZone.barcode(width: 0).starts(.init(width: 20, height: 0)))
+    }
+
+    @Test func homeTearStaysLockedToTheInwardPull() {
+        let zone = StudentTearZone.qr
+        #expect(zone.starts(.init(width: -18, height: 7)))
+        #expect(!zone.starts(.init(width: 18, height: 7)))
+        let value = zone.progress(.init(width: -44, height: 91), fromLeft: false)
+        #expect(value == 0.5)
+        #expect(!TicketPull.releases(value, predicted: 0))
+        #expect(TicketPull.releases(value, predicted: 1))
+        #expect(zone.progress(.init(width: 30, height: 0), fromLeft: false) == 0)
+    }
+
+    @Test(arguments: [CGFloat(-1), 1])
+    func fullPassKeepsTheInitialNotchUntilRelease(sign: CGFloat) {
+        let zone = StudentTearZone.barcode(width: 350)
+        #expect(zone.starts(.init(width: 16 * sign, height: 8)))
+        let half = zone.progress(.init(width: 100 * sign, height: 10), fromLeft: sign > 0)
+        let full = zone.progress(.init(width: 210 * sign, height: 10), fromLeft: sign > 0)
+        let reversed = zone.progress(.init(width: -180 * sign, height: 0), fromLeft: sign > 0)
+        #expect(half.sign == sign.sign)
+        #expect(full.sign == sign.sign)
+        #expect(reversed == 0)
+        #expect(!TicketPull.releases(half, predicted: reversed))
+        #expect(TicketPull.releases(full, predicted: full))
+        #expect(!TicketPull.releases(0, predicted: 0))
+    }
+
     @Test func homeStubIgnoresScrollingAndOutwardSwipes() {
         #expect(!StubPull.startsTear(.init(width: -30, height: 90)))
         #expect(!StubPull.startsTear(.init(width: -70, height: -90)))

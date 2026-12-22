@@ -112,14 +112,17 @@ public struct StudentIDCardPreview: View {
         )
         .overlay(alignment: .trailing) {
             // Keep the hit area still while the paper moves beneath the finger.
-            Color.clear.frame(width: StubPull.width)
-                .contentShape(Rectangle())
-                .onTapGesture(perform: openQR)
+            Group {
                 #if os(iOS)
-                .gesture(StubPan(update: { pull = $0 }, finish: finishPull))
+                StudentTearSurface(zone: .qr, update: { pull = $0 }, finish: finishPull, tap: openQR)
                 #else
-                .simultaneousGesture(drag)
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture(perform: openQR)
+                    .simultaneousGesture(drag)
                 #endif
+            }
+                .frame(width: StubPull.width)
+                .frame(maxHeight: .infinity)
                 .accessibilityElement()
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(L10n.string("home.student_card_qr", language: language))
