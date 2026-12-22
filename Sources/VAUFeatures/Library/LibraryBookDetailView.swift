@@ -23,33 +23,49 @@ public struct LibraryBookCoverView: View {
             case .hero: VAURadius.card
             }
         }
+
+        var maxPixelSize: Int {
+            switch self {
+            case .compact: 220
+            case .standard: 280
+            case .hero: 560
+            }
+        }
     }
 
     @Environment(\.vauPalette) private var palette
     private let book: LibraryBook
     private let size: Size
 
+    @State private var loadedImage: VAUPlatformCoverImage?
+
     public init(book: LibraryBook, size: Size = .standard) {
         self.book = book
         self.size = size
+        if let coverURL = book.coverURL {
+            self._loadedImage = State(
+                initialValue: BookCoverImageCache.shared.cachedImage(
+                    for: coverURL,
+                    maxPixelSize: size.maxPixelSize
+                )
+            )
+        } else {
+            self._loadedImage = State(initialValue: nil)
+        }
     }
 
     public var body: some View {
         let dims = size.dimensions
         let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
+        let activeImage = loadedImage ?? book.coverURL.flatMap {
+            BookCoverImageCache.shared.cachedImage(for: $0, maxPixelSize: size.maxPixelSize)
+        }
 
         ZStack {
-            if let coverURL = book.coverURL {
-                AsyncImage(url: coverURL) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    default:
-                        monographPlaceholder
-                    }
-                }
+            if let activeImage {
+                Image(vauPlatformCoverImage: activeImage)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 monographPlaceholder
             }
@@ -58,6 +74,20 @@ public struct LibraryBookCoverView: View {
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+        }
+        .task(id: book.coverURL) {
+            guard let coverURL = book.coverURL else {
+                loadedImage = nil
+                return
+            }
+            if let hit = BookCoverImageCache.shared.cachedImage(for: coverURL, maxPixelSize: size.maxPixelSize) {
+                loadedImage = hit
+                return
+            }
+            let fetched = await BookCoverImageCache.shared.image(for: coverURL, maxPixelSize: size.maxPixelSize)
+            if !Task.isCancelled {
+                loadedImage = fetched
+            }
         }
     }
 
@@ -79,7 +109,7 @@ public struct LibraryBookCoverView: View {
 
             VStack(alignment: .leading, spacing: size == .hero ? 8 : 3) {
                 if let year = book.publicationYear {
-                    Text("\(year)")
+                    Text(String(year))
                         .font(.system(size: size == .hero ? 13 : 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(accentColor)
                 }
@@ -118,7 +148,7 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
     private let book: LibraryBook
     private let language: AppLanguage
     private let onCopyText: ((String) async -> Void)?
-    private let pdfContent: (Data, Binding<Int>, ReaderTheme) -> PDFContent
+    private let pdfContent: (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
 
     @State private var bookmarkHapticTick = 0
     @State private var copyHapticTick = 0
@@ -129,7 +159,7 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
         book: LibraryBook,
         language: AppLanguage = .vi,
         onCopyText: ((String) async -> Void)? = nil,
-        @ViewBuilder pdfContent: @escaping (Data, Binding<Int>, ReaderTheme) -> PDFContent
+        @ViewBuilder pdfContent: @escaping (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
     ) {
         self.store = store
         self.book = book
@@ -191,6 +221,10 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
         #endif
         .vauSensoryFeedback(trigger: bookmarkHapticTick, style: .selection)
         .vauSensoryFeedback(trigger: copyHapticTick, style: .lightImpact)
+        .task(id: book.id) {
+            store.warmLibrarySession()
+            await store.checkCachedStatus(for: book.id)
+        }
         .overlay(alignment: .bottom) {
             if let copiedNotice {
                 StatusPill(copiedNotice, tone: .success, systemImage: "checkmark")
@@ -269,6 +303,15 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                             compact: true
                         )
                     }
+
+                    if store.isBookCachedOffline(book.id) {
+                        StatusPill(
+                            language == .en ? "Ready" : "Mở nhanh",
+                            tone: .success,
+                            systemImage: "bolt.fill",
+                            compact: true
+                        )
+                    }
                 }
 
                 if let progress, progress.totalPages > 0 {
@@ -316,7 +359,12 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
     }
 
     private func actionRow(progress: ReadingProgress?, isSaved: Bool) -> some View {
-        let ctaTitle: String = if let progress, progress.currentPage > 1 {
+        let isOpeningThisBook = store.isOpeningReader && store.openingBookID == book.id
+        let downloadProgress = isOpeningThisBook ? store.downloadProgress : nil
+
+        let ctaTitle: String = if isOpeningThisBook {
+            downloadStatusText(downloadProgress)
+        } else if let progress, progress.currentPage > 1 {
             L10n.string(
                 "library.resume_book",
                 language: language,
@@ -326,6 +374,8 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
             L10n.string("library.read_book", language: language)
         }
 
+        let buttonShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+
         return HStack(spacing: VAUSpacing.sm) {
             Button {
                 Task {
@@ -333,62 +383,110 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                 }
             } label: {
                 HStack(spacing: VAUSpacing.xs) {
-                    if store.isOpeningReader {
+                    if isOpeningThisBook {
                         ProgressView()
-                            .tint(Color.white)
+                            .tint(palette.onAccent)
                             .controlSize(.small)
                     } else {
-                        Image(systemName: "book.pages")
+                        Image(systemName: store.isBookCachedOffline(book.id) ? "bolt.fill" : "book.pages")
                             .font(VAUType.subheadline.weight(.semibold))
                     }
                     Text(ctaTitle)
                         .vauTextStyle(.headline)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.80)
+                        .minimumScaleFactor(0.76)
                         .allowsTightening(true)
                 }
-                .foregroundStyle(Color.white)
+                .foregroundStyle(palette.onAccent)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(
-                    book.hasPDF ? palette.accentBlue : palette.tertiaryInk,
-                    in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                )
+                .padding(.horizontal, VAUSpacing.xs)
+                .background {
+                    ZStack(alignment: .leading) {
+                        buttonShape.fill(
+                            book.hasPDF ? palette.accentBlue : palette.tertiaryInk
+                        )
+                        if let fraction = downloadProgress?.fraction, fraction > 0 {
+                            GeometryReader { proxy in
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.18))
+                                    .frame(width: proxy.size.width * fraction)
+                                    .animation(.linear(duration: 0.12), value: fraction)
+                            }
+                            .clipShape(buttonShape)
+                        }
+                    }
+                }
             }
             .buttonStyle(.obsidianPressable)
             .disabled(!book.hasPDF || store.isOpeningReader)
 
-            Button {
-                bookmarkHapticTick += 1
-                Task {
-                    await store.toggleSave(book)
+            if isOpeningThisBook {
+                Button {
+                    store.cancelOpeningReader()
+                } label: {
+                    let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                    Image(systemName: "xmark")
+                        .font(VAUType.headline)
+                        .foregroundStyle(palette.primaryInk)
+                        .frame(width: 50, height: 48)
+                        .background(palette.surface, in: shape)
+                        .overlay {
+                            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                        }
                 }
-            } label: {
-                let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                    .font(VAUType.headline)
-                    .foregroundStyle(isSaved ? palette.accentCopper : palette.primaryInk)
-                    .frame(width: 50, height: 48)
-                    .background(isSaved ? palette.subtleCopperFill : palette.surface, in: shape)
-                    .overlay {
-                        shape.strokeBorder(
-                            isSaved ? palette.accentCopper.opacity(0.32) : palette.hairline,
-                            lineWidth: VAURadius.hairline
-                        )
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(L10n.string("common.cancel", language: language))
+            } else {
+                Button {
+                    bookmarkHapticTick += 1
+                    Task {
+                        await store.toggleSave(book)
                     }
+                } label: {
+                    let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                        .font(VAUType.headline)
+                        .foregroundStyle(isSaved ? palette.accentCopper : palette.primaryInk)
+                        .frame(width: 50, height: 48)
+                        .background(isSaved ? palette.subtleCopperFill : palette.surface, in: shape)
+                        .overlay {
+                            shape.strokeBorder(
+                                isSaved ? palette.accentCopper.opacity(0.32) : palette.hairline,
+                                lineWidth: VAURadius.hairline
+                            )
+                        }
+                }
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(
+                    L10n.string(isSaved ? "library.remove_saved" : "library.save_book", language: language)
+                )
             }
-            .buttonStyle(.obsidianPressable)
-            .accessibilityLabel(
-                L10n.string(isSaved ? "library.remove_saved" : "library.save_book", language: language)
-            )
         }
+    }
+
+    private func downloadStatusText(_ progress: LibraryDownloadProgress?) -> String {
+        guard let progress, progress.bytesReceived > 0 else {
+            return language == .en ? "Connecting..." : "Đang kết nối..."
+        }
+        let receivedText = ByteCountFormatter.string(fromByteCount: progress.bytesReceived, countStyle: .file)
+        if let fraction = progress.fraction, let expected = progress.expectedBytes {
+            let pct = Int((fraction * 100).rounded())
+            let totalText = ByteCountFormatter.string(fromByteCount: expected, countStyle: .file)
+            return language == .en
+                ? "\(pct)% · \(receivedText) / \(totalText)"
+                : "Đang tải \(pct)% · \(receivedText) / \(totalText)"
+        }
+        return language == .en
+            ? "Loading \(receivedText)"
+            : "Đang tải \(receivedText)"
     }
 
     private var metadataCard: some View {
         let rows: [(label: String, value: String, monospaced: Bool, copyable: Bool)] = [
             book.author.map { (L10n.string("library.author", language: language), $0, false, false) },
             book.publisher.map { (L10n.string("library.publisher", language: language), $0, false, false) },
-            book.publicationYear.map { (L10n.string("library.year", language: language), "\($0)", true, false) },
+            book.publicationYear.map { (L10n.string("library.year", language: language), String($0), true, false) },
             book.isbn.map { (L10n.string("library.isbn", language: language), $0, true, true) },
             book.location.map { (L10n.string("library.location", language: language), $0, false, false) },
         ].compactMap { $0 }
@@ -476,9 +574,9 @@ extension LibraryBookDetailView where PDFContent == LibraryReaderFallbackView {
         language: AppLanguage = .vi,
         onCopyText: ((String) async -> Void)? = nil
     ) {
-        self.init(store: store, book: book, language: language, onCopyText: onCopyText) { data, pageBinding, theme in
+        self.init(store: store, book: book, language: language, onCopyText: onCopyText) { context, pageBinding, theme in
             LibraryReaderFallbackView(
-                pdfData: data,
+                pdfData: context.data,
                 currentPage: pageBinding,
                 totalPages: book.pageCount ?? 1,
                 theme: theme,

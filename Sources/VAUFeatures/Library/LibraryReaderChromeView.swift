@@ -70,12 +70,16 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
     @Bindable private var store: LibraryStore
     private let reader: ActiveLibraryReader
     private let language: AppLanguage
-    private let pdfContent: (Data, Binding<Int>, ReaderTheme) -> PDFContent
+    private let pdfContent: (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
 
     @State private var currentPage: Int
+    @State private var resolvedTotalPages: Int
+    @State private var scrubbingPage: Int?
+    @State private var searchController = LibraryPDFSearchController()
     @State private var isFocusMode = false
     @State private var showsTOCSheet = false
     @State private var showsJumpSheet = false
+    @State private var showsSearchSheet = false
     @State private var jumpPageInput = ""
     @State private var jumpValidationError: String?
     @State private var themeHapticTick = 0
@@ -85,24 +89,42 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
         store: LibraryStore,
         reader: ActiveLibraryReader,
         language: AppLanguage = .vi,
-        @ViewBuilder pdfContent: @escaping (Data, Binding<Int>, ReaderTheme) -> PDFContent
+        @ViewBuilder pdfContent: @escaping (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
     ) {
         self.store = store
         self.reader = reader
         self.language = language
         self.pdfContent = pdfContent
         self._currentPage = State(initialValue: reader.currentPage)
+        self._resolvedTotalPages = State(initialValue: max(1, reader.totalPages))
     }
 
     public var body: some View {
         let appearance = ReaderThemeAppearance(theme: store.readerTheme)
-        let totalPages = max(1, store.activeReader?.totalPages ?? reader.totalPages)
+        let totalPages = max(1, resolvedTotalPages, store.activeReader?.totalPages ?? reader.totalPages)
+        let displayedPage = scrubbingPage ?? currentPage
+
+        let readerContext = LibraryPDFReaderContext(
+            bookID: reader.book.id,
+            fileURL: reader.pdfFileURL,
+            data: reader.pdfData,
+            searchController: searchController
+        ) { actualPages, outlineTOC in
+            if actualPages > 0 {
+                resolvedTotalPages = actualPages
+            }
+            store.applyDocumentMetadata(
+                bookID: reader.book.id,
+                pageCount: actualPages,
+                outlineTOC: outlineTOC
+            )
+        }
 
         ZStack {
             appearance.canvas
                 .ignoresSafeArea()
 
-            pdfContent(reader.pdfData, $currentPage, store.readerTheme)
+            pdfContent(readerContext, $currentPage, store.readerTheme)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -119,8 +141,25 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
 
                 Spacer(minLength: 0)
 
+                if let scrubbingPage {
+                    Text(
+                        L10n.string(
+                            "library.reading_position",
+                            language: language,
+                            arguments: ["page": "\(scrubbingPage)", "total": "\(totalPages)"]
+                        )
+                    )
+                    .vauTextStyle(.metricCompact)
+                    .foregroundStyle(palette.primaryInk)
+                    .padding(.horizontal, VAUSpacing.md)
+                    .padding(.vertical, VAUSpacing.xs)
+                    .vauFloatingGlass(in: Capsule())
+                    .padding(.bottom, VAUSpacing.xs)
+                    .transition(.opacity)
+                }
+
                 if !isFocusMode {
-                    bottomChromeBar(totalPages: totalPages)
+                    bottomChromeBar(displayedPage: displayedPage, totalPages: totalPages)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
@@ -130,11 +169,10 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
         .vauSensoryFeedback(trigger: themeHapticTick, style: .selection)
         .vauSensoryFeedback(trigger: pageHapticTick, style: .selection)
         .onChange(of: currentPage) { _, newPage in
-            Task {
-                await store.recordPageChange(newPage, totalPages: totalPages)
-            }
+            store.recordScrollPage(newPage, totalPages: totalPages)
         }
         .onDisappear {
+            searchController.clear()
             Task {
                 await store.closeReader()
             }
@@ -144,6 +182,9 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
         }
         .sheet(isPresented: $showsJumpSheet) {
             jumpToPageSheet(totalPages: totalPages)
+        }
+        .sheet(isPresented: $showsSearchSheet) {
+            inBookSearchSheet(totalPages: totalPages)
         }
     }
 
@@ -173,6 +214,20 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                     .frame(height: 40)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .vauFloatingGlass(in: Capsule())
+
+                if searchController.isAvailable {
+                    Button {
+                        showsSearchSheet = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(VAUType.subheadline)
+                            .foregroundStyle(palette.primaryInk)
+                            .frame(width: 40, height: 40)
+                            .vauFloatingGlass(in: Circle(), interactive: true)
+                    }
+                    .buttonStyle(.obsidianPressable)
+                    .accessibilityLabel(language == .en ? "Search in book" : "Tìm trong sách")
+                }
 
                 themeSwitcherMenu
 
@@ -215,12 +270,14 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
         .accessibilityLabel(themeTitle(store.readerTheme))
     }
 
-    private func bottomChromeBar(totalPages: Int) -> some View {
-        let fraction = totalPages > 0 ? Double(currentPage) / Double(totalPages) : 0
+    private func bottomChromeBar(displayedPage: Int, totalPages: Int) -> some View {
+        let fraction = totalPages > 1
+            ? Double(displayedPage - 1) / Double(totalPages - 1)
+            : (totalPages > 0 ? Double(displayedPage) / Double(totalPages) : 0)
         let positionLabel = L10n.string(
             "library.reading_position",
             language: language,
-            arguments: ["page": "\(currentPage)", "total": "\(totalPages)"]
+            arguments: ["page": "\(displayedPage)", "total": "\(totalPages)"]
         )
 
         return VAUFloatingGlassGroup(spacing: VAUSpacing.xs) {
@@ -251,33 +308,60 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                     .buttonStyle(.obsidianPressable)
                     .disabled(currentPage <= 1)
 
-                    Button {
-                        jumpPageInput = "\(currentPage)"
-                        jumpValidationError = nil
-                        showsJumpSheet = true
-                    } label: {
-                        VStack(spacing: 4) {
+                    VStack(spacing: 4) {
+                        Button {
+                            jumpPageInput = "\(currentPage)"
+                            jumpValidationError = nil
+                            showsJumpSheet = true
+                        } label: {
                             Text(positionLabel)
                                 .vauTextStyle(.metricCompact)
                                 .foregroundStyle(palette.primaryInk)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.78)
                                 .allowsTightening(true)
-
-                            GeometryReader { proxy in
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(palette.hairline)
-                                    Capsule()
-                                        .fill(palette.accentBlue)
-                                        .frame(width: max(6, proxy.size.width * fraction))
-                                }
-                            }
-                            .frame(height: 3)
+                                .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.plain)
+
+                        GeometryReader { proxy in
+                            let width = max(1, proxy.size.width)
+                            let clampedFraction = min(max(fraction, 0), 1)
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(palette.hairline)
+                                    .frame(height: scrubbingPage == nil ? 3 : 5)
+                                Capsule()
+                                    .fill(palette.accentBlue)
+                                    .frame(
+                                        width: max(8, width * clampedFraction),
+                                        height: scrubbingPage == nil ? 3 : 5
+                                    )
+                            }
+                            .frame(maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 2)
+                                    .onChanged { value in
+                                        guard totalPages > 1 else { return }
+                                        let ratio = min(max(value.location.x / width, 0), 1)
+                                        let next = 1 + Int((ratio * Double(totalPages - 1)).rounded())
+                                        if scrubbingPage != next {
+                                            scrubbingPage = next
+                                        }
+                                    }
+                                    .onEnded { _ in
+                                        if let target = scrubbingPage {
+                                            pageHapticTick += 1
+                                            currentPage = target
+                                        }
+                                        scrubbingPage = nil
+                                    }
+                            )
+                        }
+                        .frame(height: 14)
                     }
-                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
 
                     Button {
                         guard currentPage < totalPages else { return }
@@ -300,7 +384,8 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
     }
 
     private func tocSheetView(totalPages: Int) -> some View {
-        let flatItems = flattenTOC(reader.tocItems)
+        let activeTOC = store.activeReader?.tocItems ?? reader.tocItems
+        let flatItems = flattenTOC(activeTOC)
         return NavigationStack {
             ScrollView {
                 if flatItems.isEmpty {
@@ -421,7 +506,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                         .vauTextStyle(.headline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, VAUSpacing.sm)
                         .background(
@@ -448,6 +533,118 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
             }
         }
         .presentationDetents([.height(290)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func inBookSearchSheet(totalPages: Int) -> some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: VAUSpacing.xs) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(palette.secondaryInk)
+                    TextField(
+                        language == .en ? "Search text in \(totalPages) pages..." : "Tìm nội dung trong \(totalPages) trang...",
+                        text: Binding(
+                            get: { searchController.query },
+                            set: { searchController.performSearch($0) }
+                        )
+                    )
+                    .vauTextStyle(.callout)
+                    .foregroundStyle(palette.primaryInk)
+                    .autocorrectionDisabled()
+
+                    if searchController.isSearching {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if !searchController.query.isEmpty {
+                        Button {
+                            searchController.clear()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(palette.tertiaryInk)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, VAUSpacing.sm)
+                .padding(.vertical, VAUSpacing.xs)
+                .background(
+                    palette.elevatedSurface,
+                    in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                )
+                .padding(.horizontal, VAUSpacing.md)
+                .padding(.vertical, VAUSpacing.sm)
+
+                ScrollView {
+                    if searchController.query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+                        VAUEmptyStateView(
+                            systemImage: "text.magnifyingglass",
+                            title: language == .en ? "Search inside book" : "Tìm kiếm trong sách",
+                            message: language == .en
+                                ? "Enter at least 2 characters to jump straight to matching pages."
+                                : "Nhập ít nhất 2 ký tự để nhảy thẳng tới trang chứa nội dung."
+                        )
+                    } else if !searchController.isSearching && searchController.matches.isEmpty {
+                        VAUEmptyStateView(
+                            systemImage: "doc.text.magnifyingglass",
+                            title: L10n.string("common.no_data", language: language)
+                        )
+                    } else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(searchController.matches.enumerated()), id: \.element.id) { index, match in
+                                if index > 0 {
+                                    ObsidianDivider(inset: VAUSpacing.md)
+                                }
+                                Button {
+                                    pageHapticTick += 1
+                                    currentPage = min(max(1, match.pageNumber), totalPages)
+                                    searchController.selectMatch(match)
+                                    showsSearchSheet = false
+                                } label: {
+                                    HStack(alignment: .top, spacing: VAUSpacing.sm) {
+                                        Text(match.snippet)
+                                            .vauTextStyle(.callout)
+                                            .foregroundStyle(palette.primaryInk)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                                        Text("\(match.pageNumber)")
+                                            .vauTextStyle(.code)
+                                            .foregroundStyle(palette.accentBlue)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                    .padding(.horizontal, VAUSpacing.md)
+                                    .padding(.vertical, VAUSpacing.sm)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .background(
+                            palette.surface,
+                            in: RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
+                        )
+                        .padding(.horizontal, VAUSpacing.md)
+                        .padding(.bottom, VAUSpacing.md)
+                    }
+                }
+            }
+            .background(palette.canvas)
+            .navigationTitle(language == .en ? "Search in Book" : "Tìm trong sách")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.string("common.close", language: language)) {
+                        showsSearchSheet = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 
@@ -499,9 +696,9 @@ extension LibraryReaderChromeView where PDFContent == LibraryReaderFallbackView 
         reader: ActiveLibraryReader,
         language: AppLanguage = .vi
     ) {
-        self.init(store: store, reader: reader, language: language) { data, pageBinding, theme in
+        self.init(store: store, reader: reader, language: language) { context, pageBinding, theme in
             LibraryReaderFallbackView(
-                pdfData: data,
+                pdfData: context.data,
                 currentPage: pageBinding,
                 totalPages: reader.totalPages,
                 theme: theme,

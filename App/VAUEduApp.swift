@@ -52,9 +52,9 @@ struct VAUEduApp: App {
                         palette: palette
                     )
                 },
-                pdfReaderContent: { pdfData, currentPage, theme in
+                pdfReaderContent: { readerContext, currentPage, theme in
                     PDFKitReaderRepresentable(
-                        pdfData: pdfData,
+                        context: readerContext,
                         currentPage: currentPage,
                         theme: theme
                     )

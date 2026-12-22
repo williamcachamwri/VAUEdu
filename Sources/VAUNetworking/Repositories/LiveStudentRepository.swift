@@ -11,6 +11,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
 
     public let environment: AppEnvironment
     public let cacheStore: LocalCacheStore
+    public let pdfDiskCache: LibraryPDFDiskCache
     public let profileEndpoints: ProfileEndpoints
     public let scheduleEndpoints: ScheduleEndpoints
     public let gradeEndpoints: GradeEndpoints
@@ -25,10 +26,12 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         authenticatedClient: AuthenticatedHTTPClient,
         publicClient: HTTPClient = HTTPClient(),
         cacheStore: LocalCacheStore = LocalCacheStore(),
+        pdfDiskCache: LibraryPDFDiskCache = LibraryPDFDiskCache(),
         libraryCookieProvider: LibraryEndpoints.LibraryCookieProvider? = nil
     ) {
         self.environment = environment
         self.cacheStore = cacheStore
+        self.pdfDiskCache = pdfDiskCache
         self.profileEndpoints = ProfileEndpoints(environment: environment, client: authenticatedClient)
         self.scheduleEndpoints = ScheduleEndpoints(environment: environment, client: authenticatedClient)
         self.gradeEndpoints = GradeEndpoints(environment: environment, client: authenticatedClient)
@@ -209,11 +212,53 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         try await libraryEndpoints.startReadSession(bookID: bookID)
     }
 
+    public func warmLibrarySession() async {
+        await libraryEndpoints.warmProductionWebSession()
+    }
+
+    public func cachedLibraryPDFURL(bookID: String) async -> URL? {
+        await pdfDiskCache.cachedFileURL(forBookID: bookID)
+    }
+
     public func fetchLibraryPDFData(
         bookID: String,
         session: LibraryReadSession
     ) async throws -> Data {
-        try await libraryEndpoints.fetchPDFData(bookID: bookID, session: session)
+        if let cachedURL = await pdfDiskCache.cachedFileURL(forBookID: bookID),
+           let data = try? Data(contentsOf: cachedURL, options: .mappedIfSafe),
+           !data.isEmpty
+        {
+            return data
+        }
+        let downloaded = try await libraryEndpoints.fetchPDFData(bookID: bookID, session: session)
+        _ = try? await pdfDiskCache.storeData(downloaded, forBookID: bookID)
+        return downloaded
+    }
+
+    public func fetchLibraryPDFFile(
+        bookID: String,
+        session: LibraryReadSession,
+        onProgress: (@Sendable (LibraryDownloadProgress) -> Void)?
+    ) async throws -> URL {
+        if let cachedURL = await pdfDiskCache.cachedFileURL(forBookID: bookID) {
+            let size = Int64((try? cachedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            onProgress?(LibraryDownloadProgress(bytesReceived: size, expectedBytes: size > 0 ? size : nil))
+            return cachedURL
+        }
+
+        let stagedURL = try await pdfDiskCache.makeStagingURL(forBookID: bookID)
+        do {
+            try await libraryEndpoints.fetchPDFFile(
+                bookID: bookID,
+                session: session,
+                destinationURL: stagedURL,
+                onProgress: onProgress
+            )
+            return try await pdfDiskCache.commitStagedFile(from: stagedURL, forBookID: bookID)
+        } catch {
+            await pdfDiskCache.removeStagingFile(at: stagedURL)
+            throw error
+        }
     }
 
     public func endLibraryReadSession(
@@ -234,6 +279,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
 
     public func clearCache() async throws {
         try await cacheStore.clearAll()
+        try? await pdfDiskCache.clearAll()
     }
 
     private func fetchWithCacheFallback<Value: Codable & Sendable>(

@@ -194,3 +194,22 @@ public struct ReadingProgress: Codable, Hashable, Sendable, Identifiable {
         return min(max(Double(currentPage) / Double(totalPages), 0), 1)
     }
 }
+
+public struct LibraryDownloadProgress: Equatable, Hashable, Sendable {
+    public let bytesReceived: Int64
+    public let expectedBytes: Int64?
+
+    public init(bytesReceived: Int64, expectedBytes: Int64? = nil) {
+        self.bytesReceived = max(0, bytesReceived)
+        if let expectedBytes, expectedBytes > 0 {
+            self.expectedBytes = expectedBytes
+        } else {
+            self.expectedBytes = nil
+        }
+    }
+
+    public var fraction: Double? {
+        guard let expectedBytes, expectedBytes > 0 else { return nil }
+        return min(max(Double(bytesReceived) / Double(expectedBytes), 0), 1)
+    }
+}

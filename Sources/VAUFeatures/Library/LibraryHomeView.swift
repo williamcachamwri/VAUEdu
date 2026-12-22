@@ -9,7 +9,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
     private let language: AppLanguage
     private let onSelectBook: ((LibraryBook) -> Void)?
     private let onCopyText: ((String) async -> Void)?
-    private let pdfContent: (Data, Binding<Int>, ReaderTheme) -> PDFContent
+    private let pdfContent: (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
 
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var tabHapticTick = 0
@@ -19,7 +19,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
         language: AppLanguage = .vi,
         onSelectBook: ((LibraryBook) -> Void)? = nil,
         onCopyText: ((String) async -> Void)? = nil,
-        @ViewBuilder pdfContent: @escaping (Data, Binding<Int>, ReaderTheme) -> PDFContent
+        @ViewBuilder pdfContent: @escaping (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
     ) {
         self.store = store
         self.language = language
@@ -31,16 +31,10 @@ public struct LibraryHomeView<PDFContent: View>: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                Picker(
-                    L10n.string("library.title", language: language),
-                    selection: $store.selectedTab
-                ) {
-                    Text(L10n.string("library.discover", language: language))
-                        .tag(LibraryShelfTab.discover)
-                    Text(L10n.string("library.my_shelf", language: language))
-                        .tag(LibraryShelfTab.myShelf)
+                FlightHeading(L10n.string("library.title", language: language), symbol: "books.vertical")
+                FlightSelector(LibraryShelfTab.allCases, value: $store.selectedTab) { tab in
+                    L10n.string(tab == .discover ? "library.discover" : "library.my_shelf", language: language)
                 }
-                .pickerStyle(.segmented)
                 .onChange(of: store.selectedTab) { _, _ in
                     tabHapticTick += 1
                 }
@@ -70,7 +64,10 @@ public struct LibraryHomeView<PDFContent: View>: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas)
-        .navigationTitle(L10n.string("library.title", language: language))
+        .navigationTitle("")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .searchable(
             text: $store.searchQuery,
             prompt: Text(L10n.string("library.search_hint", language: language))
@@ -82,12 +79,13 @@ public struct LibraryHomeView<PDFContent: View>: View {
         .onChange(of: store.searchQuery) { _, nextQuery in
             searchDebounceTask?.cancel()
             let trimmed = nextQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            store.applyInstantLocalFilter(for: trimmed)
             if trimmed.isEmpty {
                 Task { await store.search("") }
                 return
             }
             searchDebounceTask = Task {
-                try? await Task.sleep(for: .milliseconds(260))
+                try? await Task.sleep(for: .milliseconds(180))
                 guard !Task.isCancelled else { return }
                 await store.search(trimmed)
             }
@@ -96,6 +94,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
             await store.refresh()
         }
         .task {
+            store.warmLibrarySession()
             await store.loadInitial()
         }
         .vauSensoryFeedback(trigger: tabHapticTick, style: .selection)
@@ -166,19 +165,12 @@ public struct LibraryHomeView<PDFContent: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
 
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(palette.elevatedSurface)
-                            Capsule()
-                                .fill(palette.accentBlue)
-                                .frame(width: max(5, proxy.size.width * progress.progressFraction))
-                        }
-                    }
-                    .frame(height: 3)
+                    RunwayProgress(progress.progressFraction)
+                        .accessibilityHidden(true)
                 }
             }
         }
-        .frame(width: 262)
+        .frame(width: 278)
     }
 
     @ViewBuilder
@@ -219,18 +211,25 @@ public struct LibraryHomeView<PDFContent: View>: View {
                         : L10n.string("library.search_hint", language: language)
                 )
             } else {
-                VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                    SectionHeader(
-                        L10n.string("library.discover", language: language),
-                        subtitle: store.totalCount > 0 ? "\(store.totalCount)" : nil
-                    )
+                LazyVStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                    HStack(spacing: VAUSpacing.xs) {
+                        SectionHeader(
+                            L10n.string("library.discover", language: language),
+                            subtitle: store.totalCount > 0 ? "\(store.totalCount)" : nil
+                        )
+                        if store.isSearching {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
 
-                    ForEach(store.books) { book in
+                    ForEach(Array(store.books.enumerated()), id: \.element.id) { index, book in
                         bookLink(for: book) {
                             catalogRow(for: book)
                         }
                         .onAppear {
-                            if book.id == store.books.last?.id {
+                            prefetchUpcomingCovers(from: index)
+                            if index >= store.books.count - 5 {
                                 Task { await store.loadNextPage() }
                             }
                         }
@@ -264,7 +263,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
                 store.selectedTab = .discover
             }
         } else {
-            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+            LazyVStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 SectionHeader(
                     L10n.string("library.saved_books", language: language),
                     subtitle: "\(saved.count)"
@@ -277,6 +276,15 @@ public struct LibraryHomeView<PDFContent: View>: View {
                 }
             }
         }
+    }
+
+    private func prefetchUpcomingCovers(from index: Int) {
+        let start = index + 1
+        let end = min(store.books.count, index + 9)
+        guard start < end else { return }
+        let urls = store.books[start..<end].compactMap(\.coverURL)
+        guard !urls.isEmpty else { return }
+        BookCoverImageCache.shared.prefetch(urls: urls, maxPixelSize: 280)
     }
 
     private func catalogRow(for book: LibraryBook) -> some View {
@@ -316,7 +324,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
 
                     HStack(spacing: VAUSpacing.xs) {
                         if let year = book.publicationYear {
-                            Text("\(year)")
+                            Text(String(year))
                                 .vauTextStyle(.code)
                                 .foregroundStyle(palette.tertiaryInk)
                                 .lineLimit(1)
@@ -385,9 +393,9 @@ extension LibraryHomeView where PDFContent == LibraryReaderFallbackView {
             language: language,
             onSelectBook: onSelectBook,
             onCopyText: onCopyText
-        ) { data, pageBinding, theme in
+        ) { context, pageBinding, theme in
             LibraryReaderFallbackView(
-                pdfData: data,
+                pdfData: context.data,
                 currentPage: pageBinding,
                 totalPages: store.activeReader?.totalPages ?? 1,
                 theme: theme,
