@@ -26,7 +26,8 @@ public struct SectionHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.sm) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .vauTextStyle(.headline)
+                    .font(.system(.title3, weight: .semibold))
+                    .tracking(-0.35)
                     .foregroundStyle(palette.primaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)

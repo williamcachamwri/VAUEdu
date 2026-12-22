@@ -82,7 +82,7 @@ public struct MetricTile: View {
     private var tileContent: some View {
         VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
             Text(item.label)
-                .vauTextStyle(.footnote)
+                .vauTextStyle(.code)
                 .foregroundStyle(palette.secondaryInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
@@ -95,10 +95,11 @@ public struct MetricTile: View {
                 .minimumScaleFactor(0.75)
                 .allowsTightening(true)
                 .contentTransition(.numericText())
+                .padding(.vertical, compact ? 0 : 3)
 
             if let detail = item.detail, !detail.isEmpty {
                 Text(detail)
-                    .vauTextStyle(.timestamp)
+                    .vauTextStyle(.footnoteMedium)
                     .foregroundStyle(palette.tertiaryInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)

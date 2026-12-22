@@ -6,6 +6,7 @@ public struct MonthScheduleView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Namespace private var selection
     private let scheduleStore: ScheduleStore
     private let bellSchedule: PeriodClockSchedule
     private let language: AppLanguage
@@ -48,9 +49,11 @@ public struct MonthScheduleView: View {
         let dayEntries = scheduleStore.entries(on: scheduleStore.selectedDate)
 
         VStack(alignment: .leading, spacing: VAUSpacing.md) {
-            monthHeader
+            CalendarHeading(date: scheduleStore.displayedMonth, language: language,
+                            showToday: !scheduleStore.calendar.isDateInToday(scheduleStore.selectedDate),
+                            shift: onShiftMonth, jumpToToday: onJumpToToday)
             calendarCard(gridCells: gridCells)
-            selectedDayHeader(count: dayEntries.count)
+            AgendaHeading(date: scheduleStore.selectedDate, language: language, count: dayEntries.count)
 
             if dayEntries.isEmpty {
                 VAUEmptyStateView(
@@ -58,7 +61,7 @@ public struct MonthScheduleView: View {
                     title: L10n.string("schedule.no_class", language: language)
                 )
             } else {
-                SwissScheduleTimeline(
+                ScheduleAgenda(
                     entries: dayEntries,
                     bellSchedule: bellSchedule,
                     language: language,
@@ -66,79 +69,16 @@ public struct MonthScheduleView: View {
                     onOpenRoom: onOpenRoom,
                     onOpenLMS: onOpenLMS
                 )
+                .id(scheduleStore.selectedDate)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
             }
         }
-    }
-
-    private var monthHeader: some View {
-        let isCurrentMonth = scheduleStore.calendar.isDate(
-            scheduleStore.displayedMonth,
-            equalTo: Date(),
-            toGranularity: .month
-        )
-
-        return HStack(spacing: VAUSpacing.xs) {
-            Button {
-                onShiftMonth(-1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(VAUType.footnoteMedium)
-                    .foregroundStyle(palette.primaryInk)
-                    .frame(width: 32, height: 32)
-                    .background(palette.surface, in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                    }
-            }
-            .buttonStyle(.obsidianPressable)
-
-            Text(formattedMonthTitle(scheduleStore.displayedMonth))
-                .vauTextStyle(.headline)
-                .foregroundStyle(palette.primaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .allowsTightening(true)
-                .frame(maxWidth: .infinity)
-
-            if !isCurrentMonth {
-                Button(action: onJumpToToday) {
-                    Text(L10n.string("schedule.today", language: language))
-                        .vauTextStyle(.footnoteMedium)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                        .foregroundStyle(palette.accentCopper)
-                        .padding(.horizontal, VAUSpacing.xs)
-                        .padding(.vertical, 6)
-                        .background(palette.subtleCopperFill, in: Capsule())
-                        .overlay {
-                            Capsule().strokeBorder(
-                                palette.accentCopper.opacity(0.28),
-                                lineWidth: VAURadius.hairline
-                            )
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .buttonStyle(.obsidianPressable)
-            }
-
-            Button {
-                onShiftMonth(1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(VAUType.footnoteMedium)
-                    .foregroundStyle(palette.primaryInk)
-                    .frame(width: 32, height: 32)
-                    .background(palette.surface, in: Circle())
-                    .overlay {
-                        Circle().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                    }
-            }
-            .buttonStyle(.obsidianPressable)
-        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: scheduleStore.selectedDate)
+        .vauSensoryFeedback(trigger: scheduleStore.selectedDate, style: .selection)
     }
 
     private func calendarCard(gridCells: [Date?]) -> some View {
-        ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.card) {
+        Group {
             VStack(spacing: VAUSpacing.xs) {
                 LazyVGrid(columns: columns, spacing: VAUSpacing.xxs) {
                     ForEach(weekdayHeaders, id: \.self) { label in
@@ -165,7 +105,10 @@ public struct MonthScheduleView: View {
                 }
             }
         }
-        .gesture(
+        .padding(10)
+        .background(palette.surface, in: .rect(cornerRadius: 24))
+        .animation(reduceMotion ? nil : .snappy, value: scheduleStore.selectedDate)
+        .simultaneousGesture(
             DragGesture(minimumDistance: 36)
                 .onEnded { value in
                     guard abs(value.translation.width) > abs(value.translation.height) else { return }
@@ -182,7 +125,7 @@ public struct MonthScheduleView: View {
         let isSelected = scheduleStore.calendar.isDate(date, inSameDayAs: scheduleStore.selectedDate)
         let isToday = scheduleStore.calendar.isDateInToday(date)
         let indicators = scheduleStore.dayIndicators(for: date)
-        let shape = RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
+        let shape = Circle()
 
         return Button {
             withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
@@ -191,10 +134,10 @@ public struct MonthScheduleView: View {
         } label: {
             VStack(spacing: 3) {
                 Text("\(scheduleStore.calendar.component(.day, from: date))")
-                    .vauTextStyle(.metricCompact)
+                    .font(.body.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(
                         isSelected
-                            ? palette.primaryInk
+                            ? palette.signInk
                             : (isToday ? palette.accentBlue : palette.primaryInk)
                     )
                     .lineLimit(1)
@@ -202,12 +145,12 @@ public struct MonthScheduleView: View {
                 HStack(spacing: 3) {
                     if indicators.hasLesson {
                         Circle()
-                            .fill(palette.accentBlue)
+                            .fill(isSelected ? palette.signInk : palette.accentBlue)
                             .frame(width: 4.5, height: 4.5)
                     }
                     if indicators.hasExam {
-                        Circle()
-                            .fill(palette.accentCopper)
+                        Rectangle()
+                            .fill(isSelected ? palette.signInk : palette.accentCopper)
                             .frame(width: 4.5, height: 4.5)
                     }
                 }
@@ -215,45 +158,23 @@ public struct MonthScheduleView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 40)
-            .background(
-                isSelected
-                    ? (palette.isDark ? palette.elevatedSurface : palette.subtleCopperFill)
-                    : Color.clear,
-                in: shape
-            )
-            .overlay {
+            .background {
                 if isSelected {
-                    shape.strokeBorder(
-                        palette.accentCopper.opacity(palette.isDark ? 0.62 : 0.45),
-                        lineWidth: 1.0
-                    )
-                } else if isToday {
+                    if reduceMotion {
+                        shape.fill(palette.signFill)
+                    } else {
+                        shape.fill(palette.signFill).matchedGeometryEffect(id: "date", in: selection)
+                    }
+                }
+            }
+            .overlay {
+                if isToday && !isSelected {
                     shape.strokeBorder(palette.accentBlue.opacity(0.45), lineWidth: VAURadius.hairline)
                 }
             }
         }
         .buttonStyle(.plain)
-    }
-
-    private func selectedDayHeader(count: Int) -> some View {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: language == .vi ? "vi_VN" : "en_US")
-        formatter.dateFormat = language == .vi ? "EEEE, dd/MM/yyyy" : "EEEE, MMM d, yyyy"
-
-        return HStack(spacing: VAUSpacing.xs) {
-            Text(formatter.string(from: scheduleStore.selectedDate).capitalized)
-                .vauTextStyle(.headline)
-                .foregroundStyle(palette.primaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .allowsTightening(true)
-
-            Spacer(minLength: VAUSpacing.xs)
-
-            if count > 0 {
-                StatusPill("\(count)", tone: .neutral, compact: true)
-            }
-        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var weekdayHeaders: [String] {
@@ -261,12 +182,5 @@ public struct MonthScheduleView: View {
             return ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
         }
         return ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    }
-
-    private func formattedMonthTitle(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: language == .vi ? "vi_VN" : "en_US")
-        formatter.dateFormat = language == .vi ? "'Tháng' MM / yyyy" : "MMMM yyyy"
-        return formatter.string(from: date).capitalized
     }
 }

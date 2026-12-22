@@ -32,6 +32,7 @@ public struct AttendanceHistoryView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                FlightHeading(L10n.string("attendance.title", language: language), symbol: "checkmark")
                 if store.isStale, let cachedAt = store.cachedAt {
                     StaleDataBanner(
                         cachedAt: cachedAt,
@@ -48,9 +49,9 @@ public struct AttendanceHistoryView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(L10n.string("attendance.title", language: language))
+        .navigationTitle("")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .refreshable {
             await store.load(forceRefresh: true)
@@ -120,13 +121,20 @@ public struct AttendanceHistoryView: View {
         return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card, elevated: true) {
             HStack(spacing: VAUSpacing.md) {
                 ZStack {
+                    ForEach(0..<40, id: \.self) { tick in
+                        Rectangle()
+                            .fill(palette.secondaryInk.opacity(0.55))
+                            .frame(width: 1, height: tick.isMultiple(of: 5) ? 8 : 4)
+                            .offset(y: -47)
+                            .rotationEffect(.degrees(Double(tick) * 9))
+                    }
                     Circle()
-                        .stroke(palette.elevatedSurface, lineWidth: 8)
+                        .stroke(palette.hairline, lineWidth: 6)
                     Circle()
                         .trim(from: 0, to: rate)
                         .stroke(
                             ringColor,
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
                         .animation(ringAnimation, value: rate)
@@ -138,6 +146,7 @@ public struct AttendanceHistoryView: View {
                         .animation(ringAnimation, value: percentage)
                 }
                 .frame(width: 76, height: 76)
+                .padding(14)
                 .accessibilityLabel(L10n.string("attendance.rate", language: language))
                 .accessibilityValue("\(percentage)%")
 
@@ -229,31 +238,7 @@ public struct AttendanceHistoryView: View {
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .vauTextStyle(.footnoteMedium)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .allowsTightening(true)
-                .foregroundStyle(isSelected ? palette.accentBlue : palette.secondaryInk)
-                .padding(.horizontal, VAUSpacing.sm)
-                .padding(.vertical, VAUSpacing.xs)
-                .background(
-                    isSelected ? palette.subtleBlueFill : palette.surface,
-                    in: Capsule()
-                )
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            isSelected
-                                ? palette.accentBlue.opacity(palette.isDark ? 0.38 : 0.30)
-                                : palette.hairline,
-                            lineWidth: VAURadius.hairline
-                        )
-                }
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.obsidianPressable)
+        FlightFilter(title, selected: isSelected, action: action)
     }
 
     @ViewBuilder

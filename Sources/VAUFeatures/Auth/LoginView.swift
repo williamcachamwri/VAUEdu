@@ -38,6 +38,7 @@ public struct LoginView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focusedField: FocusedField?
+    @State private var appeared = false
     @State private var username: String = ""
     @State private var password: String = ""
     @State private var rememberMe: Bool = true
@@ -52,40 +53,52 @@ public struct LoginView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(spacing: VAUSpacing.lg) {
-                HStack {
-                    Spacer()
-                    languageSwitcher
-                }
-
-                brandHeader
-
-                VStack(spacing: VAUSpacing.md) {
-                    credentialCard
-                    optionsRow
-
-                    if let errorMessage = sessionStore.authErrorMessage {
-                        errorNotice(errorMessage)
+        GeometryReader { proxy in
+            let height = min(172, max(76, proxy.size.height * 0.18))
+            ScrollView {
+                VStack(spacing: 0) {
+                    HStack {
+                        VAUSchoolLogo(height: 29)
+                        Spacer()
+                        OnboardingLanguagePill(language: sessionStore.language) { language in
+                            Task { await sessionStore.setLanguage(language) }
+                        }
                     }
+                    .padding(.horizontal, 22).padding(.top, 12)
+                    .frame(maxWidth: 560)
 
-                    primaryActions
+                    DepartureArtwork(departing: sessionStore.isAuthenticating)
+                        .frame(maxWidth: 480)
+                        .frame(height: focusedField == nil ? height : 12)
+                        .opacity(focusedField == nil ? 1 : 0)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: focusedField == nil)
+
+                    VStack(spacing: 10) {
+                        brandHeader.padding(.bottom, 10)
+                        credentialCard
+                        optionsRow
+                        if let errorMessage = sessionStore.authErrorMessage {
+                            errorNotice(errorMessage)
+                        }
+                        primaryActions
+                        demoEntryButton
+                        helpFooter
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 14)
+                    .frame(maxWidth: 484)
+                    .offset(y: appeared || reduceMotion ? 0 : 32)
+                    .opacity(appeared || reduceMotion ? 1 : 0)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.54), value: appeared)
                 }
-
-                demoEntryButton
-
-                helpFooter
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, VAUSpacing.screenHorizontal)
-            .padding(.top, VAUSpacing.md)
-            .padding(.bottom, VAUSpacing.xl)
-            .frame(maxWidth: 440)
-            .frame(maxWidth: .infinity)
         }
         .background(palette.canvas.ignoresSafeArea())
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
+            appeared = true
             if username.isEmpty, let remembered = sessionStore.rememberedUsername {
                 username = remembered
             }
@@ -103,114 +116,71 @@ public struct LoginView: View {
         .vauSensoryFeedback(trigger: signInFeedbackCount, style: .lightImpact)
     }
 
-    private var languageSwitcher: some View {
-        HStack(spacing: 2) {
-            ForEach(AppLanguage.allCases, id: \.self) { option in
-                let isSelected = option == sessionStore.language
-                Button {
-                    Task {
-                        await sessionStore.setLanguage(option)
-                    }
-                } label: {
-                    Text(option.rawValue.uppercased())
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(isSelected ? palette.primaryInk : palette.secondaryInk)
-                        .padding(.horizontal, VAUSpacing.xs)
-                        .padding(.vertical, 5)
-                        .background(
-                            isSelected ? palette.elevatedSurface : Color.clear,
-                            in: Capsule()
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(palette.surface, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
     private var brandHeader: some View {
-        VStack(spacing: VAUSpacing.sm) {
-            VAUSchoolLogo(height: 54)
-                .padding(.bottom, VAUSpacing.xxs)
-
+        VStack(alignment: .leading, spacing: 6) {
             Text(sessionStore.localized("auth.login.title"))
-                .font(.system(.title2, design: .default, weight: .bold))
-                .tracking(-0.3)
+                .vauTextStyle(.display)
                 .foregroundStyle(palette.primaryInk)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-
             Text(sessionStore.localized("auth.login.subtitle"))
                 .vauTextStyle(.subheadline)
                 .foregroundStyle(palette.secondaryInk)
-                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, VAUSpacing.sm)
-        .padding(.bottom, VAUSpacing.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var credentialCard: some View {
-        let focusAnimation = VAUAnimation.reduced(VAUAnimation.press, reduceMotion: reduceMotion)
-        let cardBorder: Color = focusedField != nil
-            ? palette.accentBlue.opacity(palette.isDark ? 0.50 : 0.42)
-            : palette.hairline
-
-        return ObsidianCard(padding: 0, cornerRadius: VAURadius.card, borderColor: cardBorder) {
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-                    Text(sessionStore.localized("auth.login.username_label"))
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(focusedField == .username ? palette.accentBlue : palette.secondaryInk)
-                        .lineLimit(1)
-
-                    usernameField
-                }
-                .padding(VAUSpacing.md)
-
-                ObsidianDivider(inset: VAUSpacing.md)
-
-                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-                    Text(sessionStore.localized("auth.login.password_label"))
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(focusedField == .password ? palette.accentBlue : palette.secondaryInk)
-                        .lineLimit(1)
-
-                    HStack(spacing: VAUSpacing.xs) {
-                        passwordField
-                        Button {
-                            isPasswordVisible.toggle()
-                        } label: {
-                            Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                                .font(VAUType.subheadline)
-                                .foregroundStyle(palette.secondaryInk)
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(VAUSpacing.md)
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                fieldIcon("person", for: .username)
+                usernameField
             }
+            .frame(minHeight: 60)
+            Divider().padding(.leading, 38)
+            HStack(spacing: 14) {
+                fieldIcon("lock", for: .password)
+                passwordField
+                Button {
+                    isPasswordVisible.toggle()
+                } label: {
+                    Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                        .foregroundStyle(palette.secondaryInk)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(sessionStore.localized(isPasswordVisible ? "auth.login.hide" : "auth.login.show"))
+            }
+            .frame(minHeight: 60)
         }
-        .animation(focusAnimation, value: focusedField)
+        .padding(.leading, 18).padding(.trailing, 10)
+        .background(palette.surface, in: .rect(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(focusedField == nil ? palette.hairline : palette.accentBlue, lineWidth: 1)
+        }
+        .animation(reduceMotion ? nil : .snappy, value: focusedField)
+    }
+
+    private func fieldIcon(_ symbol: String, for field: FocusedField) -> some View {
+        Image(systemName: focusedField == field ? symbol + ".fill" : symbol)
+            .font(.body.weight(.medium))
+            .foregroundStyle(focusedField == field ? palette.accentBlue : palette.secondaryInk)
+            .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+            .frame(width: 24)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var usernameField: some View {
         let field = TextField(
-            sessionStore.localized("auth.login.username_placeholder"),
+            sessionStore.localized("auth.login.username_label"),
             text: $username
         )
         .focused($focusedField, equals: .username)
         .textFieldStyle(.plain)
-        .vauTextStyle(.codeLarge)
+        .vauTextStyle(.body)
         .foregroundStyle(palette.primaryInk)
         .autocorrectionDisabled()
         .onSubmit {
@@ -237,12 +207,12 @@ public struct LoginView: View {
         Group {
             if isPasswordVisible {
                 TextField(
-                    sessionStore.localized("auth.login.password_placeholder"),
+                    sessionStore.localized("auth.login.password_label"),
                     text: $password
                 )
             } else {
                 SecureField(
-                    sessionStore.localized("auth.login.password_placeholder"),
+                    sessionStore.localized("auth.login.password_label"),
                     text: $password
                 )
             }
@@ -278,7 +248,7 @@ public struct LoginView: View {
                     .allowsTightening(true)
             }
             .tint(palette.accentBlue)
-            .fixedSize()
+            .toggleStyle(RememberAccountStyle())
 
             Spacer(minLength: VAUSpacing.xs)
 
@@ -322,26 +292,27 @@ public struct LoginView: View {
 
     private var primaryActions: some View {
         VStack(spacing: VAUSpacing.sm) {
-            let buttonShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-
             Button(action: submitCredentials) {
-                HStack(spacing: VAUSpacing.xs) {
+                HStack(spacing: 10) {
                     if sessionStore.isAuthenticating {
-                        ProgressView()
-                            .tint(Color.white)
-                            .controlSize(.small)
+                        if reduceMotion {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            DepartureIndicator()
+                        }
+                    } else {
+                        Image(systemName: "airplane.departure").font(.headline)
+                        Text(sessionStore.localized("auth.login.submit"))
+                            .font(.headline)
                     }
-                    Text(sessionStore.localized("auth.login.submit"))
-                        .vauTextStyle(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
                 }
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(palette.accentBlue, in: buttonShape)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(palette.onAccent)
+                .background(palette.accentBlue, in: Capsule())
+                .contentShape(Capsule())
             }
             .buttonStyle(.obsidianPressable)
+            .accessibilityLabel(sessionStore.localized("auth.login.submit"))
             .disabled(sessionStore.isAuthenticating)
 
             if sessionStore.canUseBiometricSignIn {
@@ -362,13 +333,10 @@ public struct LoginView: View {
                     }
                     .foregroundStyle(palette.primaryInk)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(palette.surface, in: buttonShape)
-                    .overlay {
-                        buttonShape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                    }
+                    .frame(minHeight: 34)
                 }
-                .buttonStyle(.obsidianPressable)
+                .buttonStyle(.glass)
+                .controlSize(.large)
                 .disabled(sessionStore.isAuthenticating)
             }
         }
@@ -415,6 +383,8 @@ public struct LoginView: View {
     }
 
     private func submitCredentials() {
+        guard !sessionStore.isAuthenticating else { return }
+        focusedField = nil
         signInFeedbackCount += 1
         Task {
             await sessionStore.signInWithCredentials(
@@ -423,6 +393,53 @@ public struct LoginView: View {
                 rememberMe: rememberMe
             )
         }
+    }
+}
+
+private struct DepartureIndicator: View {
+    @State private var airborne = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().frame(height: 1.5)
+                    .scaleEffect(x: airborne ? 1 : 0, anchor: .leading)
+                    .opacity(airborne ? 0 : 0.8)
+                Image(systemName: "airplane")
+                    .font(.title3)
+                    .rotationEffect(.degrees(airborne ? -14 : 0))
+                    .offset(x: airborne ? proxy.size.width - 22 : 0, y: airborne ? -7 : 5)
+            }
+            .frame(maxHeight: .infinity)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false)) {
+                    airborne = true
+                }
+            }
+        }
+        .frame(height: 36)
+        .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
+        .accessibilityHidden(true)
+    }
+}
+
+private struct RememberAccountStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.vauPalette) private var palette
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 7) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(configuration.isOn ? palette.accentBlue : palette.secondaryInk)
+                    .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                configuration.label
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.obsidianPressable)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 
@@ -449,16 +466,9 @@ public struct LoginHelpSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                    Picker(
-                        "",
-                        selection: $selectedTopic
-                    ) {
-                        ForEach(LoginView.HelpTopic.allCases) { topic in
-                            Text(L10n.string(topic.titleKey, language: language))
-                                .tag(topic)
-                        }
+                    FlightSelector(LoginView.HelpTopic.allCases, value: $selectedTopic) { topic in
+                        L10n.string(topic.titleKey, language: language)
                     }
-                    .pickerStyle(.segmented)
 
                     topicBody
                 }
@@ -612,7 +622,7 @@ public struct LoginHelpSheet: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.82)
                         }
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                         .background(

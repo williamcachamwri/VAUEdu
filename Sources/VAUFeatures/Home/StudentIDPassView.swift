@@ -9,7 +9,6 @@ import AppKit
 #endif
 
 public struct StudentIDCardPreview: View {
-    @Environment(\.vauPalette) private var palette
     private let profile: StudentSummaryProfile
     private let avatarData: Data?
     private let language: AppLanguage
@@ -29,62 +28,9 @@ public struct StudentIDCardPreview: View {
 
     public var body: some View {
         Button(action: onTap) {
-            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                HStack(spacing: VAUSpacing.sm) {
-                    StudentAvatarView(
-                        imageData: avatarData,
-                        fullName: profile.fullName,
-                        size: 46
-                    )
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(profile.fullName)
-                            .vauTextStyle(.headline)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
-                            .allowsTightening(true)
-
-                        HStack(spacing: VAUSpacing.xs) {
-                            Text(profile.trimmedStudentCode)
-                                .vauTextStyle(.code)
-                                .foregroundStyle(palette.accentBlue)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-
-                            if !profile.className.isEmpty, profile.className != "--" {
-                                Text("·")
-                                    .foregroundStyle(palette.tertiaryInk)
-                                Text(profile.className)
-                                    .vauTextStyle(.footnote)
-                                    .foregroundStyle(palette.secondaryInk)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.84)
-                            }
-                        }
-
-                        if !profile.major.isEmpty {
-                            Text(profile.major)
-                                .vauTextStyle(.footnote)
-                                .foregroundStyle(palette.tertiaryInk)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 19, weight: .regular))
-                        .foregroundStyle(palette.secondaryInk)
-                        .frame(width: 34, height: 34)
-                        .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                        }
-                        .accessibilityHidden(true)
-                }
-            }
+            CompactBoardingPass(profile: profile, avatarData: avatarData, language: language)
+                .contentShape(Rectangle())
+                .accessibilityHint(L10n.string("home.view_student_card", language: language))
         }
         .buttonStyle(.obsidianPressable)
     }
@@ -97,6 +43,7 @@ public struct StudentIDPassView: View {
 
     @State private var isFlipped: Bool
     @State private var qrImageData: Data?
+    @State private var qrUnavailable = false
     @State private var copiedTrigger: Int = 0
     @State private var showCopiedState: Bool = false
 
@@ -121,29 +68,21 @@ public struct StudentIDPassView: View {
 
     public var body: some View {
         NavigationStack {
-            ZStack {
-                palette.canvas
-                    .ignoresSafeArea()
-
-                VStack(spacing: VAUSpacing.xl) {
-                    Spacer(minLength: VAUSpacing.xs)
-
+            ScrollView {
+                VStack(spacing: 20) {
                     passCardContainer
-                        .padding(.horizontal, VAUSpacing.screenHorizontal)
-
                     Text(L10n.string("home.flip_card", language: language))
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-
-                    Spacer(minLength: VAUSpacing.xs)
-
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondaryInk)
                     floatingControls
-                        .padding(.horizontal, VAUSpacing.screenHorizontal)
-                        .padding(.bottom, VAUSpacing.lg)
                 }
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.vertical, 24)
                 .frame(maxWidth: 460)
+                .frame(maxWidth: .infinity)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(palette.canvas.ignoresSafeArea())
             .navigationTitle(L10n.string("home.view_student_card", language: language))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -157,20 +96,18 @@ public struct StudentIDPassView: View {
             }
         }
         .task(id: profile.trimmedStudentCode) {
-            if profile.hasValidQRCode {
-                qrImageData = await platformBridge.generateQRCodePNGData(
-                    payload: profile.trimmedStudentCode,
-                    pixelSize: 512
-                )
-            }
-            if isFlipped {
-                await platformBridge.setScreenBrightnessBoost(enabled: true)
-            }
+            qrImageData = nil
+            qrUnavailable = false
+            guard profile.hasValidQRCode else { return }
+            let data = await platformBridge.generateQRCodePNGData(
+                payload: profile.trimmedStudentCode, pixelSize: 768
+            )
+            guard !Task.isCancelled else { return }
+            qrUnavailable = Self.decodeQRImage(from: data) == nil
+            if !qrUnavailable { qrImageData = data }
         }
-        .onChange(of: isFlipped) { _, showingQR in
-            Task {
-                await platformBridge.setScreenBrightnessBoost(enabled: showingQR)
-            }
+        .task(id: isFlipped && qrImageData != nil) {
+            await platformBridge.setScreenBrightnessBoost(enabled: isFlipped && qrImageData != nil)
         }
         .onDisappear {
             Task {
@@ -185,12 +122,12 @@ public struct StudentIDPassView: View {
     private var passCardContainer: some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.card + 4, style: .continuous)
         let cardContent = ZStack {
-            frontFace(shape: shape)
-                .opacity(isFlipped ? 0 : 1)
+            frontFace
+                .modifier(PassFace(progress: isFlipped ? 1 : 0, reverse: false, reduceMotion: reduceMotion))
                 .accessibilityHidden(isFlipped)
 
             backFace(shape: shape)
-                .opacity(isFlipped ? 1 : 0)
+                .modifier(PassFace(progress: isFlipped ? 1 : 0, reverse: true, reduceMotion: reduceMotion))
                 .rotation3DEffect(
                     .degrees(reduceMotion ? 0 : 180),
                     axis: (x: 0, y: 1, z: 0)
@@ -209,162 +146,108 @@ public struct StudentIDPassView: View {
 
         cardContent
             .contentShape(shape)
-            .onTapGesture {
-                toggleFlip()
-            }
+            .onTapGesture { toggleFlip() }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(L10n.string("home.flip_card", language: language))
+            .accessibilityAction { toggleFlip() }
     }
 
-    private func frontFace(shape: RoundedRectangle) -> some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.lg) {
-            HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                VAUSchoolLogo(height: 28)
-
-                Spacer(minLength: VAUSpacing.xs)
-
-                if let status = profile.academicStatus, !status.isEmpty {
-                    StatusPill(status, tone: .success, compact: true)
-                }
-            }
-
-            ObsidianDivider()
-
-            HStack(alignment: .center, spacing: VAUSpacing.md) {
-                StudentAvatarView(
-                    imageData: avatarData,
-                    fullName: profile.fullName,
-                    size: 62
-                )
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(profile.fullName)
-                        .font(.system(.title3, design: .default, weight: .bold))
-                        .foregroundStyle(palette.primaryInk)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(profile.trimmedStudentCode)
-                        .vauTextStyle(.codeLarge)
-                        .foregroundStyle(palette.accentBlue)
-                        .lineLimit(1)
-                }
-            }
-
-            VStack(spacing: VAUSpacing.sm) {
-                HStack(alignment: .top, spacing: VAUSpacing.md) {
-                    passField(
-                        label: L10n.string("home.student_card_class", language: language),
-                        value: profile.className
-                    )
-                    if let dob = profile.dateOfBirth, !dob.isEmpty {
-                        passField(
-                            label: L10n.string("home.student_card_dob", language: language),
-                            value: dob,
-                            monospaced: true
-                        )
+    var frontFace: some View {
+        VStack(spacing: 0) {
+            PassMasthead(language: language)
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    StudentAvatarView(imageData: avatarData, fullName: profile.fullName, size: 62)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(profile.fullName)
+                            .font(.title2.bold())
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let status = profile.academicStatus, !status.isEmpty {
+                            Text(status).font(.footnote.weight(.medium)).foregroundStyle(PassPrint.blue)
+                        }
                     }
                 }
-
-                passField(
-                    label: L10n.string("home.student_card_major", language: language),
-                    value: profile.major
-                )
+                Divider().overlay(PassPrint.muted.opacity(0.3))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        studentNumber.fixedSize()
+                        Spacer(minLength: 10)
+                        classBlock.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        studentNumber
+                        classBlock
+                    }
+                }
+                passField(label: L10n.string("home.student_card_major", language: language), value: profile.major)
+                HStack(alignment: .top, spacing: 12) {
+                    passField(label: L10n.string("home.student_card_faculty", language: language), value: profile.faculty)
+                    if let dob = profile.dateOfBirth, !dob.isEmpty {
+                        passField(label: L10n.string("home.student_card_dob", language: language), value: dob)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
             }
-
-            HStack(spacing: VAUSpacing.xs) {
-                Text(profile.faculty)
-                    .vauTextStyle(.footnote)
-                    .foregroundStyle(palette.tertiaryInk)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: VAUSpacing.xs)
-
-                Image(systemName: "qrcode")
-                    .font(VAUType.subheadline)
-                    .foregroundStyle(palette.secondaryInk)
-            }
+            .foregroundStyle(PassPrint.navy)
+            .padding(20)
+            .frame(maxWidth: .infinity, minHeight: 274, alignment: .leading)
+            StudentBarcode(code: profile.trimmedStudentCode)
+                .overlay(alignment: .top) {
+                    Perforation(vertical: false).frame(height: 1)
+                }
+                .overlay(alignment: .top) {
+                    Image(systemName: "airplane").font(.headline).foregroundStyle(PassPrint.blue)
+                        .padding(.horizontal, 7).background(PassPrint.paper)
+                        .frame(height: 1)
+                }
         }
-        .padding(VAUSpacing.lg)
-        .frame(maxWidth: .infinity, minHeight: 356, alignment: .topLeading)
-        .background(palette.surface, in: shape)
-        .overlay {
-            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-        }
+        .background(PassPrint.paper)
+        .clipShape(TicketOutline(stub: 96, vertical: false), style: FillStyle(eoFill: true))
+        .clipped()
+        .shadow(color: .black.opacity(0.12), radius: 14, y: 8)
+    }
+
+    private var studentNumber: some View {
+        passField(label: L10n.string("auth.login.username_label", language: language),
+                  value: profile.trimmedStudentCode, monospaced: true)
+    }
+
+    private var classBlock: some View {
+        passField(label: L10n.string("home.student_card_class", language: language),
+                  value: profile.className, monospaced: true)
     }
 
     private func backFace(shape: RoundedRectangle) -> some View {
-        VStack(spacing: VAUSpacing.md) {
-            HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.string("home.student_card_qr", language: language))
-                        .vauTextStyle(.headline)
-                        .foregroundStyle(palette.primaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.84)
-
-                    Text(profile.fullName)
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(profile.trimmedStudentCode)
-                    .vauTextStyle(.codeLarge)
-                    .foregroundStyle(palette.accentBlue)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-
-            ObsidianDivider()
-
-            ZStack {
-                RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
-                    .fill(Color.white)
-
+        VStack(spacing: 0) {
+            PassMasthead(language: language)
+            VStack(spacing: 12) {
+                Text(profile.fullName).font(.title3.bold())
                 if let qrImage = Self.decodeQRImage(from: qrImageData) {
-                    qrImage
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(VAUSpacing.md)
+                    qrImage.resizable().interpolation(.none).scaledToFit()
+                        .padding(20).frame(maxWidth: 236, maxHeight: 236)
+                        .background(.white)
+                        .accessibilityLabel(L10n.string("home.student_card_qr", language: language))
+                } else if profile.hasValidQRCode && !qrUnavailable {
+                    ProgressView().tint(PassPrint.blue).frame(height: 210)
                 } else {
-                    VStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 76, weight: .light))
-                            .foregroundStyle(Color.black.opacity(0.85))
-                        Text(profile.trimmedStudentCode)
-                            .vauTextStyle(.codeLarge)
-                            .foregroundStyle(Color.black)
-                    }
-                    .padding(VAUSpacing.lg)
+                    Text(L10n.string("home.qr_unavailable", language: language))
+                        .font(.body).frame(minHeight: 150)
                 }
+                Text(profile.trimmedStudentCode)
+                    .font(.system(.title3, design: .monospaced, weight: .bold))
+                    .tracking(2)
             }
-            .frame(width: 210, height: 210)
-            .overlay {
-                RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
-                    .strokeBorder(Color.black.opacity(0.08), lineWidth: VAURadius.hairline)
-            }
-
-            HStack(alignment: .top, spacing: VAUSpacing.xs) {
-                Image(systemName: "sun.max")
-                    .font(VAUType.footnote)
-                    .foregroundStyle(palette.secondaryInk)
-                    .padding(.top, 2)
-                Text(L10n.string("home.student_card_privacy_note", language: language))
-                    .vauTextStyle(.footnote)
-                    .foregroundStyle(palette.secondaryInk)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .padding(16)
+            .foregroundStyle(PassPrint.navy)
+            Text(L10n.string("home.student_card_privacy_note", language: language))
+                .font(.footnote).foregroundStyle(PassPrint.muted)
+                .padding(.horizontal, 22)
+                .frame(maxWidth: .infinity, minHeight: 84)
+                .overlay(alignment: .top) { Perforation(vertical: false) }
         }
-        .padding(VAUSpacing.lg)
-        .frame(maxWidth: .infinity, minHeight: 356)
-        .background(palette.surface, in: shape)
-        .overlay {
-            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-        }
+        .multilineTextAlignment(.center)
+        .background(PassPrint.paper, in: shape)
     }
 
     private var floatingControls: some View {
@@ -386,7 +269,7 @@ public struct StudentIDPassView: View {
                 .foregroundStyle(palette.primaryInk)
                 .padding(.horizontal, VAUSpacing.md)
                 .padding(.vertical, VAUSpacing.sm)
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .vauFloatingGlass(in: Capsule(), interactive: true)
             }
             .buttonStyle(.obsidianPressable)
@@ -416,7 +299,7 @@ public struct StudentIDPassView: View {
                 .foregroundStyle(showCopiedState ? palette.success : palette.primaryInk)
                 .padding(.horizontal, VAUSpacing.md)
                 .padding(.vertical, VAUSpacing.sm)
-                .fixedSize(horizontal: true, vertical: false)
+                .frame(minHeight: 44)
                 .vauFloatingGlass(in: Capsule(), interactive: true)
             }
             .buttonStyle(.obsidianPressable)
@@ -424,16 +307,14 @@ public struct StudentIDPassView: View {
     }
 
     private func passField(label: String, value: String, monospaced: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .vauTextStyle(.footnote)
-                .foregroundStyle(palette.tertiaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label.uppercased())
+                .font(.caption2.weight(.bold))
+                .tracking(0.8)
+                .foregroundStyle(PassPrint.muted)
             Text(value)
-                .vauTextStyle(monospaced ? .codeLarge : .subheadline)
-                .foregroundStyle(palette.primaryInk)
-                .lineLimit(2)
+                .font(monospaced ? .system(.headline, design: .monospaced, weight: .bold) : .subheadline.weight(.medium))
+                .foregroundStyle(monospaced ? PassPrint.blue : PassPrint.navy)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -454,5 +335,26 @@ public struct StudentIDPassView: View {
         #else
         return nil
         #endif
+    }
+}
+
+/// Switch faces only when the card is edge-on so the QR never ghosts through the name.
+struct PassFace: ViewModifier, Animatable {
+    var progress: Double
+    let reverse: Bool
+    let reduceMotion: Bool
+
+    nonisolated var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var opacity: Double {
+        if reduceMotion { return reverse ? progress : 1 - progress }
+        return (progress >= 0.5) == reverse ? 1 : 0
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(opacity)
     }
 }

@@ -125,47 +125,47 @@ nonisolated public struct VAUColorSpecs: Equatable, Hashable, Sendable {
     }
 
     public static let obsidian = VAUColorSpecs(
-        canvas: VAUSRGB(hex: 0x0B0D10),
-        surface: VAUSRGB(hex: 0x13161B),
-        elevatedSurface: VAUSRGB(hex: 0x1B1F27),
+        canvas: VAUSRGB(hex: 0x08090A),
+        surface: VAUSRGB(hex: 0x191A1C),
+        elevatedSurface: VAUSRGB(hex: 0x27292C),
         hairline: VAUSRGB(hex: 0xFFFFFF, alpha: 0.08),
-        primaryInk: VAUSRGB(hex: 0xF3F5F8),
-        secondaryInk: VAUSRGB(hex: 0x8F98A6),
-        tertiaryInk: VAUSRGB(hex: 0x5D6573),
-        accentBlue: VAUSRGB(hex: 0x4C8DFF),
-        accentCopper: VAUSRGB(hex: 0xC88246),
+        primaryInk: VAUSRGB(hex: 0xFAFAFA),
+        secondaryInk: VAUSRGB(hex: 0xB6B9BE),
+        tertiaryInk: VAUSRGB(hex: 0x989DA4),
+        accentBlue: VAUSRGB(hex: 0x71BCFF),
+        accentCopper: VAUSRGB(hex: 0xFFAB74),
         warmIvory: VAUSRGB(hex: 0xFAF9F0),
-        success: VAUSRGB(hex: 0x34C77B),
-        warning: VAUSRGB(hex: 0xE5A93B),
-        danger: VAUSRGB(hex: 0xF05A5A),
-        subtleBlueFill: VAUSRGB(hex: 0x4C8DFF, alpha: 0.14),
-        subtleCopperFill: VAUSRGB(hex: 0xC88246, alpha: 0.16),
-        subtleSuccessFill: VAUSRGB(hex: 0x34C77B, alpha: 0.14),
-        subtleWarningFill: VAUSRGB(hex: 0xE5A93B, alpha: 0.15),
-        subtleDangerFill: VAUSRGB(hex: 0xF05A5A, alpha: 0.15)
+        success: VAUSRGB(hex: 0x66D8AA),
+        warning: VAUSRGB(hex: 0xFFC56D),
+        danger: VAUSRGB(hex: 0xFF8387),
+        subtleBlueFill: VAUSRGB(hex: 0x71BCFF, alpha: 0.14),
+        subtleCopperFill: VAUSRGB(hex: 0xFFAB74, alpha: 0.16),
+        subtleSuccessFill: VAUSRGB(hex: 0x66D8AA, alpha: 0.14),
+        subtleWarningFill: VAUSRGB(hex: 0xFFC56D, alpha: 0.15),
+        subtleDangerFill: VAUSRGB(hex: 0xFF8387, alpha: 0.15)
     )
 
     // Daylight semantic accents are darkened from the Obsidian hexes so small
     // status badges and inline labels keep >= 4.5:1 contrast on white surfaces.
     public static let daylight = VAUColorSpecs(
-        canvas: VAUSRGB(hex: 0xF6F7F9),
+        canvas: VAUSRGB(hex: 0xF4F5F7),
         surface: VAUSRGB(hex: 0xFFFFFF),
-        elevatedSurface: VAUSRGB(hex: 0xEEF1F6),
-        hairline: VAUSRGB(hex: 0x102544, alpha: 0.09),
-        primaryInk: VAUSRGB(hex: 0x102544),
-        secondaryInk: VAUSRGB(hex: 0x5B677A),
-        tertiaryInk: VAUSRGB(hex: 0x7A8699),
-        accentBlue: VAUSRGB(hex: 0x1D5CD6),
-        accentCopper: VAUSRGB(hex: 0xA25625),
+        elevatedSurface: VAUSRGB(hex: 0xE9EDF1),
+        hairline: VAUSRGB(hex: 0x16191D, alpha: 0.09),
+        primaryInk: VAUSRGB(hex: 0x16191D),
+        secondaryInk: VAUSRGB(hex: 0x545C65),
+        tertiaryInk: VAUSRGB(hex: 0x646A73),
+        accentBlue: VAUSRGB(hex: 0x005EBD),
+        accentCopper: VAUSRGB(hex: 0xA3420A),
         warmIvory: VAUSRGB(hex: 0xFAF9F0),
-        success: VAUSRGB(hex: 0x167E47),
-        warning: VAUSRGB(hex: 0x9E650B),
-        danger: VAUSRGB(hex: 0xC93232),
-        subtleBlueFill: VAUSRGB(hex: 0x1D5CD6, alpha: 0.10),
-        subtleCopperFill: VAUSRGB(hex: 0xA25625, alpha: 0.11),
-        subtleSuccessFill: VAUSRGB(hex: 0x167E47, alpha: 0.11),
-        subtleWarningFill: VAUSRGB(hex: 0x9E650B, alpha: 0.12),
-        subtleDangerFill: VAUSRGB(hex: 0xC93232, alpha: 0.11)
+        success: VAUSRGB(hex: 0x087052),
+        warning: VAUSRGB(hex: 0x8F5004),
+        danger: VAUSRGB(hex: 0xB32538),
+        subtleBlueFill: VAUSRGB(hex: 0x005EBD, alpha: 0.10),
+        subtleCopperFill: VAUSRGB(hex: 0xA3420A, alpha: 0.11),
+        subtleSuccessFill: VAUSRGB(hex: 0x087052, alpha: 0.11),
+        subtleWarningFill: VAUSRGB(hex: 0x8F5004, alpha: 0.12),
+        subtleDangerFill: VAUSRGB(hex: 0xB32538, alpha: 0.11)
     )
 }
 
@@ -178,6 +178,9 @@ nonisolated public struct VAUColorTokens: Equatable, Hashable, Sendable {
         self.specs = specs
     }
 
+    public var signFill: Color { accentBlue }
+    public var signInk: Color { onAccent }
+    public var onAccent: Color { isDark ? canvas : .white }
     public var canvas: Color { specs.canvas.color }
     public var surface: Color { specs.surface.color }
     public var elevatedSurface: Color { specs.elevatedSurface.color }
@@ -270,6 +273,7 @@ public struct VAUThemeModifier: ViewModifier {
             colorScheme: systemColorScheme
         )
         content
+            .tint(palette.accentBlue)
             .environment(\.vauTheme, preference)
             .environment(\.vauPalette, palette)
             .preferredColorScheme(preference.preferredColorScheme)

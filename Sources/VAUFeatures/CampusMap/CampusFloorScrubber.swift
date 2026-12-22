@@ -26,7 +26,7 @@ public struct CampusFloorScrubber: View {
             let rowHeight: CGFloat = 34
             let activeFloor = controller.activeFloorLevel
 
-            VAUFloatingGlassGroup(spacing: VAUSpacing.xxs) {
+            Group {
                 VStack(spacing: 2) {
                     ForEach(Array(orderedStops.enumerated()), id: \.offset) { _, floorOption in
                         let isSelected = (floorOption == nil && activeFloor == nil)
@@ -40,11 +40,11 @@ public struct CampusFloorScrubber: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                                 .allowsTightening(true)
-                                .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
+                                .foregroundStyle(isSelected ? palette.signInk : palette.primaryInk)
                                 .frame(width: 44, height: rowHeight)
                                 .background(
-                                    isSelected ? palette.accentBlue : Color.clear,
-                                    in: Capsule()
+                                    isSelected ? palette.signFill : Color.clear,
+                                    in: .rect(cornerRadius: 8)
                                 )
                                 .contentShape(Capsule())
                         }
@@ -55,7 +55,8 @@ public struct CampusFloorScrubber: View {
                 }
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
-                .vauFloatingGlass(in: Capsule(), interactive: true)
+                .background(palette.surface, in: .rect(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.13), radius: 6, y: 3)
                 .gesture(
                     DragGesture(minimumDistance: 6)
                         .onChanged { value in

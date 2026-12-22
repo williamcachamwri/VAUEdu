@@ -4,6 +4,7 @@ import VAUDesignSystem
 
 public struct HomeView: View {
     @Environment(\.vauPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isStudentPassPresented = false
     @State private var hasAppeared = false
     @Namespace private var passTransitionNamespace
@@ -20,12 +21,15 @@ public struct HomeView: View {
         self.sessionStore = sessionStore
         self.router = router
         self.homeStore = homeStore
+        // A previously loaded tab must not hide its content while revalidating.
+        self._hasAppeared = State(initialValue: homeStore.lastUpdatedAt != nil)
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.lg) {
                 homeHeader
+                    .padding(.bottom, -VAUSpacing.sm)
 
                 if let staleDate = homeStore.staleCachedAt {
                     StaleDataBanner(
@@ -56,13 +60,13 @@ public struct HomeView: View {
                         }
                     }
                 } else {
-                    liveClassSection
-                        .vauEntrance(visible: hasAppeared, index: 0)
-
                     if let profile = resolvedSummaryProfile {
                         studentCardSection(profile)
-                            .vauEntrance(visible: hasAppeared, index: 1)
+                            .vauEntrance(visible: hasAppeared, index: 0)
                     }
+
+                    liveClassSection
+                        .vauEntrance(visible: hasAppeared, index: 1)
 
                     utilitiesSection
                         .vauEntrance(visible: hasAppeared, index: 2)
@@ -72,6 +76,8 @@ public struct HomeView: View {
                 }
             }
             .padding(.horizontal, VAUSpacing.screenHorizontal)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
             .padding(.top, VAUSpacing.sm)
             .padding(.bottom, VAUSpacing.xxl)
         }
@@ -129,18 +135,27 @@ public struct HomeView: View {
             ?? sessionStore.currentIdentity?.fullName
             ?? sessionStore.localized("brand.short_name")
 
-        return VStack(alignment: .leading, spacing: VAUSpacing.md) {
+        return VStack(alignment: .leading, spacing: VAUSpacing.sm) {
             HStack(alignment: .center, spacing: VAUSpacing.xs) {
                 VAUSchoolLogo(height: 26)
+
+                ViewThatFits(in: .horizontal) {
+                    Text(formattedTodayLine).fixedSize()
+                    Text(Date.now, format: .dateTime.day().month(.twoDigits)).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .font(VAUType.code)
+                .foregroundStyle(palette.secondaryInk)
 
                 Spacer(minLength: VAUSpacing.xs)
 
                 if sessionStore.isDemoMode {
                     StatusPill(
-                        sessionStore.localized("common.demo_badge"),
+                        "Demo",
                         tone: .neutral,
                         compact: true
                     )
+                    .accessibilityLabel(sessionStore.localized("common.demo_badge"))
                 }
 
                 inboxBellButton
@@ -158,33 +173,20 @@ public struct HomeView: View {
                 .accessibilityLabel(sessionStore.localized("tab.personal"))
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(
-                    sessionStore.localized(
-                        "home.greeting",
-                        arguments: ["name": shortGreetingName(from: displayName)]
-                    )
-                )
-                .font(.system(.title2, design: .default, weight: .bold))
-                .tracking(-0.3)
-                .foregroundStyle(palette.primaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.84)
-                .allowsTightening(true)
-
-                Text(formattedTodayLine)
-                    .vauTextStyle(.subheadline)
-                    .foregroundStyle(palette.secondaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.86)
-            }
+            Text(sessionStore.localized(
+                "home.greeting", arguments: ["name": shortGreetingName(from: displayName)]
+            ))
+            .vauTextStyle(.display)
+            .foregroundStyle(palette.primaryInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 2)
         }
     }
 
     private var formattedTodayLine: String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: sessionStore.language == .vi ? "vi_VN" : "en_US")
-        formatter.dateFormat = sessionStore.language == .vi ? "EEEE, dd/MM/yyyy" : "EEEE, MMM d"
+        formatter.dateFormat = sessionStore.language == .vi ? "EEE, dd/MM" : "EEE, MMM d"
         let raw = formatter.string(from: Date())
         guard let first = raw.first else { return raw }
         return first.uppercased() + raw.dropFirst()
@@ -207,7 +209,7 @@ public struct HomeView: View {
                 if sessionStore.unreadNoticeCount > 0 {
                     Text(sessionStore.unreadNoticeCount > 9 ? "9+" : "\(sessionStore.unreadNoticeCount)")
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(palette.danger, in: Capsule())
@@ -263,9 +265,13 @@ public struct HomeView: View {
             platformBridge: sessionStore.platformBridge
         )
         #if os(iOS)
-        passView
-            .navigationTransition(.zoom(sourceID: "student-id-card", in: passTransitionNamespace))
-            .presentationDragIndicator(.visible)
+        if reduceMotion {
+            passView.presentationDragIndicator(.visible)
+        } else {
+            passView
+                .navigationTransition(.zoom(sourceID: "student-id-card", in: passTransitionNamespace))
+                .presentationDragIndicator(.visible)
+        }
         #else
         passView
         #endif

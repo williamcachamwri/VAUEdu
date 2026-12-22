@@ -30,6 +30,7 @@ public final class ScheduleStore {
     public private(set) var selectedDate: Date
     public private(set) var displayedMonth: Date
     public private(set) var entries: [ScheduleEntry] = []
+    private(set) var widgetUpdate: Date?
     public private(set) var staleCachedAt: Date?
     public private(set) var isLoading: Bool = false
     public private(set) var isRefreshing: Bool = false
@@ -118,6 +119,9 @@ public final class ScheduleStore {
 
         if scheduleUpdated {
             entries = ScheduleEndpoints.mergeSchedule(lessons: cachedLessons, exams: cachedExams)
+            if case .success = lesResult, calendar.isDate(selectedDate, equalTo: now, toGranularity: .weekOfYear) {
+                widgetUpdate = now
+            }
         }
         staleCachedAt = staleDates.min()
         errorMessage = nil
@@ -193,6 +197,10 @@ public final class ScheduleStore {
         }
 
         entries = ScheduleEndpoints.mergeSchedule(lessons: cachedLessons, exams: cachedExams)
+        if case .success = lesResult, semesterToFetch == nil, viewMode == .week,
+           calendar.isDate(anchorDate, equalTo: now, toGranularity: .weekOfYear) {
+            widgetUpdate = now
+        }
         staleCachedAt = staleDates.min()
         errorMessage = nil
 
@@ -474,6 +482,7 @@ public final class ScheduleStore {
         selectedDate = normalized
         displayedMonth = Self.startOfMonth(for: normalized, calendar: calendar)
         entries = []
+        widgetUpdate = nil
         cachedLessons = []
         cachedExams = []
         staleCachedAt = nil

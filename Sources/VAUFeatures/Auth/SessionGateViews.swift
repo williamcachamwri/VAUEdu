@@ -52,7 +52,7 @@ public struct SessionExpiredView: View {
                             .vauTextStyle(.headline)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
-                            .foregroundStyle(Color.white)
+                            .foregroundStyle(palette.onAccent)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
                             .background(
@@ -119,7 +119,7 @@ public struct UnsupportedRoleView: View {
                                 .vauTextStyle(.headline)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(palette.onAccent)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
                                 .background(
@@ -242,7 +242,7 @@ public struct DeviceSecurityNoticeView: View {
                                     .vauTextStyle(.headline)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
-                                    .foregroundStyle(Color.white)
+                                    .foregroundStyle(palette.onAccent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 13)
                                     .background(
@@ -320,7 +320,7 @@ public struct ProfileConfirmationSheet: View {
                         .vauTextStyle(.headline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
                         .background(

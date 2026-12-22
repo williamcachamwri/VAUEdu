@@ -16,7 +16,7 @@ nonisolated public enum VAUType {
 
     public static let metricHero: Font = .system(.largeTitle, design: .default, weight: .bold)
         .monospacedDigit()
-    public static let metricLarge: Font = .system(.title2, design: .default, weight: .semibold)
+    public static let metricLarge: Font = .system(.title2, design: .monospaced, weight: .semibold)
         .monospacedDigit()
     public static let metric: Font = .system(.headline, design: .default, weight: .semibold)
         .monospacedDigit()

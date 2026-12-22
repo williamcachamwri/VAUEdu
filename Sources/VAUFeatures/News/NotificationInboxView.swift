@@ -62,6 +62,7 @@ public struct NotificationInboxView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                FlightHeading(L10n.string("inbox.title", language: language), symbol: "envelope")
                 segmentControl
 
                 switch selectedSegment {
@@ -75,7 +76,7 @@ public struct NotificationInboxView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(L10n.string("inbox.title", language: language))
+        .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -114,14 +115,9 @@ public struct NotificationInboxView: View {
             : L10n.string("inbox.tab_notices", language: language)
         let remindersTitle = L10n.string("inbox.tab_reminders", language: language)
 
-        return Picker(
-            L10n.string("inbox.title", language: language),
-            selection: $selectedSegment
-        ) {
-            Text(noticesTitle).tag(Segment.notices)
-            Text(remindersTitle).tag(Segment.reminders)
+        return FlightSelector(Segment.allCases, value: $selectedSegment) {
+            $0 == .notices ? noticesTitle : remindersTitle
         }
-        .pickerStyle(.segmented)
         .onChange(of: selectedSegment) { _, _ in
             selectionPulse += 1
         }

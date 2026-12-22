@@ -7,7 +7,7 @@ public struct OnboardingView: View {
         let id: Int
         let titleKey: String
         let bodyKey: String
-        let systemImage: String?
+        let route: FlightChart.Route
     }
 
     private static let slides: [Slide] = [
@@ -15,19 +15,19 @@ public struct OnboardingView: View {
             id: 0,
             titleKey: "auth.onboarding.page1_title",
             bodyKey: "auth.onboarding.page1_body",
-            systemImage: nil
+            route: .manila
         ),
         Slide(
             id: 1,
             titleKey: "auth.onboarding.page2_title",
             bodyKey: "auth.onboarding.page2_body",
-            systemImage: "map"
+            route: .hanoi
         ),
         Slide(
             id: 2,
             titleKey: "auth.onboarding.page3_title",
             bodyKey: "auth.onboarding.page3_body",
-            systemImage: "books.vertical"
+            route: .hongKong
         ),
     ]
 
@@ -53,24 +53,73 @@ public struct OnboardingView: View {
     }
 
     public var body: some View {
-        ZStack {
-            palette.canvas
-                .ignoresSafeArea()
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    headerBar
+                        .padding(.horizontal, 22)
+                        .padding(.top, 12)
 
-            VStack(spacing: 0) {
-                headerBar
-                    .padding(.horizontal, VAUSpacing.screenHorizontal)
-                    .padding(.top, VAUSpacing.sm)
+                    let slide = Self.slides[currentPage]
+                    ChartHorizon(route: slide.route)
+                        .frame(height: max(220, min(540, proxy.size.height * 0.52)))
+                        .padding(16)
+                        .id(slide.id)
+                        .transition(.opacity)
+                        .animation(VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion), value: slide.id)
+                    Spacer(minLength: 4)
 
-                slideDeck
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                footerControls
-                    .padding(.horizontal, VAUSpacing.screenHorizontal)
-                    .padding(.bottom, VAUSpacing.lg)
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 14) {
+                            Text("0\(currentPage + 1) / 03")
+                                .font(VAUType.code)
+                                .foregroundStyle(palette.accentCopper)
+                                .contentTransition(reduceMotion ? .opacity : .numericText())
+                            RunwayScale().foregroundStyle(palette.tertiaryInk.opacity(0.45))
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L10n.string(slide.titleKey, language: language))
+                                .vauTextStyle(.displayLarge)
+                                .foregroundStyle(palette.primaryInk)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(L10n.string(slide.bodyKey, language: language))
+                                .vauTextStyle(.body)
+                                .lineSpacing(3)
+                                .foregroundStyle(palette.secondaryInk)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(currentPage)
+                        .transition(reduceMotion ? .opacity : .offset(y: 10).combined(with: .opacity))
+                        footerControls.padding(.top, 14)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: 540)
+                }
+                .frame(minHeight: proxy.size.height)
+                .contentShape(Rectangle())
+                .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                    let delta = drag.translation
+                    guard abs(delta.width) > max(40, abs(delta.height)) else { return }
+                    select(currentPage + (delta.width < 0 ? 1 : -1))
+                })
+                .accessibilityAdjustableAction { direction in
+                    select(currentPage + (direction == .increment ? 1 : -1))
+                }
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .background(palette.canvas.ignoresSafeArea())
         .vauSensoryFeedback(trigger: currentPage, style: .selection)
+    }
+
+    private func select(_ page: Int) {
+        guard Self.slides.indices.contains(page) else { return }
+        withAnimation(VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)) {
+            currentPage = page
+        }
     }
 
     private var headerBar: some View {
@@ -100,97 +149,16 @@ public struct OnboardingView: View {
         }
     }
 
-    @ViewBuilder
-    private var slideDeck: some View {
-        #if os(iOS)
-        TabView(selection: $currentPage) {
-            ForEach(Self.slides) { slide in
-                slidePage(slide)
-                    .tag(slide.id)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        #else
-        slidePage(Self.slides[currentPage])
-            .id(currentPage)
-            .transition(.opacity)
-            .animation(
-                VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion),
-                value: currentPage
-            )
-        #endif
-    }
-
-    private func slidePage(_ slide: Slide) -> some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xl) {
-            Spacer(minLength: VAUSpacing.md)
-
-            Group {
-                if let symbol = slide.systemImage {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: VAURadius.card + 4, style: .continuous)
-                            .fill(palette.surface)
-                        RoundedRectangle(cornerRadius: VAURadius.card + 4, style: .continuous)
-                            .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                        Image(systemName: symbol)
-                            .font(.system(size: 36, weight: .regular))
-                            .foregroundStyle(palette.primaryInk)
-                    }
-                    .frame(width: 84, height: 84)
-                } else {
-                    VAUSchoolLogo(height: 60)
-                }
-            }
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                Text(L10n.string(slide.titleKey, language: language))
-                    .font(.system(.title, design: .default, weight: .bold))
-                    .tracking(-0.4)
-                    .foregroundStyle(palette.primaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(L10n.string(slide.bodyKey, language: language))
-                    .vauTextStyle(.body)
-                    .foregroundStyle(palette.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: VAUSpacing.md)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, VAUSpacing.screenHorizontal)
-    }
-
     private var footerControls: some View {
-        VStack(spacing: VAUSpacing.md) {
-            HStack(spacing: VAUSpacing.xs) {
-                ForEach(Self.slides) { slide in
-                    let isSelected = slide.id == currentPage
-                    Capsule()
-                        .fill(isSelected ? palette.accentBlue : palette.hairline)
-                        .frame(width: isSelected ? 22 : 6, height: 6)
-                        .animation(
-                            VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion),
-                            value: currentPage
-                        )
-                        .onTapGesture {
-                            currentPage = slide.id
-                        }
-                }
-                Spacer()
-            }
-
+        VStack(spacing: 8) {
             let isLastSlide = currentPage == Self.slides.count - 1
-            let buttonShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+            let buttonShape = Capsule()
 
             Button {
                 if isLastSlide {
                     onComplete()
                 } else {
-                    withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                        currentPage += 1
-                    }
+                    select(currentPage + 1)
                 }
             } label: {
                 Text(
@@ -202,10 +170,10 @@ public struct OnboardingView: View {
                 .vauTextStyle(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .foregroundStyle(Color.white)
+                .foregroundStyle(palette.canvas)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(palette.accentBlue, in: buttonShape)
+                .background(palette.primaryInk, in: buttonShape)
             }
             .buttonStyle(.obsidianPressable)
 
@@ -223,7 +191,7 @@ public struct OnboardingView: View {
     }
 }
 
-private struct OnboardingLanguagePill: View {
+struct OnboardingLanguagePill: View {
     @Environment(\.vauPalette) private var palette
     let language: AppLanguage
     let onSelect: (AppLanguage) -> Void

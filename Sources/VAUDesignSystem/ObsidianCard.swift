@@ -29,7 +29,11 @@ public struct ObsidianCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(elevated ? palette.elevatedSurface : palette.surface, in: shape)
             .overlay {
-                shape.strokeBorder(borderColor ?? palette.hairline, lineWidth: VAURadius.hairline)
+                if let borderColor {
+                    shape.strokeBorder(borderColor, lineWidth: 1)
+                } else if elevated {
+                    shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                }
             }
     }
 }

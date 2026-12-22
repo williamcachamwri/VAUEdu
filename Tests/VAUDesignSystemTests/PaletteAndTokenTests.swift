@@ -9,35 +9,35 @@ struct PaletteAndTokenTests {
         let specs = VAUColorTokens.obsidian.specs
 
         #expect(VAUColorTokens.obsidian.isDark)
-        #expect(specs.canvas.hexRGB == 0x0B0D10)
-        #expect(specs.surface.hexRGB == 0x13161B)
-        #expect(specs.elevatedSurface.hexRGB == 0x1B1F27)
+        #expect(specs.canvas.hexRGB == 0x08090A)
+        #expect(specs.surface.hexRGB == 0x191A1C)
+        #expect(specs.elevatedSurface.hexRGB == 0x27292C)
         #expect(specs.hairline.hexRGB == 0xFFFFFF)
         #expect(abs(specs.hairline.alpha - 0.08) < 0.001)
-        #expect(specs.primaryInk.hexRGB == 0xF3F5F8)
-        #expect(specs.secondaryInk.hexRGB == 0x8F98A6)
-        #expect(specs.tertiaryInk.hexRGB == 0x5D6573)
-        #expect(specs.accentBlue.hexRGB == 0x4C8DFF)
-        #expect(specs.accentCopper.hexRGB == 0xC88246)
+        #expect(specs.primaryInk.hexRGB == 0xFAFAFA)
+        #expect(specs.secondaryInk.hexRGB == 0xB6B9BE)
+        #expect(specs.tertiaryInk.hexRGB == 0x989DA4)
+        #expect(specs.accentBlue.hexRGB == 0x71BCFF)
+        #expect(specs.accentCopper.hexRGB == 0xFFAB74)
         #expect(specs.warmIvory.hexRGB == 0xFAF9F0)
-        #expect(specs.success.hexRGB == 0x34C77B)
-        #expect(specs.warning.hexRGB == 0xE5A93B)
-        #expect(specs.danger.hexRGB == 0xF05A5A)
+        #expect(specs.success.hexRGB == 0x66D8AA)
+        #expect(specs.warning.hexRGB == 0xFFC56D)
+        #expect(specs.danger.hexRGB == 0xFF8387)
     }
 
     @Test func daylightLightHexTokensMatchSpec() {
         let specs = VAUColorTokens.daylight.specs
 
         #expect(!VAUColorTokens.daylight.isDark)
-        #expect(specs.canvas.hexRGB == 0xF6F7F9)
+        #expect(specs.canvas.hexRGB == 0xF4F5F7)
         #expect(specs.surface.hexRGB == 0xFFFFFF)
         #expect(specs.warmIvory.hexRGB == 0xFAF9F0)
-        #expect(specs.hairline.hexRGB == 0x102544)
+        #expect(specs.hairline.hexRGB == 0x16191D)
         #expect(abs(specs.hairline.alpha - 0.09) < 0.001)
-        #expect(specs.primaryInk.hexRGB == 0x102544)
-        #expect(specs.secondaryInk.hexRGB == 0x5B677A)
-        #expect(specs.accentBlue.hexRGB == 0x1D5CD6)
-        #expect(specs.accentCopper.hexRGB == 0xA25625)
+        #expect(specs.primaryInk.hexRGB == 0x16191D)
+        #expect(specs.secondaryInk.hexRGB == 0x545C65)
+        #expect(specs.accentBlue.hexRGB == 0x005EBD)
+        #expect(specs.accentCopper.hexRGB == 0xA3420A)
     }
 
     @Test func themeResolutionRespectsPreferenceAndSystemColorScheme() {

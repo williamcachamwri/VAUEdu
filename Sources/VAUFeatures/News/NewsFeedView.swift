@@ -59,6 +59,7 @@ public struct NewsFeedView: View {
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                FlightHeading(L10n.string("news.title", language: language), symbol: "newspaper")
                 categoryFilterBar
 
                 if store.isStale, let cachedAt = store.cachedAt {
@@ -77,9 +78,9 @@ public struct NewsFeedView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(L10n.string("news.title", language: language))
+        .navigationTitle("")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .searchable(
             text: searchBinding,
@@ -134,31 +135,7 @@ public struct NewsFeedView: View {
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .vauTextStyle(.footnoteMedium)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .allowsTightening(true)
-                .foregroundStyle(isSelected ? palette.accentBlue : palette.secondaryInk)
-                .padding(.horizontal, VAUSpacing.sm)
-                .padding(.vertical, VAUSpacing.xs)
-                .background(
-                    isSelected ? palette.subtleBlueFill : palette.surface,
-                    in: Capsule()
-                )
-                .overlay {
-                    Capsule()
-                        .strokeBorder(
-                            isSelected
-                                ? palette.accentBlue.opacity(palette.isDark ? 0.38 : 0.30)
-                                : palette.hairline,
-                            lineWidth: VAURadius.hairline
-                        )
-                }
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.obsidianPressable)
+        FlightFilter(title, selected: isSelected, action: action)
     }
 
     @ViewBuilder
@@ -296,7 +273,7 @@ struct NewsArticleRowCard: View {
                 HStack(spacing: VAUSpacing.xs) {
                     if isUnread {
                         Circle()
-                            .fill(palette.accentBlue)
+                            .fill(palette.accentCopper)
                             .frame(width: 7, height: 7)
                             .accessibilityLabel(language == .en ? "Unread" : "Chưa đọc")
                     }
@@ -311,7 +288,10 @@ struct NewsArticleRowCard: View {
                     }
 
                     if let category = article.categoryName, !category.isEmpty {
-                        StatusPill(category, tone: .blue, compact: true)
+                        Text(category)
+                            .font(VAUType.code)
+                            .foregroundStyle(palette.accentCopper)
+                            .lineLimit(1)
                     }
 
                     Spacer(minLength: VAUSpacing.xs)
@@ -324,7 +304,7 @@ struct NewsArticleRowCard: View {
                 }
 
                 Text(article.title)
-                    .vauTextStyle(isUnread ? .headline : .bodyMedium)
+                    .vauTextStyle(isUnread ? .headline : .body)
                     .foregroundStyle(palette.primaryInk)
                     .lineLimit(2)
                     .truncationMode(.tail)

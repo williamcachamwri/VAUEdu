@@ -4,6 +4,7 @@ import VAUDesignSystem
 
 public struct ScheduleRootView: View {
     @Environment(\.vauPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedEntry: ScheduleEntry?
     @State private var isSemesterSheetPresented = false
     @State private var isRemindersSheetPresented = false
@@ -25,6 +26,26 @@ public struct ScheduleRootView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
+                HStack(spacing: 8) {
+                    Text(sessionStore.localized("schedule.title"))
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(palette.primaryInk)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Button {
+                        isRemindersSheetPresented = true
+                    } label: {
+                        Image(systemName: sessionStore.preferences.studyRemindersEnabled ? "bell.fill" : "bell.slash")
+                            .font(.body)
+                            .foregroundStyle(palette.primaryInk)
+                            .frame(width: 28, height: 32)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel(sessionStore.localized("schedule.reminders_title"))
+                    .accessibilityValue(sessionStore.preferences.studyRemindersEnabled
+                        ? "\(sessionStore.preferences.reminderLeadMinutes) min" : sessionStore.localized("common.no"))
+                }
                 modeAndSemesterControls
 
                 if let staleDate = scheduleStore.staleCachedAt {
@@ -54,6 +75,7 @@ public struct ScheduleRootView: View {
                     }
                 } else {
                     scheduleContent
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: scheduleStore.viewMode)
                 }
             }
             .padding(.horizontal, VAUSpacing.screenHorizontal)
@@ -62,29 +84,9 @@ public struct ScheduleRootView: View {
         }
         .background(palette.canvas)
         .scrollIndicators(.hidden)
-        .navigationTitle(sessionStore.localized("schedule.title"))
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.hidden, for: .navigationBar)
         #endif
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button {
-                    isRemindersSheetPresented = true
-                } label: {
-                    Image(
-                        systemName: sessionStore.preferences.studyRemindersEnabled
-                            ? "bell.badge"
-                            : "bell.slash"
-                    )
-                    .foregroundStyle(
-                        sessionStore.preferences.studyRemindersEnabled
-                            ? palette.accentBlue
-                            : palette.secondaryInk
-                    )
-                }
-                .accessibilityLabel(sessionStore.localized("schedule.reminders_title"))
-            }
-        }
         .refreshable {
             await reload(isRefresh: true)
         }
@@ -124,83 +126,58 @@ public struct ScheduleRootView: View {
     }
 
     private var modeAndSemesterControls: some View {
-        VStack(spacing: VAUSpacing.sm) {
-            Picker(
-                "",
-                selection: Binding(
-                    get: { scheduleStore.viewMode },
-                    set: { newMode in
-                        Task {
-                            await scheduleStore.setViewMode(
-                                newMode,
-                                repository: sessionStore.activeRepository,
-                                language: sessionStore.language,
-                                bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                                remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                                leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                                platformBridge: sessionStore.platformBridge
-                            )
-                        }
-                    }
-                )
-            ) {
-                Text(sessionStore.localized("schedule.week"))
-                    .tag(ScheduleStore.ViewMode.week)
-                Text(sessionStore.localized("schedule.month"))
-                    .tag(ScheduleStore.ViewMode.month)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                semesterButton.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                modePicker.frame(minWidth: 138, maxWidth: 180)
             }
-            .pickerStyle(.segmented)
-
-            HStack(spacing: VAUSpacing.xs) {
-                Button {
-                    isSemesterSheetPresented = true
-                } label: {
-                    HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(VAUType.footnoteMedium)
-                            .foregroundStyle(palette.accentBlue)
-                        Text(
-                            scheduleStore.selectedSemester?.name
-                                ?? sessionStore.localized("schedule.semester_picker")
-                        )
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(palette.primaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-                        .allowsTightening(true)
-                        Spacer(minLength: VAUSpacing.xxs)
-                        Image(systemName: "chevron.down")
-                            .font(VAUType.footnote)
-                            .foregroundStyle(palette.tertiaryInk)
-                    }
-                    .padding(.horizontal, VAUSpacing.sm)
-                    .padding(.vertical, 9)
-                    .background(
-                        palette.surface,
-                        in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                            .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                    }
-                }
-                .buttonStyle(.obsidianPressable)
-
-                Button {
-                    isRemindersSheetPresented = true
-                } label: {
-                    StatusPill(
-                        sessionStore.preferences.studyRemindersEnabled
-                            ? "\(sessionStore.preferences.reminderLeadMinutes)m"
-                            : sessionStore.localized("common.no"),
-                        tone: sessionStore.preferences.studyRemindersEnabled ? .blue : .neutral,
-                        systemImage: sessionStore.preferences.studyRemindersEnabled ? "bell.fill" : "bell.slash",
-                        compact: false
-                    )
-                }
-                .buttonStyle(.obsidianPressable)
+            VStack(alignment: .leading, spacing: 6) {
+                semesterButton
+                modePicker
             }
         }
+    }
+
+    private var semesterButton: some View {
+        Button {
+            isSemesterSheetPresented = true
+        } label: {
+            HStack(spacing: 6) {
+                Text(scheduleStore.selectedSemester?.name ?? sessionStore.localized("schedule.semester_picker"))
+                    .font(.subheadline.weight(.medium))
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+            .foregroundStyle(palette.accentBlue)
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var modePicker: some View {
+        Picker(sessionStore.localized("schedule.title"), selection: Binding(
+            get: { scheduleStore.viewMode },
+            set: { newMode in
+                Task {
+                    await scheduleStore.setViewMode(
+                        newMode,
+                        repository: sessionStore.activeRepository,
+                        language: sessionStore.language,
+                        bellSchedule: sessionStore.preferences.fallbackBellSchedule,
+                        remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
+                        leadMinutes: sessionStore.preferences.reminderLeadMinutes,
+                        platformBridge: sessionStore.platformBridge
+                    )
+                }
+            }
+        )) {
+            ForEach(ScheduleStore.ViewMode.allCases, id: \.self) { mode in
+                Text(sessionStore.localized(mode == .week ? "schedule.week" : "schedule.month")).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .vauSensoryFeedback(trigger: scheduleStore.viewMode, style: .selection)
     }
 
     @ViewBuilder
@@ -458,7 +435,7 @@ public struct ScheduleRootView: View {
                                         .vauTextStyle(.metricCompact)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.82)
-                                        .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
+                                        .foregroundStyle(isSelected ? palette.onAccent : palette.primaryInk)
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)
                                         .background(

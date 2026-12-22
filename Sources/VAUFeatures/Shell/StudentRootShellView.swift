@@ -1,6 +1,9 @@
 import SwiftUI
 import VAUCore
 import VAUDesignSystem
+#if os(iOS)
+import WidgetKit
+#endif
 
 private struct PresentedRouteSheetItem: Identifiable, Hashable {
     let route: AppRoute
@@ -12,6 +15,7 @@ public struct StudentRootShellView<
     PersonalView: View,
     InboxView: View
 >: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var homeStore: HomeStore
     @State private var scheduleStore: ScheduleStore
 
@@ -43,7 +47,13 @@ public struct StudentRootShellView<
     }
 
     public var body: some View {
-        rootContent
+        ZStack {
+            rootContent
+        }
+            .animation(sessionStore.sessionState.isAuthenticated && !reduceMotion
+                       ? .smooth(duration: 0.58) : nil, value: sessionStore.sessionState.isAuthenticated)
+            .sensoryFeedback(.success, trigger: sessionStore.sessionState.isAuthenticated) { !$0 && $1 }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: sessionStore.sessionState == .onboarding)
             .vauTheme(sessionStore.theme)
             .environment(
                 \.locale,
@@ -54,6 +64,17 @@ public struct StudentRootShellView<
                     await sessionStore.bootstrap()
                 }
             }
+            #if os(iOS)
+            .onChange(of: homeStore.widgetUpdate) { _, date in
+                if let date { publish(homeStore.scheduleEntries, at: date) }
+            }
+            .onChange(of: scheduleStore.widgetUpdate) { _, date in
+                if let date { publish(scheduleStore.entries, at: date) }
+            }
+            .onChange(of: sessionStore.sessionState, initial: true) { _, state in
+                if !state.isAuthenticated && state != .launching { updateWidget(nil) }
+            }
+            #endif
             .onChange(of: sessionStore.sessionState.isAuthenticated) { wasAuthenticated, isAuthenticated in
                 if wasAuthenticated && !isAuthenticated {
                     router.resetAll()
@@ -124,6 +145,22 @@ public struct StudentRootShellView<
             }
     }
 
+    #if os(iOS)
+    private func publish(_ entries: [ScheduleEntry], at date: Date) {
+        guard sessionStore.sessionState.isAuthenticated else { return }
+        updateWidget(WidgetAgenda(entries: entries, bells: sessionStore.preferences.fallbackBellSchedule,
+                                  language: sessionStore.language, demo: sessionStore.isDemoMode, date: date))
+    }
+
+    private func updateWidget(_ agenda: WidgetAgenda?) {
+        Task {
+            if await WidgetAgendaStore.shared.replace(with: agenda) {
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetAgenda.kind)
+            }
+        }
+    }
+    #endif
+
     @ViewBuilder
     private var rootContent: some View {
         switch sessionStore.sessionState {
@@ -164,6 +201,7 @@ public struct StudentRootShellView<
 
         case .unauthenticated:
             LoginView(sessionStore: sessionStore)
+                .transition(.opacity)
 
         case let .unsupportedRole(roleName):
             UnsupportedRoleView(
@@ -193,80 +231,52 @@ public struct StudentRootShellView<
         case .authenticated:
             authenticatedTabShell
                 .id(sessionKey)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .modifier(active: WindowReveal(open: 0), identity: WindowReveal(open: 1)),
+                    removal: .identity
+                ))
+                .zIndex(1)
         }
     }
 
     private var authenticatedTabShell: some View {
-        TabView(
-            selection: Binding(
-                get: { router.selectedTab },
-                set: { router.selectedTab = $0 }
-            )
-        ) {
-            Tab(
-                sessionStore.localized("tab.home"),
-                systemImage: "house",
-                value: AppTab.home
-            ) {
-                NavigationStack(
-                    path: Binding(
-                        get: { router.homePath },
-                        set: { router.homePath = $0 }
-                    )
-                ) {
-                    HomeView(
-                        sessionStore: sessionStore,
-                        router: router,
-                        homeStore: homeStore
-                    )
-                    .navigationDestination(for: AppRoute.self) { route in
-                        resolvedDestination(for: route)
-                    }
-                }
-            }
-
-            Tab(
-                sessionStore.localized("tab.schedule"),
-                systemImage: "calendar",
-                value: AppTab.schedule
-            ) {
-                NavigationStack(
-                    path: Binding(
-                        get: { router.schedulePath },
-                        set: { router.schedulePath = $0 }
-                    )
-                ) {
-                    ScheduleRootView(
-                        sessionStore: sessionStore,
-                        router: router,
-                        scheduleStore: scheduleStore
-                    )
-                    .navigationDestination(for: AppRoute.self) { route in
-                        resolvedDestination(for: route)
-                    }
-                }
-            }
-
-            Tab(
-                sessionStore.localized("tab.personal"),
-                systemImage: "person.crop.circle",
-                value: AppTab.personal
-            ) {
-                NavigationStack(
-                    path: Binding(
-                        get: { router.personalPath },
-                        set: { router.personalPath = $0 }
-                    )
-                ) {
-                    personalTabView()
+        TabView(selection: Binding(get: { router.selectedTab }, set: { router.selectedTab = $0 })) {
+            ForEach(AppTab.allCases) { tab in
+                NavigationStack(path: Binding(
+                    get: { router.path(for: tab) },
+                    set: { router.setPath($0, for: tab) }
+                )) {
+                    tabRoot(tab)
                         .navigationDestination(for: AppRoute.self) { route in
                             resolvedDestination(for: route)
                         }
                 }
+                .tabItem {
+                    Label(sessionStore.localized("tab." + tab.rawValue), systemImage: icon(tab))
+                }
+                .tag(tab)
+                #if os(iOS)
+                .toolbarVisibility(router.path(for: tab).isEmpty ? .visible : .hidden, for: .tabBar)
+                #endif
             }
         }
-        .tabViewStyle(.automatic)
+        #if os(iOS)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        #endif
+        .tint(.accentColor)
         .vauSensoryFeedback(trigger: router.selectedTab, style: .selection)
+    }
+
+    @ViewBuilder
+    private func tabRoot(_ tab: AppTab) -> some View {
+        switch tab {
+        case .home:
+            HomeView(sessionStore: sessionStore, router: router, homeStore: homeStore)
+        case .schedule:
+            ScheduleRootView(sessionStore: sessionStore, router: router, scheduleStore: scheduleStore)
+        case .personal:
+            personalTabView()
+        }
     }
 
     @ViewBuilder
@@ -276,6 +286,37 @@ public struct StudentRootShellView<
             inboxView()
         default:
             destinationView(route)
+        }
+    }
+
+    private func icon(_ tab: AppTab) -> String {
+        switch tab {
+        case .home: "airplane"
+        case .schedule: "calendar"
+        case .personal: "person"
+        }
+    }
+}
+
+/// Expand a rounded aircraft window from the lower half of the sign-in screen.
+/// Its final bounds extend beyond every corner, including in landscape.
+private struct WindowReveal: ViewModifier, Animatable {
+    var open: CGFloat
+    nonisolated var animatableData: CGFloat {
+        get { open }
+        set { open = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.mask {
+            GeometryReader { proxy in
+                let size = proxy.size
+                let diameter = max(size.width, size.height) * 1.7 * open
+                RoundedRectangle(cornerRadius: diameter * 0.28)
+                    .frame(width: diameter * 0.8, height: diameter)
+                    .position(x: size.width / 2, y: size.height * (0.72 - open * 0.22))
+            }
+            .ignoresSafeArea()
         }
     }
 }

@@ -214,7 +214,7 @@ public struct ScheduleDetailSheet: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.82)
                     }
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(palette.onAccent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
                     .background(palette.accentCopper, in: buttonShape)

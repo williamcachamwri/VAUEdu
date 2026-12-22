@@ -284,7 +284,7 @@ private struct PeriodSlotEditSheet: View {
                         .vauTextStyle(.headline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, VAUSpacing.sm)
                         .background(

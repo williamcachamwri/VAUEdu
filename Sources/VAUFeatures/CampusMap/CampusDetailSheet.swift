@@ -539,7 +539,7 @@ public struct CampusDetailSheet: View {
                     .minimumScaleFactor(0.82)
                     .allowsTightening(true)
             }
-            .foregroundStyle(Color.white)
+            .foregroundStyle(palette.onAccent)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .background(

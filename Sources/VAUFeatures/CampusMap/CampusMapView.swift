@@ -13,6 +13,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
     private let onOpenAppleMaps: (CampusGate) -> Void
     private let scene3DContent: (CampusMapController, VAUColorTokens) -> Scene3DContent
 
+    @State private var showsOverview: Bool
     @State private var showsSearchSheet = false
     @State private var roomNotFoundMessage: String?
     @State private var didApplyInitialRoom = false
@@ -28,6 +29,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
         self.controller = controller
         self.language = language
         self.initialFocusRoom = initialFocusRoom
+        self._showsOverview = State(initialValue: initialFocusRoom?.isEmpty != false)
         self.onOpenAppleMaps = onOpenAppleMaps
         self.scene3DContent = scene3DContent
     }
@@ -35,13 +37,19 @@ public struct CampusMapView<Scene3DContent: View>: View {
     public var body: some View {
         ZStack {
             Group {
-                switch controller.renderMode {
-                case .threeD:
-                    scene3DContent(controller, palette)
-                case .twoD:
-                    Campus2DVectorCanvas(controller: controller)
+                if showsOverview {
+                    CampusOverviewMap(controller: controller)
+                        .id(controller.selectedCampus)
+                } else {
+                    switch controller.renderMode {
+                    case .threeD:
+                        scene3DContent(controller, palette)
+                    case .twoD:
+                        Campus2DVectorCanvas(controller: controller)
+                    }
                 }
             }
+            .animation(reduceMotion ? nil : .smooth, value: showsOverview)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(
                 VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion),
@@ -61,11 +69,18 @@ public struct CampusMapView<Scene3DContent: View>: View {
             .padding(.horizontal, VAUSpacing.md)
             .padding(.top, VAUSpacing.sm)
 
-            HStack {
-                Spacer(minLength: 0)
-                CampusFloorScrubber(controller: controller, language: language)
+            if !showsOverview {
+                HStack {
+                    Spacer(minLength: 0)
+                    CampusFloorScrubber(controller: controller, language: language)
+                }
+                .padding(.trailing, VAUSpacing.md)
             }
-            .padding(.trailing, VAUSpacing.md)
+        }
+        .onChange(of: controller.selection?.id) {
+            guard let selection = controller.selection else { return }
+            if case .gate = selection { return }
+            showsOverview = false
         }
         .background(palette.canvas)
         .navigationTitle(L10n.string("map.title", language: language))
@@ -111,39 +126,48 @@ public struct CampusMapView<Scene3DContent: View>: View {
     }
 
     private var topHUDRow: some View {
-        VAUFloatingGlassGroup(spacing: VAUSpacing.xs) {
-            HStack(spacing: VAUSpacing.xs) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
                 campusTogglePill
                 renderModePill
-
-                Spacer(minLength: VAUSpacing.xs)
-
-                Button {
-                    hudHapticTick += 1
-                    showsSearchSheet = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(VAUType.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.primaryInk)
-                        .frame(width: 40, height: 40)
-                        .vauFloatingGlass(in: Circle(), interactive: true)
+                Spacer(minLength: 0)
+                mapActions
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    campusTogglePill
+                    Spacer(minLength: 4)
+                    mapActions
                 }
-                .buttonStyle(.obsidianPressable)
-                .accessibilityLabel(L10n.string("common.search", language: language))
-
-                Button {
-                    onOpenAppleMaps(controller.currentOriginGate)
-                } label: {
-                    Image(systemName: "map")
-                        .font(VAUType.subheadline)
-                        .foregroundStyle(palette.primaryInk)
-                        .frame(width: 40, height: 40)
-                        .vauFloatingGlass(in: Circle(), interactive: true)
-                }
-                .buttonStyle(.obsidianPressable)
-                .accessibilityLabel(L10n.string("map.open_apple_maps", language: language))
+                renderModePill
             }
         }
+    }
+
+    private var mapActions: some View {
+        HStack(spacing: 8) {
+            Button {
+                hudHapticTick += 1
+                showsSearchSheet = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .frame(width: 44, height: 44)
+                    .background(palette.primaryInk, in: Circle())
+                    .foregroundStyle(palette.canvas)
+            }
+            .accessibilityLabel(L10n.string("common.search", language: language))
+
+            Button { onOpenAppleMaps(controller.currentOriginGate) } label: {
+                Image(systemName: "location.north.fill")
+                    .frame(width: 44, height: 44)
+                    .background(palette.surface, in: Circle())
+                    .foregroundStyle(palette.accentCopper)
+            }
+            .accessibilityLabel(L10n.string("map.open_apple_maps", language: language))
+        }
+        .font(VAUType.headline)
+        .buttonStyle(.obsidianPressable)
+        .shadow(color: .black.opacity(0.13), radius: 6, y: 3)
     }
 
     private var campusTogglePill: some View {
@@ -160,47 +184,62 @@ public struct CampusMapView<Scene3DContent: View>: View {
                     Text(campus == .cs1 ? "CS1" : "CS2")
                         .vauTextStyle(.code)
                         .lineLimit(1)
-                        .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
+                        .foregroundStyle(isSelected ? palette.signInk : palette.primaryInk)
                         .padding(.horizontal, 11)
-                        .frame(height: 32)
-                        .background(isSelected ? palette.accentBlue : Color.clear, in: Capsule())
+                        .frame(height: 36)
+                        .background(isSelected ? palette.signFill : Color.clear, in: .rect(cornerRadius: 8))
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityLabel(
                     L10n.string(campus == .cs1 ? "map.campus_cs1" : "map.campus_cs2", language: language)
                 )
             }
         }
         .padding(4)
-        .vauFloatingGlass(in: Capsule(), interactive: true)
+        .glassEffect(.regular, in: .rect(cornerRadius: 12))
     }
 
     private var renderModePill: some View {
         HStack(spacing: 2) {
+            Button {
+                hudHapticTick += 1
+                showsOverview = true
+            } label: {
+                Image(systemName: "map.fill")
+                    .foregroundStyle(showsOverview ? palette.signInk : palette.primaryInk)
+                    .frame(width: 42, height: 36)
+                    .background(showsOverview ? palette.signFill : Color.clear, in: .rect(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.string("map.title", language: language))
+            .accessibilityAddTraits(showsOverview ? .isSelected : [])
             ForEach(MapRenderMode.allCases) { mode in
-                let isSelected = controller.renderMode == mode
+                let isSelected = !showsOverview && controller.renderMode == mode
                 Button {
                     guard !isSelected else { return }
                     hudHapticTick += 1
                     withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
+                        showsOverview = false
                         controller.setRenderMode(mode)
                     }
                 } label: {
                     Text(L10n.string(mode == .threeD ? "map.mode_3d" : "map.mode_2d", language: language))
                         .vauTextStyle(.code)
                         .lineLimit(1)
-                        .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
+                        .foregroundStyle(isSelected ? palette.signInk : palette.primaryInk)
                         .padding(.horizontal, 10)
-                        .frame(height: 32)
-                        .background(isSelected ? palette.accentCopper : Color.clear, in: Capsule())
+                        .frame(height: 36)
+                        .background(isSelected ? palette.signFill : Color.clear, in: .rect(cornerRadius: 8))
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(4)
-        .vauFloatingGlass(in: Capsule(), interactive: true)
+        .glassEffect(.regular, in: .rect(cornerRadius: 12))
     }
 
     private func notFoundBanner(_ message: String) -> some View {

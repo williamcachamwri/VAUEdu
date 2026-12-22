@@ -30,247 +30,129 @@ public struct LiveClassCountdownCard: View {
     }
 
     public var body: some View {
-        switch status {
-        case let .ongoing(entry, _, remainingSeconds):
-            activeSessionCard(
-                entry: entry,
-                statusLabel: L10n.string("home.live_now", language: language),
-                isOngoing: true,
-                countdownText: Self.formattedCountdown(
-                    remainingSeconds: remainingSeconds,
-                    isOngoing: true,
-                    language: language
-                ),
-                countdownNumericValue: remainingSeconds,
-                progress: Self.progressFraction(for: status, bellSchedule: bellSchedule),
-                accentColor: palette.accentCopper
-            )
-
-        case let .upcoming(entry, _, remainingSeconds):
-            let accent = entry.kind.isExam ? palette.accentCopper : palette.accentBlue
-            activeSessionCard(
-                entry: entry,
-                statusLabel: L10n.string("home.next_class", language: language),
-                isOngoing: false,
-                countdownText: Self.formattedCountdown(
-                    remainingSeconds: remainingSeconds,
-                    isOngoing: false,
-                    language: language
-                ),
-                countdownNumericValue: remainingSeconds,
-                progress: nil,
-                accentColor: accent
-            )
-
-        case let .finishedForDay(lastEntry):
-            calmSummaryCard(
-                systemImage: "checkmark.circle",
-                iconColor: palette.success,
-                title: L10n.string("home.finished_today", language: language),
-                subtitle: lastEntry.subjectName
-            )
-
-        case .noClassesToday:
-            calmSummaryCard(
-                systemImage: "calendar",
-                iconColor: palette.secondaryInk,
-                title: L10n.string("home.no_schedule_today", language: language),
-                subtitle: L10n.string("schedule.title", language: language)
-            )
+        Group {
+            switch status {
+            case let .ongoing(entry, _, seconds):
+                boardingPass(entry, ongoing: true, seconds: seconds)
+            case let .upcoming(entry, _, seconds):
+                boardingPass(entry, ongoing: false, seconds: seconds)
+            case let .finishedForDay(lastEntry):
+                daySummary("home.finished_today", subtitle: lastEntry.subjectName, symbol: "checkmark")
+            case .noClassesToday:
+                daySummary("home.no_schedule_today", subtitle: L10n.string("schedule.title", language: language), symbol: "calendar")
+            }
         }
+        .frame(maxWidth: 600)
     }
 
-    private func activeSessionCard(
-        entry: ScheduleEntry,
-        statusLabel: String,
-        isOngoing: Bool,
-        countdownText: String,
-        countdownNumericValue: TimeInterval,
-        progress: Double?,
-        accentColor: Color
-    ) -> some View {
-        let smoothAnim = VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)
+    private func boardingPass(_ entry: ScheduleEntry, ongoing: Bool, seconds: TimeInterval) -> some View {
+        let title = L10n.string(ongoing ? "home.live_now" : "home.next_class", language: language)
+        let label = statusHeaderText(statusLabel: title, isExam: entry.kind.isExam)
+        let countdown = Self.formattedCountdown(remainingSeconds: seconds, isOngoing: ongoing, language: language)
+        let progress = Self.progressFraction(for: status, bellSchedule: bellSchedule)
+        let range = bellSchedule.formattedTimeRange(for: entry)?.replacingOccurrences(of: " - ", with: " – ")
 
-        return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                HStack(alignment: .top, spacing: VAUSpacing.sm) {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(accentColor)
-                        .frame(width: 3)
-                        .accessibilityHidden(true)
-
-                    VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-                        HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.xs) {
-                            HStack(spacing: 6) {
-                                if isOngoing {
-                                    Circle()
-                                        .fill(accentColor)
-                                        .frame(width: 6, height: 6)
-                                        .accessibilityHidden(true)
-                                }
-
-                                Text(statusHeaderText(statusLabel: statusLabel, isExam: entry.kind.isExam))
-                                    .vauTextStyle(.footnoteMedium)
-                                    .foregroundStyle(accentColor)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.84)
-                            }
-
-                            Spacer(minLength: VAUSpacing.xs)
-
-                            Text(countdownText)
-                                .vauTextStyle(.footnoteMedium)
-                                .monospacedDigit()
-                                .foregroundStyle(isOngoing ? accentColor : palette.secondaryInk)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .contentTransition(.numericText(value: countdownNumericValue))
-                                .animation(smoothAnim, value: countdownText)
-                        }
-
-                        Text(entry.subjectName)
-                            .vauTextStyle(.headline)
-                            .foregroundStyle(palette.primaryInk)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-                            .truncationMode(.tail)
+        return VStack(spacing: 0) {
+            Button(action: onOpenSchedule) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 6) {
+                        Image(systemName: ongoing ? "waveform" : "clock")
+                        Text(label)
+                            .font(VAUType.footnoteMedium)
                             .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 1)
-
-                        Text(scheduleMetaLine(for: entry))
-                            .vauTextStyle(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(palette.secondaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
-                            .allowsTightening(true)
-
-                        if let lecturer = entry.lecturerName, !lecturer.isEmpty {
-                            Text(lecturer)
-                                .vauTextStyle(.footnote)
-                                .foregroundStyle(palette.tertiaryInk)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
+                        Spacer(minLength: 2)
+                        Text(countdown)
+                            .font(VAUType.code)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
+                            .animation(reduceMotion ? nil : VAUAnimation.smooth, value: countdown)
+                    }
+                    .foregroundStyle(palette.accentBlue)
+                    Text(entry.subjectName)
+                        .vauTextStyle(.title)
+                        .foregroundStyle(palette.primaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let lecturer = entry.lecturerName, !lecturer.isEmpty {
+                        Text(lecturer).font(VAUType.subheadline).foregroundStyle(palette.secondaryInk)
+                    }
+                    if let progress {
+                        ProgressView(value: progress).tint(palette.accentBlue)
+                            .accessibilityLabel(Text(label))
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-
-                if let progress {
-                    progressBar(fraction: progress, accentColor: accentColor, animation: smoothAnim)
-                }
-
-                if entry.roomCode != nil || entry.effectiveLMSCourseID != nil {
-                    ObsidianDivider()
-
-                    HStack(spacing: VAUSpacing.md) {
-                        if let roomCode = entry.roomCode, !roomCode.isEmpty {
-                            inlineActionButton(
-                                title: roomCode,
-                                systemImage: "mappin.and.ellipse",
-                                tint: palette.primaryInk
-                            ) {
-                                onOpenRoom(roomCode)
-                            }
-                        }
-
-                        if let lmsID = entry.effectiveLMSCourseID {
-                            inlineActionButton(
-                                title: L10n.string("schedule.open_lms", language: language),
-                                systemImage: "arrow.up.forward.app",
-                                tint: palette.accentBlue
-                            ) {
-                                onOpenLMS(lmsID)
-                            }
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-                }
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 8)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.obsidianPressable)
+
+            Divider().padding(.horizontal, 18).padding(.vertical, 6)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    timeBlock(range, entry).fixedSize()
+                    Spacer(minLength: 4)
+                    actions(entry).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    timeBlock(range, entry)
+                    actions(entry)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 14)
+        }
+        .background(palette.surface, in: .rect(cornerRadius: 22))
+    }
+
+    private func timeBlock(_ range: String?, _ entry: ScheduleEntry) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let range { Text(range).font(VAUType.codeLarge).foregroundStyle(palette.primaryInk) }
+            Text(periodLabel(for: entry)).font(VAUType.footnote).foregroundStyle(palette.secondaryInk)
         }
     }
 
-    private func progressBar(
-        fraction: Double,
-        accentColor: Color,
-        animation: Animation
-    ) -> some View {
-        let clamped = min(max(fraction, 0.02), 1.0)
-        return GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(palette.hairline)
-                Capsule()
-                    .fill(accentColor)
-                    .frame(width: max(4, proxy.size.width * clamped))
-                    .animation(animation, value: clamped)
+    private func actions(_ entry: ScheduleEntry) -> some View {
+        HStack(spacing: 12) {
+            if let room = entry.roomCode, !room.isEmpty {
+                Button { onOpenRoom(room) } label: {
+                    Label(room, systemImage: "mappin").font(VAUType.codeLarge)
+                        .foregroundStyle(palette.canvas)
+                        .padding(.horizontal, 11).frame(minHeight: 44)
+                        .background(palette.primaryInk, in: .rect(cornerRadius: 10))
+                }
             }
-        }
-        .frame(height: 2.5)
-        .accessibilityHidden(true)
-    }
-
-    private func inlineActionButton(
-        title: String,
-        systemImage: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .medium))
-                Text(title)
-                    .vauTextStyle(.footnoteMedium)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.84)
+            if let course = entry.effectiveLMSCourseID {
+                Button { onOpenLMS(course) } label: {
+                    Text("LMS ↗").font(VAUType.code).foregroundStyle(palette.accentBlue)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(L10n.string("schedule.open_lms", language: language))
             }
-            .foregroundStyle(tint)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.obsidianPressable)
     }
 
-    private func calmSummaryCard(
-        systemImage: String,
-        iconColor: Color,
-        title: String,
-        subtitle: String
-    ) -> some View {
+    private func daySummary(_ key: String, subtitle: String, symbol: String) -> some View {
         Button(action: onOpenSchedule) {
-            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                HStack(spacing: VAUSpacing.sm) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(iconColor)
-                        .frame(width: 24, alignment: .center)
-                        .accessibilityHidden(true)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .vauTextStyle(.headline)
-                            .foregroundStyle(palette.primaryInk)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text(subtitle)
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(palette.secondaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-
-                    Spacer(minLength: VAUSpacing.xs)
-
-                    Image(systemName: "chevron.right")
-                        .font(VAUType.footnoteMedium)
-                        .foregroundStyle(palette.tertiaryInk)
+            HStack(spacing: 14) {
+                Image(systemName: symbol)
+                    .foregroundStyle(palette.signInk)
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .background(palette.signFill, in: Circle())
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(L10n.string(key, language: language))
+                        .font(VAUType.headline).foregroundStyle(palette.primaryInk)
+                    Text(subtitle)
+                        .font(VAUType.subheadline).foregroundStyle(palette.secondaryInk)
                 }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").foregroundStyle(palette.primaryInk)
             }
+            .padding(18)
+            .background(palette.surface, in: .rect(cornerRadius: 22))
         }
         .buttonStyle(.obsidianPressable)
     }
@@ -279,18 +161,6 @@ public struct LiveClassCountdownCard: View {
         guard isExam else { return statusLabel }
         let examTag = L10n.string("schedule.exam_badge", language: language)
         return "\(statusLabel) · \(examTag)"
-    }
-
-    private func scheduleMetaLine(for entry: ScheduleEntry) -> String {
-        var segments: [String] = []
-        if let timeRange = bellSchedule.formattedTimeRange(for: entry), !timeRange.isEmpty {
-            segments.append(timeRange.replacingOccurrences(of: " - ", with: " – "))
-        }
-        segments.append(periodLabel(for: entry))
-        if let roomCode = entry.roomCode, !roomCode.isEmpty {
-            segments.append(roomCode)
-        }
-        return segments.joined(separator: " · ")
     }
 
     private func periodLabel(for entry: ScheduleEntry) -> String {

@@ -27,9 +27,12 @@ public struct SplashView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
 
-                ProgressView()
-                    .tint(palette.secondaryInk)
-                    .padding(.top, VAUSpacing.xs)
+                RunwayScale()
+                    .foregroundStyle(palette.accentCopper)
+                    .frame(width: 96)
+                    .mask {
+                        Rectangle().scaleEffect(x: isRevealed || reduceMotion ? 1 : 0, anchor: .leading)
+                    }
             }
             .padding(.horizontal, VAUSpacing.xl)
             .opacity(VAUAnimation.entranceOpacity(visible: isRevealed))

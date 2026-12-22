@@ -34,6 +34,7 @@ public struct TuitionExtensionView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                FlightHeading(L10n.string("tuition.title", language: language), symbol: "creditcard")
                 if !store.semesters.isEmpty {
                     semesterSelectorRow
                 }
@@ -54,9 +55,9 @@ public struct TuitionExtensionView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(L10n.string("tuition.title", language: language))
+        .navigationTitle("")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .refreshable {
             await store.load(forceRefresh: true)
@@ -182,30 +183,38 @@ public struct TuitionExtensionView: View {
     }
 
     private var summaryStrip: some View {
-        MetricStrip(
-            items: [
-                MetricTileItem(
-                    id: "tuition-paid",
-                    label: L10n.string("tuition.status_paid", language: language),
-                    value: "\(store.paidCount)/\(store.totalCount)",
-                    tone: store.paidCount == store.totalCount ? .success : .blue
-                ),
-                MetricTileItem(
-                    id: "tuition-unpaid",
-                    label: L10n.string("tuition.status_payment_active", language: language),
-                    value: "\(store.unpaidCount)",
-                    tone: store.unpaidCount > 0 ? .warning : .neutral
-                ),
-                MetricTileItem(
-                    id: "tuition-extended",
-                    label: L10n.string("tuition.status_extension_active", language: language),
-                    value: "\(store.extendedCount)",
-                    tone: store.extendedCount > 0 ? .copper : .neutral
-                ),
-            ],
-            style: .dividedCard,
-            compact: true
-        )
+        let paid = CGFloat(store.paidCount) / CGFloat(max(store.totalCount, 1))
+        return VStack(spacing: 0) {
+            RunwayProgress(paid, tint: palette.success)
+                .accessibilityLabel(L10n.string("tuition.status_paid", language: language))
+                .padding(.horizontal, VAUSpacing.md)
+                .padding(.top, VAUSpacing.md)
+            MetricStrip(
+                items: [
+                    MetricTileItem(
+                        id: "tuition-paid",
+                        label: L10n.string("tuition.status_paid", language: language),
+                        value: "\(store.paidCount)/\(store.totalCount)",
+                        tone: store.paidCount == store.totalCount ? .success : .blue
+                    ),
+                    MetricTileItem(
+                        id: "tuition-unpaid",
+                        label: L10n.string("tuition.status_payment_active", language: language),
+                        value: "\(store.unpaidCount)",
+                        tone: store.unpaidCount > 0 ? .warning : .neutral
+                    ),
+                    MetricTileItem(
+                        id: "tuition-extended",
+                        label: L10n.string("tuition.status_extension_active", language: language),
+                        value: "\(store.extendedCount)",
+                        tone: store.extendedCount > 0 ? .copper : .neutral
+                    ),
+                ],
+                style: .dividedCard,
+                compact: false
+            )
+        }
+        .background(palette.surface, in: .rect(cornerRadius: VAURadius.card))
     }
 
     private var loadingSkeleton: some View {

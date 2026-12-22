@@ -68,7 +68,7 @@ public struct StatusPill: View {
     }
 
     public var body: some View {
-        let shape = Capsule()
+        let shape = RoundedRectangle(cornerRadius: compact ? 5 : 7, style: .continuous)
         HStack(spacing: VAUSpacing.xxs) {
             if let systemImage, !systemImage.isEmpty {
                 Image(systemName: systemImage)

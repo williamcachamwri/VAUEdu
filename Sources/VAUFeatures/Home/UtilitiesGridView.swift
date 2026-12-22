@@ -29,42 +29,42 @@ public struct UtilitiesGridView: View {
         UtilityItem(
             id: "grades",
             titleKey: "home.utility_grades",
-            systemImage: "chart.bar.doc.horizontal",
+            systemImage: "chart.bar.fill",
             route: .grades,
             accentTone: .blue
         ),
         UtilityItem(
             id: "attendance",
             titleKey: "home.utility_attendance",
-            systemImage: "checkmark.circle",
+            systemImage: "checkmark.circle.fill",
             route: .attendance,
             accentTone: .success
         ),
         UtilityItem(
             id: "tuition",
             titleKey: "home.utility_tuition",
-            systemImage: "creditcard",
+            systemImage: "creditcard.fill",
             route: .tuition,
             accentTone: .warning
         ),
         UtilityItem(
             id: "campus-map",
             titleKey: "home.utility_campus_map",
-            systemImage: "map",
+            systemImage: "map.fill",
             route: .campusMap(focusRoom: nil),
             accentTone: .copper
         ),
         UtilityItem(
             id: "library",
             titleKey: "home.utility_library",
-            systemImage: "books.vertical",
+            systemImage: "books.vertical.fill",
             route: .library,
             accentTone: .copper
         ),
         UtilityItem(
             id: "news",
             titleKey: "home.utility_news",
-            systemImage: "newspaper",
+            systemImage: "newspaper.fill",
             route: .news,
             accentTone: .blue
         ),
@@ -78,7 +78,7 @@ public struct UtilitiesGridView: View {
         UtilityItem(
             id: "portals",
             titleKey: "home.utility_portals",
-            systemImage: "graduationcap",
+            systemImage: "graduationcap.fill",
             route: .admissionsDirectory,
             accentTone: .neutral
         ),
@@ -99,63 +99,56 @@ public struct UtilitiesGridView: View {
         self.onSelect = onSelect
     }
 
-    public var body: some View {
-        let rowStarts = Array(stride(from: 0, to: items.count, by: 2))
+    @Environment(\.dynamicTypeSize) private var textSize
 
-        ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
-            VStack(spacing: 0) {
-                ForEach(Array(rowStarts.enumerated()), id: \.offset) { rowOffset, startIndex in
-                    if rowOffset > 0 {
-                        ObsidianDivider()
-                    }
+    @State private var tap = 0
 
-                    HStack(spacing: 0) {
-                        utilityCell(items[startIndex])
-
-                        ObsidianDivider(axis: .vertical)
-
-                        if startIndex + 1 < items.count {
-                            utilityCell(items[startIndex + 1])
-                        } else {
-                            Color.clear
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+    private func tint(_ item: UtilityItem) -> Color {
+        switch item.id {
+        case "attendance": .green
+        case "tuition": .indigo
+        case "campus-map": .teal
+        case "library": .orange
+        case "training-days": .pink
+        case "portals": palette.primaryInk
+        default: palette.accentBlue
         }
     }
 
-    private func utilityCell(_ item: UtilityItem) -> some View {
-        Button {
-            onSelect(item.route)
-        } label: {
-            HStack(alignment: .center, spacing: VAUSpacing.xs) {
-                Image(systemName: item.systemImage)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(palette.secondaryInk)
-                    .frame(width: 22, alignment: .center)
-                    .accessibilityHidden(true)
-
-                Text(L10n.string(item.titleKey, language: language))
-                    .vauTextStyle(.subheadline)
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .allowsTightening(true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(palette.tertiaryInk)
-                    .accessibilityHidden(true)
+    public var body: some View {
+        let count = textSize.isAccessibilitySize ? 2 : 4
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: count)
+        LazyVGrid(columns: columns, alignment: .center, spacing: 18) {
+            ForEach(items) { item in
+                Button {
+                    tap += 1
+                    onSelect(item.route)
+                } label: {
+                    VStack(spacing: 8) {
+                        Image(systemName: item.systemImage)
+                            .font(.system(size: 23, weight: .medium))
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(tint(item))
+                            .frame(width: 54, height: 54)
+                            #if os(iOS)
+                            .glassEffect(.regular.tint(tint(item).opacity(0.09)).interactive(),
+                                         in: .rect(cornerRadius: 18))
+                            #else
+                            .background(tint(item).opacity(0.12), in: .rect(cornerRadius: 18))
+                            #endif
+                            .accessibilityHidden(true)
+                        Text(L10n.string(item.titleKey, language: language))
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(palette.primaryInk)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 94, alignment: .top)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, VAUSpacing.sm)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.obsidianPressable)
+        .vauSensoryFeedback(trigger: tap, style: .selection)
     }
 }

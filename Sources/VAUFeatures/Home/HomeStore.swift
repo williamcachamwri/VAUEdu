@@ -21,6 +21,7 @@ public final class HomeStore {
     public private(set) var isRefreshing: Bool = false
     public private(set) var errorMessage: String?
     public private(set) var lastUpdatedAt: Date?
+    private(set) var widgetUpdate: Date?
 
     private let calendar: Calendar
     private var cachedLessons: [ScheduleEntry] = []
@@ -97,6 +98,7 @@ public final class HomeStore {
         if scheduleLoaded {
             let merged = ScheduleEndpoints.mergeSchedule(lessons: cachedLessons, exams: cachedExams)
             scheduleEntries = merged
+            if case .success = lessonsOutcome { widgetUpdate = now }
             liveStatus = LiveClassStatus.evaluate(
                 entries: merged,
                 at: now,
@@ -150,6 +152,7 @@ public final class HomeStore {
         staleCachedAt = nil
         errorMessage = nil
         lastUpdatedAt = nil
+        widgetUpdate = nil
         isLoading = false
         isRefreshing = false
     }

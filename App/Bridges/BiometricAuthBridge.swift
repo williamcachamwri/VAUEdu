@@ -58,11 +58,7 @@ nonisolated struct BiometricAuthBridge: Sendable {
             return .biometricUnavailable
         case .biometryLockout:
             return .biometricFailed("Biometric authentication is locked out")
-        case .authenticationFailed, .userFallback, .invalidContext, .notInteractive:
-            return .biometricFailed(error.localizedDescription)
-        case .none:
-            return .biometricFailed(error.localizedDescription)
-        @unknown default:
+        default:
             return .biometricFailed(error.localizedDescription)
         }
     }

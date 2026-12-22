@@ -37,6 +37,7 @@ public struct PersonalTabView: View {
                     }
                 }
 
+                FlightHeading(L10n.string("personal.title", language: language), symbol: "person")
                 studentIdentityCard
                 academicSection
                 preferencesSection
@@ -48,7 +49,9 @@ public struct PersonalTabView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas)
-        .navigationTitle(L10n.string("personal.title", language: language))
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .refreshable {
             await store.refresh()
         }
@@ -86,61 +89,41 @@ public struct PersonalTabView: View {
 
     @ViewBuilder
     private var studentIdentityCard: some View {
-        let cardContent = ObsidianCard(padding: VAUSpacing.md) {
-            HStack(spacing: VAUSpacing.md) {
-                StudentAvatarView(
-                    imageData: store.avatarData,
-                    fullName: store.summary?.fullName ?? "VAU",
-                    size: 56
+        let cardContent = VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VAUSchoolLogo(height: 26)
+                Spacer()
+                StatusPill(
+                    L10n.string(store.isDemoMode ? "common.demo_badge" : "common.live_badge", language: language),
+                    tone: store.isDemoMode ? .copper : .success, compact: true
                 )
-
+            }
+            HStack(spacing: 14) {
+                StudentAvatarView(imageData: store.avatarData, fullName: store.summary?.fullName ?? "VAU", size: 58)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        Text(store.summary?.fullName ?? L10n.string("brand.short_name", language: language))
-                            .vauTextStyle(.headline)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
-                            .allowsTightening(true)
-
-                        StatusPill(
-                            L10n.string(store.isDemoMode ? "common.demo_badge" : "common.live_badge", language: language),
-                            tone: store.isDemoMode ? .copper : .success,
-                            compact: true
-                        )
-                    }
-
+                    Text(store.summary?.fullName ?? L10n.string("brand.short_name", language: language))
+                        .font(VAUType.title).foregroundStyle(palette.primaryInk)
                     if let summary = store.summary {
-                        HStack(spacing: VAUSpacing.xs) {
-                            Text(summary.trimmedStudentCode)
-                                .vauTextStyle(.code)
-                                .foregroundStyle(palette.accentBlue)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                            Text("·")
-                                .foregroundStyle(palette.tertiaryInk)
-                            Text(summary.className)
-                                .vauTextStyle(.footnoteMedium)
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                        }
-
-                        Text(summary.major)
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(palette.secondaryInk)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        Text(summary.trimmedStudentCode).font(VAUType.codeLarge).foregroundStyle(palette.accentCopper)
                     }
                 }
-
-                Spacer(minLength: VAUSpacing.xs)
-
-                Image(systemName: "chevron.right")
-                    .font(VAUType.footnoteMedium)
-                    .foregroundStyle(palette.tertiaryInk)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right").foregroundStyle(palette.primaryInk)
+            }
+            if let summary = store.summary {
+                TicketSeam().padding(.horizontal, -18)
+                HStack {
+                    Text(summary.major).font(VAUType.subheadline)
+                    Spacer()
+                    Text(summary.className).font(VAUType.code)
+                }
+                .foregroundStyle(palette.secondaryInk)
             }
         }
+        .multilineTextAlignment(.leading)
+        .padding(18)
+        .background(palette.surface, in: .rect(cornerRadius: 22))
+        .contentShape(Rectangle())
 
         if let onNavigate {
             Button {
@@ -239,17 +222,12 @@ public struct PersonalTabView: View {
                         .vauTextStyle(.subheadline)
                         .foregroundStyle(palette.primaryInk)
 
-                        Picker(
-                            L10n.string("personal.appearance", language: language),
-                            selection: themeBinding
-                        ) {
-                            Text(L10n.string("personal.theme_obsidian", language: language))
-                                .tag(AppThemePreference.obsidian)
-                            Text(L10n.string("personal.theme_daylight", language: language))
-                                .tag(AppThemePreference.daylight)
-                            Text(L10n.string("personal.theme_system", language: language))
-                                .tag(AppThemePreference.system)
+                        Picker(L10n.string("personal.appearance", language: language), selection: themeBinding) {
+                            Text(L10n.string("personal.theme_obsidian", language: language)).tag(AppThemePreference.obsidian)
+                            Text(L10n.string("personal.theme_daylight", language: language)).tag(AppThemePreference.daylight)
+                            Text(L10n.string("personal.theme_system", language: language)).tag(AppThemePreference.system)
                         }
+                        .labelsHidden()
                         .pickerStyle(.segmented)
                     }
                     .padding(VAUSpacing.md)
