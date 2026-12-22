@@ -19,16 +19,21 @@ nonisolated enum StubPull {
 }
 
 #if os(iOS)
-private struct StubPan: UIGestureRecognizerRepresentable {
+struct StubPan: UIGestureRecognizerRepresentable {
+    var bidirectional = false
+    var progress: (CGFloat) -> CGFloat = { StubPull.progress(x: $0) }
     let update: (CGFloat) -> Void
     let finish: (CGFloat, CGFloat) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var bidirectional = false
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
             let delta = pan.translation(in: nil)
             let direction = delta == .zero ? pan.velocity(in: nil) : delta
-            return StubPull.startsTear(.init(width: direction.x, height: direction.y))
+            let x = bidirectional ? -abs(direction.x) : direction.x
+            return StubPull.startsTear(.init(width: x, height: direction.y))
         }
 
         // Only the enclosing scroll pan waits for this stub to reject a vertical drag.
@@ -42,7 +47,11 @@ private struct StubPan: UIGestureRecognizerRepresentable {
         }
     }
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.bidirectional = bidirectional
+        return coordinator
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -54,10 +63,10 @@ private struct StubPan: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
         let x = pan.translation(in: nil).x
         switch pan.state {
-        case .began, .changed: update(StubPull.progress(x: x))
+        case .began, .changed: update(progress(x))
         case .ended:
             let projected = x + pan.velocity(in: nil).x * 0.14
-            finish(StubPull.progress(x: x), StubPull.progress(x: projected))
+            finish(progress(x), progress(projected))
         case .cancelled, .failed: finish(0, 0)
         default: break
         }
