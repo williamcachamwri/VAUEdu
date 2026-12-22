@@ -31,6 +31,76 @@ public struct TrainingAcademicTerm: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+public struct TrainingEventSession: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let sessionSlot: Int
+    public let date: Date?
+    public let startTime: Date?
+    public let endTime: Date?
+    public let capacity: Int?
+    public let registrationCount: Int
+
+    public var isFull: Bool {
+        guard let capacity, capacity > 0 else { return false }
+        return registrationCount >= capacity
+    }
+
+    public init(
+        id: String,
+        sessionSlot: Int,
+        date: Date? = nil,
+        startTime: Date? = nil,
+        endTime: Date? = nil,
+        capacity: Int? = nil,
+        registrationCount: Int = 0
+    ) {
+        self.id = id
+        self.sessionSlot = sessionSlot
+        self.date = date
+        self.startTime = startTime
+        self.endTime = endTime
+        self.capacity = capacity
+        self.registrationCount = registrationCount
+    }
+}
+
+public struct TrainingSessionAttendance: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { sessionID }
+    public let sessionID: String
+    public let checkinAt: Date?
+    public let checkoutAt: Date?
+
+    public init(sessionID: String, checkinAt: Date? = nil, checkoutAt: Date? = nil) {
+        self.sessionID = sessionID
+        self.checkinAt = checkinAt
+        self.checkoutAt = checkoutAt
+    }
+}
+
+public struct TrainingEventRegistrationInfo: Codable, Hashable, Sendable {
+    public let id: String?
+    public let registeredSessionIDs: [String]
+    public let attendances: [TrainingSessionAttendance]
+
+    public var checkedInCount: Int {
+        attendances.filter { $0.checkinAt != nil }.count
+    }
+
+    public var checkedOutCount: Int {
+        attendances.filter { $0.checkoutAt != nil }.count
+    }
+
+    public init(
+        id: String? = nil,
+        registeredSessionIDs: [String] = [],
+        attendances: [TrainingSessionAttendance] = []
+    ) {
+        self.id = id
+        self.registeredSessionIDs = registeredSessionIDs
+        self.attendances = attendances
+    }
+}
+
 public struct TrainingDayRecord: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let title: String
@@ -41,6 +111,8 @@ public struct TrainingDayRecord: Codable, Hashable, Sendable, Identifiable {
     public let location: String?
     public let dateText: String?
     public let status: String?
+    public let checkedInAt: Date?
+    public let checkedOutAt: Date?
 
     public init(
         id: String,
@@ -51,7 +123,9 @@ public struct TrainingDayRecord: Codable, Hashable, Sendable, Identifiable {
         category: String? = nil,
         location: String? = nil,
         dateText: String? = nil,
-        status: String? = nil
+        status: String? = nil,
+        checkedInAt: Date? = nil,
+        checkedOutAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -62,6 +136,30 @@ public struct TrainingDayRecord: Codable, Hashable, Sendable, Identifiable {
         self.location = location
         self.dateText = dateText
         self.status = status
+        self.checkedInAt = checkedInAt
+        self.checkedOutAt = checkedOutAt
+    }
+}
+
+public struct TrainingImportedSource: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let days: Double
+    public let termLabel: String?
+    public let note: String?
+
+    public init(
+        id: String,
+        title: String,
+        days: Double,
+        termLabel: String? = nil,
+        note: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.days = days
+        self.termLabel = termLabel
+        self.note = note
     }
 }
 
@@ -69,46 +167,106 @@ public struct TrainingEventItem: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let title: String
     public let description: String?
+    public let imageURL: URL?
     public let location: String?
+    public let registrationOpenAt: Date?
+    public let registrationCloseAt: Date?
     public let startAt: Date?
     public let endAt: Date?
     public let status: String
+    public let displayStatus: String?
     public let trainingDays: Double?
     public let capacity: Int?
     public let registeredCount: Int?
+    public let isFull: Bool
+    public let canRegister: Bool
+    public let requiresCheckout: Bool
+    public let oneSessionPerStudent: Bool
+    public let academicTermID: String?
+    public let academicTermLabel: String?
     public let isRegistered: Bool
+    public let sessions: [TrainingEventSession]
+    public let myRegistration: TrainingEventRegistrationInfo?
+
+    public var resolvedDisplayStatus: String {
+        if let displayStatus, !displayStatus.isEmpty {
+            return displayStatus
+        }
+        let now = Date()
+        let upper = status.uppercased()
+        if upper == "ARCHIVED" { return "archived" }
+        if upper == "DRAFT" { return "draft" }
+        if upper == "FINISHED" || (endAt.map { $0 < now } ?? false) { return "finished" }
+        if startAt.map({ $0 <= now }) ?? false { return "ongoing" }
+        if upper == "CLOSED" { return "registration_closed" }
+        if let open = registrationOpenAt, let close = registrationCloseAt {
+            if open <= now && now <= close { return "registration_open" }
+            if now < open { return "registration_upcoming" }
+            return "registration_closed"
+        }
+        return upper == "OPEN" ? "registration_open" : "registration_closed"
+    }
 
     public init(
         id: String,
         title: String,
         description: String? = nil,
+        imageURL: URL? = nil,
         location: String? = nil,
+        registrationOpenAt: Date? = nil,
+        registrationCloseAt: Date? = nil,
         startAt: Date? = nil,
         endAt: Date? = nil,
         status: String = "OPEN",
+        displayStatus: String? = nil,
         trainingDays: Double? = nil,
         capacity: Int? = nil,
         registeredCount: Int? = nil,
-        isRegistered: Bool = false
+        isFull: Bool = false,
+        canRegister: Bool = false,
+        requiresCheckout: Bool = false,
+        oneSessionPerStudent: Bool = false,
+        academicTermID: String? = nil,
+        academicTermLabel: String? = nil,
+        isRegistered: Bool = false,
+        sessions: [TrainingEventSession] = [],
+        myRegistration: TrainingEventRegistrationInfo? = nil
     ) {
         self.id = id
         self.title = title
         self.description = description
+        self.imageURL = imageURL
         self.location = location
+        self.registrationOpenAt = registrationOpenAt
+        self.registrationCloseAt = registrationCloseAt
         self.startAt = startAt
         self.endAt = endAt
         self.status = status
+        self.displayStatus = displayStatus
         self.trainingDays = trainingDays
         self.capacity = capacity
         self.registeredCount = registeredCount
+        self.isFull = isFull
+        self.canRegister = canRegister
+        self.requiresCheckout = requiresCheckout
+        self.oneSessionPerStudent = oneSessionPerStudent
+        self.academicTermID = academicTermID
+        self.academicTermLabel = academicTermLabel
         self.isRegistered = isRegistered
+        self.sessions = sessions
+        self.myRegistration = myRegistration
     }
 }
 
 public struct TrainingDaysOverview: Codable, Hashable, Sendable {
     public let totalDays: Double
+    public let pointsFromEvents: Double
+    public let importedPoints: Double
     public let requiredDays: Double
+    public let checkedInCount: Int
+    public let notCheckedInCount: Int
     public let records: [TrainingDayRecord]
+    public let importedSources: [TrainingImportedSource]
     public let registrations: [TrainingEventItem]
     public let events: [TrainingEventItem]
     public let terms: [TrainingAcademicTerm]
@@ -116,16 +274,26 @@ public struct TrainingDaysOverview: Codable, Hashable, Sendable {
 
     public init(
         totalDays: Double = 0,
+        pointsFromEvents: Double = 0,
+        importedPoints: Double = 0,
         requiredDays: Double = 15,
+        checkedInCount: Int = 0,
+        notCheckedInCount: Int = 0,
         records: [TrainingDayRecord] = [],
+        importedSources: [TrainingImportedSource] = [],
         registrations: [TrainingEventItem] = [],
         events: [TrainingEventItem] = [],
         terms: [TrainingAcademicTerm] = [],
         isAuthenticated: Bool = false
     ) {
         self.totalDays = totalDays
+        self.pointsFromEvents = pointsFromEvents
+        self.importedPoints = importedPoints
         self.requiredDays = max(1, requiredDays)
+        self.checkedInCount = checkedInCount
+        self.notCheckedInCount = notCheckedInCount
         self.records = records
+        self.importedSources = importedSources
         self.registrations = registrations
         self.events = events
         self.terms = terms

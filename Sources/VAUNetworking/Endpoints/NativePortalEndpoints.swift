@@ -34,38 +34,154 @@ public struct NativePortalEndpoints: Sendable {
 
     // MARK: - 1. Ngày rèn luyện (nrl.vau.edu.vn)
 
-    public func fetchTrainingDaysOverview() async throws -> TrainingDaysOverview {
+    public func fetchTrainingDaysOverview(academicTermID: String? = nil) async throws -> TrainingDaysOverview {
         async let termsTask = fetchNRLTermsSafely()
-        async let eventsTask = fetchNRLEventsSafely()
-        async let authTask = fetchNRLAuthenticatedBundleSafely()
+        async let eventsTask = fetchNRLEventsSafely(academicTermID: academicTermID)
+        async let authTask = fetchNRLAuthenticatedBundleSafely(academicTermID: academicTermID)
 
         let (terms, events, authBundle) = await (termsTask, eventsTask, authTask)
-        let registeredIDs = Set(authBundle.registrations.map(\.id))
-        let mergedEvents = events.map { event in
-            TrainingEventItem(
+        let regByEventID = Dictionary(
+            authBundle.registrations.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let mergedEvents = events.map { event -> TrainingEventItem in
+            let regItem = regByEventID[event.id]
+            return TrainingEventItem(
                 id: event.id,
                 title: event.title,
                 description: event.description,
+                imageURL: event.imageURL,
                 location: event.location,
+                registrationOpenAt: event.registrationOpenAt,
+                registrationCloseAt: event.registrationCloseAt,
                 startAt: event.startAt,
                 endAt: event.endAt,
                 status: event.status,
+                displayStatus: event.displayStatus,
                 trainingDays: event.trainingDays,
                 capacity: event.capacity,
                 registeredCount: event.registeredCount,
-                isRegistered: event.isRegistered || registeredIDs.contains(event.id)
+                isFull: event.isFull,
+                canRegister: event.canRegister,
+                requiresCheckout: event.requiresCheckout,
+                oneSessionPerStudent: event.oneSessionPerStudent,
+                academicTermID: event.academicTermID,
+                academicTermLabel: event.academicTermLabel,
+                isRegistered: event.isRegistered || regItem != nil,
+                sessions: event.sessions.isEmpty ? (regItem?.sessions ?? []) : event.sessions,
+                myRegistration: event.myRegistration ?? regItem?.myRegistration
             )
         }
 
         return TrainingDaysOverview(
             totalDays: authBundle.totalDays,
+            pointsFromEvents: authBundle.pointsFromEvents,
+            importedPoints: authBundle.importedPoints,
             requiredDays: authBundle.requiredDays,
+            checkedInCount: authBundle.checkedInCount,
+            notCheckedInCount: authBundle.notCheckedInCount,
             records: authBundle.records,
+            importedSources: authBundle.importedSources,
             registrations: authBundle.registrations,
             events: mergedEvents,
             terms: terms,
             isAuthenticated: authBundle.isAuthenticated
         )
+    }
+
+    public func fetchTrainingEventDetail(id: String) async throws -> TrainingEventItem {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let resp: HTTPResponse
+        if cookieProvider != nil {
+            resp = try await executeOptionalPortalRequest(
+                scope: .trainingDays,
+                baseURL: environment.trainingDaysBaseURL,
+                path: "/api/events/\(encoded)",
+                method: .get
+            )
+        } else {
+            let req = try HTTPRequest.make(
+                baseURL: environment.trainingDaysBaseURL,
+                path: "/api/events/\(encoded)",
+                headers: ["Accept": "application/json"]
+            )
+            resp = try await client.execute(req)
+        }
+        guard resp.isSuccess,
+              let root = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any]
+        else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
+        }
+        let eventDict = JSONExtract.object(root, keys: ["event", "data"]) ?? root
+        let myRegObj = JSONExtract.object(root, keys: ["myRegistration"])
+        let parsedReg = myRegObj.map(parseNRLRegistrationInfo)
+        return parseNRLEvent(
+            from: eventDict,
+            fallbackID: id,
+            myRegistration: parsedReg
+        )
+    }
+
+    public func registerForTrainingEvent(id: String, sessionIDs: [String]) async throws {
+        try await mutateTrainingEventRegistration(id: id, method: .post, sessionIDs: sessionIDs)
+    }
+
+    public func updateTrainingEventRegistration(id: String, sessionIDs: [String]) async throws {
+        try await mutateTrainingEventRegistration(id: id, method: .patch, sessionIDs: sessionIDs)
+    }
+
+    public func cancelTrainingEventRegistration(id: String) async throws {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let resp = try await executePortalRequest(
+            scope: .trainingDays,
+            baseURL: environment.trainingDaysBaseURL,
+            path: "/api/events/\(encoded)/register",
+            method: .delete
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Hủy đăng ký thất bại", body: resp.body)
+        }
+    }
+
+    public func fetchTrainingEventCheckInQR(id: String) async throws -> String {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let resp = try await executePortalRequest(
+            scope: .trainingDays,
+            baseURL: environment.trainingDaysBaseURL,
+            path: "/api/events/\(encoded)/my-qr",
+            method: .get
+        )
+        guard resp.isSuccess,
+              let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any],
+              let payload = JSONExtract.string(dict, keys: ["username", "qr", "code", "token"]),
+              !payload.isEmpty
+        else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không thể tải mã QR check-in", body: resp.body)
+        }
+        return payload
+    }
+
+    private func mutateTrainingEventRegistration(id: String, method: HTTPMethod, sessionIDs: [String]) async throws {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let body = try JSONSerialization.data(withJSONObject: ["sessionIds": sessionIDs])
+        let resp = try await executePortalRequest(
+            scope: .trainingDays,
+            baseURL: environment.trainingDaysBaseURL,
+            path: "/api/events/\(encoded)/register",
+            method: method,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Đăng ký sự kiện thất bại", body: resp.body)
+        }
     }
 
     private func fetchNRLTermsSafely() async -> [TrainingAcademicTerm] {
@@ -91,11 +207,15 @@ public struct NativePortalEndpoints: Sendable {
         }
     }
 
-    private func fetchNRLEventsSafely() async -> [TrainingEventItem] {
+    private func fetchNRLEventsSafely(academicTermID: String? = nil) async -> [TrainingEventItem] {
+        var queryItems = [URLQueryItem(name: "pageSize", value: "40")]
+        if let academicTermID, !academicTermID.isEmpty {
+            queryItems.append(URLQueryItem(name: "academicTermId", value: academicTermID))
+        }
         guard let req = try? HTTPRequest.make(
             baseURL: environment.trainingDaysBaseURL,
             path: "/api/events",
-            queryItems: [URLQueryItem(name: "limit", value: "40")],
+            queryItems: queryItems,
             headers: ["Accept": "application/json"]
         ),
             let resp = try? await client.execute(req),
@@ -119,34 +239,62 @@ public struct NativePortalEndpoints: Sendable {
 
     private struct NRLAuthBundle: Sendable {
         let totalDays: Double
+        let pointsFromEvents: Double
+        let importedPoints: Double
         let requiredDays: Double
+        let checkedInCount: Int
+        let notCheckedInCount: Int
         let records: [TrainingDayRecord]
+        let importedSources: [TrainingImportedSource]
         let registrations: [TrainingEventItem]
         let isAuthenticated: Bool
     }
 
-    private func fetchNRLAuthenticatedBundleSafely() async -> NRLAuthBundle {
+    private func fetchNRLAuthenticatedBundleSafely(academicTermID: String? = nil) async -> NRLAuthBundle {
         guard cookieProvider != nil else {
-            return NRLAuthBundle(totalDays: 0, requiredDays: 15, records: [], registrations: [], isAuthenticated: false)
+            return NRLAuthBundle(
+                totalDays: 0,
+                pointsFromEvents: 0,
+                importedPoints: 0,
+                requiredDays: 15,
+                checkedInCount: 0,
+                notCheckedInCount: 0,
+                records: [],
+                importedSources: [],
+                registrations: [],
+                isAuthenticated: false
+            )
+        }
+
+        var queryItems: [URLQueryItem] = [URLQueryItem(name: "pageSize", value: "50")]
+        if let academicTermID, !academicTermID.isEmpty {
+            queryItems.append(URLQueryItem(name: "academicTermId", value: academicTermID))
         }
 
         async let daysRespTask: HTTPResponse? = try? await executePortalRequest(
             scope: .trainingDays,
             baseURL: environment.trainingDaysBaseURL,
             path: "/api/my/training-days",
+            queryItems: queryItems,
             method: .get
         )
         async let regsRespTask: HTTPResponse? = try? await executePortalRequest(
             scope: .trainingDays,
             baseURL: environment.trainingDaysBaseURL,
             path: "/api/my/registrations",
+            queryItems: queryItems,
             method: .get
         )
 
         let (daysResp, regsResp) = await (daysRespTask, regsRespTask)
         var totalDays: Double = 0
+        var pointsFromEvents: Double = 0
+        var importedPoints: Double = 0
         var requiredDays: Double = 15
+        var checkedInCount = 0
+        var notCheckedInCount = 0
         var records: [TrainingDayRecord] = []
+        var importedSources: [TrainingImportedSource] = []
         var isAuthenticated = false
 
         if let daysResp, daysResp.isSuccess,
@@ -155,27 +303,44 @@ public struct NativePortalEndpoints: Sendable {
             isAuthenticated = true
             if let dict = obj as? [String: Any] {
                 let summary = JSONExtract.object(dict, keys: ["summary", "overview", "stats"]) ?? dict
-                totalDays = JSONExtract.double(summary, keys: ["totalDays", "totalTrainingDays", "earnedDays", "days", "total"]) ?? 0
+                totalDays = JSONExtract.double(
+                    summary,
+                    keys: ["totalPoints", "totalDays", "totalTrainingDays", "earnedDays", "days", "total"]
+                ) ?? 0
+                pointsFromEvents = JSONExtract.double(summary, keys: ["pointsFromEvents"]) ?? 0
+                importedPoints = JSONExtract.double(summary, keys: ["importedPoints"]) ?? 0
                 requiredDays = JSONExtract.double(summary, keys: ["requiredDays", "targetDays", "goalDays", "maxDays"]) ?? 15
 
                 let rawItems = JSONExtract.objectArray(
                     dict,
-                    keys: ["records", "items", "trainingDays", "history", "activities", "logs", "entries", "data"]
+                    keys: ["participations", "records", "items", "trainingDays", "history", "activities", "logs", "entries", "data"]
                 ) ?? []
                 records = rawItems.enumerated().map { idx, item in
                     parseTrainingDayRecord(from: item, fallbackIndex: idx)
                 }
 
-                // Also inspect nested per-term breakdown if flat records were empty.
+                let rawImported = JSONExtract.objectArray(dict, keys: ["importedSources"]) ?? []
+                importedSources = rawImported.enumerated().map { idx, src in
+                    let termObj = JSONExtract.object(src, keys: ["academicTerm", "term"])
+                    let termLabel = termObj.map(formatNRLTermLabel)
+                    return TrainingImportedSource(
+                        id: JSONExtract.string(src, keys: ["id"]) ?? "imp-\(idx)",
+                        title: JSONExtract.string(src, keys: ["source", "sourceName", "title", "name", "label", "reason"]) ?? "Nguồn chuyển đổi #\(idx + 1)",
+                        days: JSONExtract.double(src, keys: ["points", "days", "value", "amount"]) ?? 0,
+                        termLabel: termLabel,
+                        note: JSONExtract.string(src, keys: ["note", "description"])
+                    )
+                }
+
                 if records.isEmpty, let byTerm = JSONExtract.objectArray(dict, keys: ["terms", "byTerm", "semesters"]) {
                     var idx = 0
                     for termDict in byTerm {
-                        let termLabel = JSONExtract.string(termDict, keys: ["label", "name", "yearRange"])
+                        let termLabel = formatNRLTermLabel(termDict)
                         let termID = JSONExtract.string(termDict, keys: ["id", "termId", "academicTermId"])
-                        let nested = JSONExtract.objectArray(termDict, keys: ["records", "items", "activities", "events", "trainingDays"]) ?? []
+                        let nested = JSONExtract.objectArray(termDict, keys: ["participations", "records", "items", "activities", "events", "trainingDays"]) ?? []
                         for item in nested {
                             var rec = parseTrainingDayRecord(from: item, fallbackIndex: idx)
-                            if rec.termLabel == nil && termLabel != nil {
+                            if rec.termLabel == nil && !termLabel.isEmpty {
                                 rec = TrainingDayRecord(
                                     id: rec.id,
                                     title: rec.title,
@@ -185,7 +350,9 @@ public struct NativePortalEndpoints: Sendable {
                                     category: rec.category,
                                     location: rec.location,
                                     dateText: rec.dateText,
-                                    status: rec.status
+                                    status: rec.status,
+                                    checkedInAt: rec.checkedInAt,
+                                    checkedOutAt: rec.checkedOutAt
                                 )
                             }
                             records.append(rec)
@@ -210,6 +377,13 @@ public struct NativePortalEndpoints: Sendable {
            let obj = try? JSONSerialization.jsonObject(with: regsResp.body)
         {
             isAuthenticated = true
+            if let dict = obj as? [String: Any],
+               let summary = JSONExtract.object(dict, keys: ["summary"])
+            {
+                checkedInCount = JSONExtract.int(summary, keys: ["checkedIn"]) ?? 0
+                notCheckedInCount = JSONExtract.int(summary, keys: ["notCheckedIn"]) ?? 0
+            }
+
             let rawRegs: [[String: Any]] = if let dict = obj as? [String: Any] {
                 JSONExtract.objectArray(dict, keys: ["registrations", "items", "events", "data"]) ?? []
             } else if let arr = obj as? [[String: Any]] {
@@ -220,81 +394,161 @@ public struct NativePortalEndpoints: Sendable {
 
             registrations = rawRegs.enumerated().map { idx, reg in
                 let eventDict = JSONExtract.object(reg, keys: ["event"]) ?? reg
-                let status = JSONExtract.string(reg, keys: ["status", "attendanceStatus", "checkInStatus"])
-                    ?? JSONExtract.string(eventDict, keys: ["status"])
-                    ?? "REGISTERED"
-                var item = parseNRLEvent(from: eventDict, fallbackID: "nrl-reg-\(idx)")
-                item = TrainingEventItem(
-                    id: item.id,
-                    title: item.title,
-                    description: item.description,
-                    location: item.location,
-                    startAt: item.startAt,
-                    endAt: item.endAt,
-                    status: status,
-                    trainingDays: item.trainingDays ?? JSONExtract.double(reg, keys: ["trainingDays", "days", "awardedDays"]),
-                    capacity: item.capacity,
-                    registeredCount: item.registeredCount,
-                    isRegistered: true
+                let regInfo = parseNRLRegistrationInfo(from: reg)
+                return parseNRLEvent(
+                    from: eventDict,
+                    fallbackID: "nrl-reg-\(idx)",
+                    forceRegistered: true,
+                    myRegistration: regInfo
                 )
-                return item
             }
         }
 
         return NRLAuthBundle(
             totalDays: totalDays,
+            pointsFromEvents: pointsFromEvents,
+            importedPoints: importedPoints,
             requiredDays: requiredDays,
+            checkedInCount: checkedInCount,
+            notCheckedInCount: notCheckedInCount,
             records: records,
+            importedSources: importedSources,
             registrations: registrations,
             isAuthenticated: isAuthenticated
         )
     }
 
+    private func formatNRLTermLabel(_ termDict: [String: Any]) -> String {
+        let year = JSONExtract.string(termDict, keys: ["yearRange", "year"]) ?? ""
+        let rawSem = JSONExtract.string(termDict, keys: ["semester", "name", "label"]) ?? ""
+        let sem: String = switch rawSem.uppercased() {
+        case "SEMESTER_1": "HK1"
+        case "SEMESTER_2": "HK2"
+        case "SEMESTER_3": "HK3"
+        default: rawSem
+        }
+        if year.isEmpty { return sem }
+        return sem.isEmpty ? year : "\(sem) (\(year))"
+    }
+
     private func parseTrainingDayRecord(from dict: [String: Any], fallbackIndex: Int) -> TrainingDayRecord {
         let eventDict = JSONExtract.object(dict, keys: ["event", "activity"])
         let termDict = JSONExtract.object(dict, keys: ["academicTerm", "term"])
+            ?? eventDict.flatMap { JSONExtract.object($0, keys: ["academicTerm", "term"]) }
         let title = JSONExtract.string(dict, keys: ["title", "eventTitle", "activityName", "name", "reason"])
             ?? eventDict.flatMap { JSONExtract.string($0, keys: ["title", "name"]) }
             ?? "Hoạt động rèn luyện #\(fallbackIndex + 1)"
-        let days = JSONExtract.double(dict, keys: ["days", "trainingDays", "awardedDays", "amount", "points", "value"])
-            ?? eventDict.flatMap { JSONExtract.double($0, keys: ["trainingDays", "days", "points"]) }
+        let days = JSONExtract.double(dict, keys: ["points", "earnedPoints", "pointsPerAttendance", "days", "trainingDays", "awardedDays", "amount", "value"])
+            ?? eventDict.flatMap { JSONExtract.double($0, keys: ["pointsPerAttendance", "trainingDays", "days", "points"]) }
             ?? 0
         let termLabel: String? = JSONExtract.string(dict, keys: ["termName", "semesterName"])
-            ?? termDict.flatMap { t in
-                let year = JSONExtract.string(t, keys: ["yearRange", "year"]) ?? ""
-                let sem = JSONExtract.string(t, keys: ["semester", "name"]) ?? ""
-                return year.isEmpty ? sem : "\(sem) (\(year))"
-            }
-        let dateStr = JSONExtract.string(dict, keys: ["awardedAt", "checkedInAt", "createdAt", "date", "startAt"])
+            ?? termDict.map(formatNRLTermLabel).flatMap { $0.isEmpty ? nil : $0 }
+        let dateStr = JSONExtract.string(dict, keys: ["checkinAt", "awardedAt", "checkedInAt", "createdAt", "date", "startAt"])
             ?? eventDict.flatMap { JSONExtract.string($0, keys: ["startAt", "date"]) }
         return TrainingDayRecord(
             id: JSONExtract.string(dict, keys: ["id"]) ?? "rec-\(fallbackIndex)",
             title: title,
             days: days,
             termLabel: termLabel,
-            termID: JSONExtract.string(dict, keys: ["academicTermId", "termId"]) ?? termDict.flatMap { JSONExtract.string($0, keys: ["id"]) },
+            termID: JSONExtract.string(dict, keys: ["academicTermId", "termId"])
+                ?? eventDict.flatMap { JSONExtract.string($0, keys: ["academicTermId"]) }
+                ?? termDict.flatMap { JSONExtract.string($0, keys: ["id"]) },
             category: JSONExtract.string(dict, keys: ["category", "type", "source"]),
             location: JSONExtract.string(dict, keys: ["location"]) ?? eventDict.flatMap { JSONExtract.string($0, keys: ["location"]) },
             dateText: dateStr,
-            status: JSONExtract.string(dict, keys: ["status"])
+            status: JSONExtract.string(dict, keys: ["status"]),
+            checkedInAt: JSONExtract.date(dict, keys: ["checkinAt", "checkedInAt"]),
+            checkedOutAt: JSONExtract.date(dict, keys: ["checkoutAt", "checkedOutAt"])
         )
     }
 
-    private func parseNRLEvent(from dict: [String: Any], fallbackID: String) -> TrainingEventItem {
+    private func parseNRLRegistrationInfo(from dict: [String: Any]) -> TrainingEventRegistrationInfo {
+        var sessionIDs = (dict["registeredSessionIds"] as? [String])
+            ?? (dict["sessionIds"] as? [String])
+            ?? []
+        if sessionIDs.isEmpty, let regSessions = JSONExtract.objectArray(dict, keys: ["sessions", "registrationSessions"]) {
+            sessionIDs = regSessions.compactMap {
+                JSONExtract.string($0, keys: ["sessionId", "eventSessionId", "id"])
+            }
+        }
+        let rawAttendances = JSONExtract.objectArray(dict, keys: ["attendances"]) ?? []
+        let attendances = rawAttendances.compactMap { a -> TrainingSessionAttendance? in
+            guard let sid = JSONExtract.string(a, keys: ["sessionId", "eventSessionId", "id"]) else { return nil }
+            return TrainingSessionAttendance(
+                sessionID: sid,
+                checkinAt: JSONExtract.date(a, keys: ["checkinAt", "checkedInAt"]),
+                checkoutAt: JSONExtract.date(a, keys: ["checkoutAt", "checkedOutAt"])
+            )
+        }
+        return TrainingEventRegistrationInfo(
+            id: JSONExtract.string(dict, keys: ["id", "registrationId"]),
+            registeredSessionIDs: sessionIDs,
+            attendances: attendances
+        )
+    }
+
+    private func parseNRLEvent(
+        from dict: [String: Any],
+        fallbackID: String,
+        forceRegistered: Bool = false,
+        myRegistration: TrainingEventRegistrationInfo? = nil
+    ) -> TrainingEventItem {
         let countObj = JSONExtract.object(dict, keys: ["_count", "counts"])
+        let termObj = JSONExtract.object(dict, keys: ["academicTerm", "term"])
+        let rawImage = JSONExtract.string(dict, keys: ["imageUrl", "bannerUrl", "coverUrl"])
+        let imageURL: URL? = rawImage.flatMap { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+                return URL(string: trimmed)
+            }
+            return URL(string: trimmed, relativeTo: environment.trainingDaysBaseURL)?.absoluteURL
+        }
+        let rawSessions = JSONExtract.objectArray(dict, keys: ["sessions"]) ?? []
+        let sessions = rawSessions.enumerated().map { idx, s in
+            TrainingEventSession(
+                id: JSONExtract.string(s, keys: ["id"]) ?? "session-\(idx)",
+                sessionSlot: JSONExtract.int(s, keys: ["sessionSlot", "slot"]) ?? (idx + 1),
+                date: JSONExtract.date(s, keys: ["date"]),
+                startTime: JSONExtract.date(s, keys: ["startTime", "startAt"]),
+                endTime: JSONExtract.date(s, keys: ["endTime", "endAt"]),
+                capacity: JSONExtract.int(s, keys: ["capacity"]),
+                registrationCount: JSONExtract.int(s, keys: ["registrationCount", "registeredCount"]) ?? 0
+            )
+        }
+        let capacity = JSONExtract.int(dict, keys: ["capacity", "maxParticipants", "slots"])
+        let regCount = JSONExtract.int(dict, keys: ["registrationCount", "registeredCount", "registrationsCount"])
+            ?? countObj.flatMap { JSONExtract.int($0, keys: ["registrations"]) }
+        let isFull = JSONExtract.bool(dict, keys: ["isFull"])
+            ?? {
+                if let capacity, capacity > 0, let regCount { return regCount >= capacity }
+                return false
+            }()
+
         return TrainingEventItem(
             id: JSONExtract.string(dict, keys: ["id"]) ?? fallbackID,
             title: JSONExtract.string(dict, keys: ["title", "name"]) ?? "Sự kiện rèn luyện",
             description: JSONExtract.string(dict, keys: ["description", "summary"]).map(PortalHTMLCleaner.stripToPlainText),
+            imageURL: imageURL,
             location: JSONExtract.string(dict, keys: ["location", "venue"]),
+            registrationOpenAt: JSONExtract.date(dict, keys: ["registrationOpenAt"]),
+            registrationCloseAt: JSONExtract.date(dict, keys: ["registrationCloseAt"]),
             startAt: JSONExtract.date(dict, keys: ["startAt", "startDate", "date"]),
             endAt: JSONExtract.date(dict, keys: ["endAt", "endDate"]),
             status: JSONExtract.string(dict, keys: ["status"]) ?? "OPEN",
-            trainingDays: JSONExtract.double(dict, keys: ["trainingDays", "days", "awardedDays", "pointValue"]),
-            capacity: JSONExtract.int(dict, keys: ["capacity", "maxParticipants", "slots"]),
-            registeredCount: JSONExtract.int(dict, keys: ["registeredCount", "registrationsCount"])
-                ?? countObj.flatMap { JSONExtract.int($0, keys: ["registrations"]) },
-            isRegistered: JSONExtract.bool(dict, keys: ["isRegistered"]) ?? false
+            displayStatus: JSONExtract.string(dict, keys: ["displayStatus"]),
+            trainingDays: JSONExtract.double(dict, keys: ["pointsPerAttendance", "trainingDays", "days", "awardedDays", "pointValue"]),
+            capacity: capacity,
+            registeredCount: regCount,
+            isFull: isFull,
+            canRegister: JSONExtract.bool(dict, keys: ["canRegister"]) ?? (!isFull && (JSONExtract.string(dict, keys: ["status"])?.uppercased() == "OPEN")),
+            requiresCheckout: JSONExtract.bool(dict, keys: ["requiresCheckout"]) ?? false,
+            oneSessionPerStudent: JSONExtract.bool(dict, keys: ["oneSessionPerStudent"]) ?? false,
+            academicTermID: JSONExtract.string(dict, keys: ["academicTermId"]) ?? termObj.flatMap { JSONExtract.string($0, keys: ["id"]) },
+            academicTermLabel: termObj.map(formatNRLTermLabel).flatMap { $0.isEmpty ? nil : $0 },
+            isRegistered: forceRegistered || myRegistration != nil || (JSONExtract.bool(dict, keys: ["isRegistered"]) ?? false),
+            sessions: sessions,
+            myRegistration: myRegistration
         )
     }
 
