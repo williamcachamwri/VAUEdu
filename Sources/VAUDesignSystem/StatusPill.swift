@@ -80,6 +80,8 @@ public struct StatusPill: View {
             Text(title)
                 .vauTextStyle(.footnoteMedium)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .allowsTightening(true)
         }
         .foregroundStyle(tone.foreground(in: palette))
         .padding(.horizontal, compact ? VAUSpacing.xs : VAUSpacing.sm)
@@ -88,5 +90,6 @@ public struct StatusPill: View {
         .overlay {
             shape.strokeBorder(tone.border(in: palette), lineWidth: VAURadius.hairline)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }

@@ -41,12 +41,14 @@ public struct VAUEmptyStateView: View {
                     .vauTextStyle(.headline)
                     .foregroundStyle(palette.primaryInk)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if let message, !message.isEmpty {
                     Text(message)
                         .vauTextStyle(.subheadline)
                         .foregroundStyle(palette.secondaryInk)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: 320)
@@ -56,6 +58,9 @@ public struct VAUEmptyStateView: View {
                 Button(action: action) {
                     Text(actionTitle)
                         .vauTextStyle(.footnoteMedium)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .allowsTightening(true)
                         .foregroundStyle(palette.accentBlue)
                         .padding(.horizontal, VAUSpacing.md)
                         .padding(.vertical, VAUSpacing.xs)
@@ -66,6 +71,7 @@ public struct VAUEmptyStateView: View {
                                 lineWidth: VAURadius.hairline
                             )
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
                 .padding(.top, VAUSpacing.xxs)
@@ -122,11 +128,13 @@ public struct VAUErrorRetryView: View {
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text(message)
                         .vauTextStyle(.subheadline)
                         .foregroundStyle(palette.secondaryInk)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 let buttonShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
@@ -136,6 +144,9 @@ public struct VAUErrorRetryView: View {
                             .font(VAUType.footnoteMedium)
                         Text(retryTitle)
                             .vauTextStyle(.footnoteMedium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .allowsTightening(true)
                     }
                     .foregroundStyle(palette.accentBlue)
                     .padding(.horizontal, VAUSpacing.md)
@@ -147,6 +158,7 @@ public struct VAUErrorRetryView: View {
                             lineWidth: VAURadius.hairline
                         )
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
                 .padding(.top, VAUSpacing.xxs)

@@ -81,12 +81,15 @@ public struct VAUBrandLockup: View {
                     Text(title)
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
             }

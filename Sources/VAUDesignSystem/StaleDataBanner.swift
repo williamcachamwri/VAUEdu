@@ -53,10 +53,14 @@ public struct StaleDataBanner: View {
                     Text(message)
                         .vauTextStyle(.footnoteMedium)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text(Self.relativeTimestamp(for: cachedAt, locale: locale))
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
 
                 Spacer(minLength: VAUSpacing.xs)
@@ -74,12 +78,16 @@ public struct StaleDataBanner: View {
                             if let refreshTitle, !refreshTitle.isEmpty {
                                 Text(refreshTitle)
                                     .vauTextStyle(.footnoteMedium)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                    .allowsTightening(true)
                             }
                         }
                         .foregroundStyle(palette.accentBlue)
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, VAUSpacing.xxs)
                         .background(palette.subtleBlueFill, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.obsidianPressable)
                     .disabled(isRefreshing)

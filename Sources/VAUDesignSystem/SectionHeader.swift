@@ -28,14 +28,21 @@ public struct SectionHeader: View {
                 Text(title)
                     .vauTextStyle(.headline)
                     .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .allowsTightening(true)
                     .accessibilityAddTraits(.isHeader)
 
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .allowsTightening(true)
                 }
             }
+            .layoutPriority(1)
 
             Spacer(minLength: VAUSpacing.xs)
 
@@ -45,6 +52,9 @@ public struct SectionHeader: View {
                         if let actionTitle, !actionTitle.isEmpty {
                             Text(actionTitle)
                                 .vauTextStyle(.footnoteMedium)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .allowsTightening(true)
                         }
                         if showsChevron {
                             Image(systemName: "chevron.right")
@@ -54,6 +64,7 @@ public struct SectionHeader: View {
                     }
                     .foregroundStyle(palette.accentBlue)
                     .padding(.vertical, VAUSpacing.xxs)
+                    .fixedSize(horizontal: true, vertical: false)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.obsidianPressable)

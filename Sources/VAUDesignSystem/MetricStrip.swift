@@ -85,18 +85,24 @@ public struct MetricTile: View {
                 .vauTextStyle(.footnote)
                 .foregroundStyle(palette.secondaryInk)
                 .lineLimit(1)
+                .minimumScaleFactor(0.78)
+                .allowsTightening(true)
 
             Text(item.value)
                 .vauTextStyle(compact ? .metric : .metricLarge)
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
+                .contentTransition(.numericText())
 
             if let detail = item.detail, !detail.isEmpty {
                 Text(detail)
                     .vauTextStyle(.timestamp)
                     .foregroundStyle(palette.tertiaryInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .allowsTightening(true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -127,22 +133,74 @@ public struct MetricStrip: View {
         switch style {
         case .dividedCard:
             ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.card) {
+                ViewThatFits(in: .horizontal) {
+                    dividedHorizontalRow(compactTiles: compact)
+                    dividedHorizontalRow(compactTiles: true)
+                    dividedTwoColumnMatrix
+                }
+            }
+        case .tiles:
+            ViewThatFits(in: .horizontal) {
+                tilesHorizontalRow(compactTiles: compact, spacing: VAUSpacing.xs)
+                tilesHorizontalRow(compactTiles: true, spacing: 6)
+                tilesTwoColumnGrid
+            }
+        }
+    }
+
+    private func dividedHorizontalRow(compactTiles: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    ObsidianDivider(axis: .vertical)
+                        .padding(.vertical, VAUSpacing.xxs)
+                }
+                MetricTile(item: item, compact: compactTiles, framed: false)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var dividedTwoColumnMatrix: some View {
+        let rowStarts = Array(stride(from: 0, to: items.count, by: 2))
+        return VStack(spacing: 0) {
+            ForEach(Array(rowStarts.enumerated()), id: \.offset) { rowOffset, startIndex in
+                if rowOffset > 0 {
+                    ObsidianDivider()
+                        .padding(.vertical, VAUSpacing.xs)
+                }
                 HStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
-                            ObsidianDivider(axis: .vertical)
-                                .padding(.vertical, VAUSpacing.xxs)
-                        }
-                        MetricTile(item: item, compact: compact, framed: false)
+                    MetricTile(item: items[startIndex], compact: true, framed: false)
+                    if startIndex + 1 < items.count {
+                        ObsidianDivider(axis: .vertical)
+                            .padding(.vertical, VAUSpacing.xxs)
+                        MetricTile(item: items[startIndex + 1], compact: true, framed: false)
+                    } else {
+                        Color.clear
+                            .frame(maxWidth: .infinity)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-        case .tiles:
-            HStack(spacing: VAUSpacing.xs) {
-                ForEach(items) { item in
-                    MetricTile(item: item, compact: compact, framed: true)
-                }
+        }
+    }
+
+    private func tilesHorizontalRow(compactTiles: Bool, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(items) { item in
+                MetricTile(item: item, compact: compactTiles, framed: true)
+            }
+        }
+    }
+
+    private var tilesTwoColumnGrid: some View {
+        let columns = [
+            GridItem(.flexible(), spacing: VAUSpacing.xs),
+            GridItem(.flexible(), spacing: VAUSpacing.xs),
+        ]
+        return LazyVGrid(columns: columns, spacing: VAUSpacing.xs) {
+            ForEach(items) { item in
+                MetricTile(item: item, compact: true, framed: true)
             }
         }
     }

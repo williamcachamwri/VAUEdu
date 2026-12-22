@@ -117,4 +117,32 @@ struct PaletteAndTokenTests {
         #expect(VAURadius.pill == 999)
         #expect(VAURadius.hairline == 0.5)
     }
+
+    @MainActor
+    @Test func antiWrapPrimitivesConstructCleanlyForLongVietnameseLabels() {
+        let pill = StatusPill("Chưa điểm danh", tone: .warning, systemImage: "clock", compact: true)
+        let header = SectionHeader("Tiện ích sinh viên", subtitle: "Học kỳ 1 · 2026-2027", actionTitle: "Xem tất cả") {}
+        let metrics = MetricStrip(
+            items: [
+                MetricTileItem(label: "Điểm TB tích lũy", value: "3.64", detail: "Xuất sắc", tone: .success),
+                MetricTileItem(label: "Điểm rèn luyện", value: "92", detail: "Xuất sắc", tone: .copper),
+                MetricTileItem(label: "Chưa điểm danh", value: "2", detail: "Tuần này", tone: .warning),
+            ],
+            style: .dividedCard
+        )
+        let tileStrip = MetricStrip(
+            items: [
+                MetricTileItem(label: "Đã đóng", value: "4/6", tone: .blue),
+                MetricTileItem(label: "Đang gia hạn", value: "2", tone: .copper),
+            ],
+            style: .tiles
+        )
+        let banner = StaleDataBanner(
+            cachedAt: Date(timeIntervalSince1970: 1_766_380_000),
+            message: "Đang hiển thị dữ liệu đã lưu",
+            refreshTitle: "Làm mới"
+        ) {}
+
+        _ = (pill.body, header.body, metrics.body, tileStrip.body, banner.body)
+    }
 }
