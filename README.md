@@ -22,29 +22,29 @@
     <tr>
       <td align="center" width="33%">
         <img src="docs/screenshots/home.png" alt="Home Screen with Student Boarding Pass" width="260" /><br />
-        <sub><strong>Home</strong> &mdash; Boarding pass, daily status &amp; utilities</sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="docs/screenshots/student-pass.png" alt="Tearable Student ID Pass" width="260" /><br />
-        <sub><strong>Student ID Pass</strong> &mdash; Code 128 barcode &amp; QR sheet</sub>
+        <sub><strong>Home</strong> &mdash; Boarding pass, live class &amp; utilities</sub>
       </td>
       <td align="center" width="33%">
         <img src="docs/screenshots/schedule.png" alt="Timetable Week and Month View" width="260" /><br />
-        <sub><strong>Timetable</strong> &mdash; Week/month switch, room &amp; LMS links</sub>
+        <sub><strong>Timetable</strong> &mdash; Month/week view, room &amp; LMS links</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/profile.png" alt="Student Profile Boarding Pass and Academic Hub" width="260" /><br />
+        <sub><strong>Profile</strong> &mdash; Boarding pass, grades, conduct &amp; settings</sub>
       </td>
     </tr>
     <tr>
       <td align="center" width="33%">
+        <img src="docs/screenshots/login.png" alt="Boarding-Pass Sign In with Live Flight Map" width="260" /><br />
+        <sub><strong>Sign In</strong> &mdash; SGN &rarr; VAU flight map &amp; Keycloak OIDC</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/login-tear.png" alt="Tearable Boarding Pass Sign-In Gesture" width="260" /><br />
+        <sub><strong>Tear-to-Board</strong> &mdash; Interactive boarding-pass tear gesture</sub>
+      </td>
+      <td align="center" width="33%">
         <img src="docs/screenshots/library.png" alt="Digital Library Catalog" width="260" /><br />
         <sub><strong>Digital Library</strong> &mdash; Catalog search &amp; PDFKit reader</sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="docs/screenshots/profile.png" alt="Student Profile and Academic Utilities" width="260" /><br />
-        <sub><strong>Profile</strong> &mdash; Full academic record &amp; portal directory</sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="docs/screenshots/login.png" alt="Keycloak OIDC Sign In" width="260" /><br />
-        <sub><strong>Sign In</strong> &mdash; Keycloak OIDC + PKCE &amp; Face ID</sub>
       </td>
     </tr>
   </table>
@@ -66,7 +66,8 @@ Every student workflow speaks directly to VAU's production backends in native Sw
 
 | Feature | Host | Integration |
 | --- | --- | --- |
-| Core Student BFF (Profile, Timetable, Grades, Attendance, Tuition, News) | `portal.vau.edu.vn` | Keycloak OIDC + PKCE, Bearer JWT, single-flight refresh, offline `LocalCacheStore` |
+| Core Student BFF (Profile, Timetable, Grades, Attendance, Tuition, News, Surveys) | `portal.vau.edu.vn` | Keycloak OIDC + PKCE, Bearer JWT, single-flight refresh, offline `LocalCacheStore`, batch survey submission |
+| Conduct Results & Appeals (Kết quả rèn luyện) | `portal.vau.edu.vn/bff/sams/v1` | PKCE `vaa-portal-web` session, 5-tier conduct scorecard, PDF export, self-evaluation, appeals & evidence upload |
 | Digital Library & PDF Reader | `lib.vau.edu.vn` | Direct HTTP SSO cookie exchange, streaming downloads to 1 GB LRU disk cache, memory-mapped `PDFKit` reader |
 | Exam Portal (VAA Exam) | `thi.vau.edu.vn` / `thi-api.vau.edu.vn` | PKCE `vaa-exam-web` SSO callback, live schedules, scores, and room deep-links |
 | Training Days (Ngày rèn luyện) | `nrl.vau.edu.vn` | Native earned-days ledger, history, and event registration |
