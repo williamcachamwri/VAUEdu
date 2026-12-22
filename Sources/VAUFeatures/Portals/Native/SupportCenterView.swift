@@ -396,7 +396,7 @@ public struct SupportCenterView: View {
     @State private var showsNotificationsSheet = false
     @State private var selectedHelpArticle: SupportHelpArticleSummary?
     @State private var ticketPendingDelete: SupportTicketItem?
-    @State private var toastMessage: String?
+    @State private var toasts = ToastQueue()
     @State private var hapticTick = 0
 
     public init(
@@ -523,13 +523,7 @@ public struct SupportCenterView: View {
             await store.load()
             hasAppeared = true
         }
-        .overlay(alignment: .bottom) {
-            if let toastMessage {
-                StatusPill(toastMessage, tone: .success, systemImage: "checkmark")
-                    .padding(.bottom, VAUSpacing.lg)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
+        .toastStack(toasts)
         .sheet(item: $selectedTicket) { ticket in
             SupportTicketDetailSheet(
                 initialTicket: ticket,
@@ -541,7 +535,7 @@ public struct SupportCenterView: View {
                 },
                 onDeleted: {
                     selectedTicket = nil
-                    showToast(language == .en ? "Ticket deleted" : "Đã xóa phiếu hỗ trợ")
+                    toasts.show(language == .en ? "Ticket deleted" : "Đã xóa phiếu hỗ trợ")
                 }
             )
         }
@@ -553,7 +547,7 @@ public struct SupportCenterView: View {
                 preferredDepartmentID: composerPreselectedDepartmentID
             ) { saved in
                 showsCreateSheet = false
-                showToast(language == .en ? "Ticket submitted" : "Đã tạo phiếu \(saved.code)")
+                toasts.show(language == .en ? "Ticket submitted" : "Đã tạo phiếu \(saved.code)")
             }
         }
         .sheet(item: $editingTicket) { ticket in
@@ -564,7 +558,7 @@ public struct SupportCenterView: View {
                 preferredDepartmentID: ticket.departmentID
             ) { updated in
                 editingTicket = nil
-                showToast(language == .en ? "Ticket updated" : "Đã cập nhật \(updated.code)")
+                toasts.show(language == .en ? "Ticket updated" : "Đã cập nhật \(updated.code)")
             }
         }
         .sheet(isPresented: $showsNotificationsSheet) {
@@ -604,9 +598,9 @@ public struct SupportCenterView: View {
                 Button(language == .en ? "Delete Ticket" : "Xóa phiếu", role: .destructive) {
                     Task {
                         if let err = await store.deleteTicket(id: target.id) {
-                            showToast(err)
+                            toasts.show(err, failure: true)
                         } else {
-                            showToast(language == .en ? "Ticket deleted" : "Đã xóa phiếu \(target.code)")
+                            toasts.show(language == .en ? "Ticket deleted" : "Đã xóa phiếu \(target.code)")
                         }
                         ticketPendingDelete = nil
                     }
@@ -1103,20 +1097,6 @@ public struct SupportCenterView: View {
         .padding(.vertical, 10)
         .background(palette.elevatedSurface, in: shape)
         .overlay { shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
-    }
-
-    private func showToast(_ message: String) {
-        withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-            toastMessage = message
-        }
-        Task {
-            try? await Task.sleep(for: .seconds(2.2))
-            if toastMessage == message {
-                withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                    toastMessage = nil
-                }
-            }
-        }
     }
 }
 

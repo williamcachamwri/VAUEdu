@@ -16,6 +16,8 @@ public struct StudentRootShellView<
     InboxView: View
 >: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var returnedFromSession = false
+    @State private var showingLaunch: Bool
     @State private var homeStore: HomeStore
     @State private var scheduleStore: ScheduleStore
 
@@ -36,6 +38,7 @@ public struct StudentRootShellView<
         @ViewBuilder personalTabView: @escaping () -> PersonalView,
         @ViewBuilder inboxView: @escaping () -> InboxView
     ) {
+        self._showingLaunch = State(initialValue: sessionStore.sessionState == .launching)
         self.sessionStore = sessionStore
         self.router = router
         self.sessionKey = sessionKey
@@ -48,8 +51,16 @@ public struct StudentRootShellView<
 
     public var body: some View {
         ZStack {
-            rootContent
+            if showingLaunch || sessionStore.sessionState == .launching {
+                SplashView(language: sessionStore.language)
+                    .transition(.opacity).zIndex(2)
+            } else {
+                rootContent.disabled(sessionStore.isSigningOut)
+            }
         }
+            .onChange(of: sessionStore.isSigningOut) { _, started in
+                if started { returnedFromSession = true }
+            }
             .animation(sessionStore.sessionState.isAuthenticated && !reduceMotion
                        ? .smooth(duration: 0.58) : nil, value: sessionStore.sessionState.isAuthenticated)
             .sensoryFeedback(.success, trigger: sessionStore.sessionState.isAuthenticated) { !$0 && $1 }
@@ -60,9 +71,12 @@ public struct StudentRootShellView<
                 Locale(identifier: sessionStore.language == .vi ? "vi_VN" : "en_US")
             )
             .task {
-                if sessionStore.sessionState == .launching {
-                    await sessionStore.bootstrap()
-                }
+                if sessionStore.sessionState == .launching { await sessionStore.bootstrap() }
+            }
+            .task {
+                guard showingLaunch else { return }
+                if !reduceMotion { try? await Task.sleep(for: .milliseconds(1550)) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.32)) { showingLaunch = false }
             }
             #if os(iOS)
             .onChange(of: homeStore.widgetUpdate) { _, date in
@@ -106,7 +120,7 @@ public struct StudentRootShellView<
             }
             .sheet(
                 isPresented: Binding(
-                    get: { sessionStore.isProfileConfirmationPresented },
+                    get: { !showingLaunch && sessionStore.isProfileConfirmationPresented },
                     set: { presented in
                         if !presented {
                             sessionStore.dismissProfileConfirmation()
@@ -121,7 +135,7 @@ public struct StudentRootShellView<
                         router.presentSheet(.webPortal(.profileConfirmation))
                     },
                     onLater: {
-                        sessionStore.dismissProfileConfirmation()
+                        sessionStore.snoozeProfileConfirmation()
                     }
                 )
                 .vauTheme(sessionStore.theme)
@@ -165,7 +179,7 @@ public struct StudentRootShellView<
     private var rootContent: some View {
         switch sessionStore.sessionState {
         case .launching:
-            SplashView(language: sessionStore.language)
+            EmptyView()
 
         case let .securityBlocked(findings):
             DeviceSecurityNoticeView(
@@ -200,7 +214,7 @@ public struct StudentRootShellView<
             )
 
         case .unauthenticated:
-            LoginView(sessionStore: sessionStore)
+            LoginView(sessionStore: sessionStore, animateEntrance: !returnedFromSession)
                 .transition(.opacity)
 
         case let .unsupportedRole(roleName):
@@ -298,7 +312,7 @@ public struct StudentRootShellView<
     }
 }
 
-/// Expand a rounded aircraft window from the lower half of the sign-in screen.
+/// Expand an aircraft window from the sign-in illustration.
 /// Its final bounds extend beyond every corner, including in landscape.
 private struct WindowReveal: ViewModifier, Animatable {
     var open: CGFloat
@@ -308,15 +322,17 @@ private struct WindowReveal: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        content.mask {
-            GeometryReader { proxy in
-                let size = proxy.size
-                let diameter = max(size.width, size.height) * 1.7 * open
-                RoundedRectangle(cornerRadius: diameter * 0.28)
-                    .frame(width: diameter * 0.8, height: diameter)
-                    .position(x: size.width / 2, y: size.height * (0.72 - open * 0.22))
+        content
+            .scaleEffect(0.96 + 0.04 * open)
+            .mask {
+                GeometryReader { proxy in
+                    let size = proxy.size
+                    let diameter = max(size.width, size.height) * 1.7 * open
+                    RoundedRectangle(cornerRadius: diameter * 0.28)
+                        .frame(width: diameter * 0.8, height: diameter)
+                        .position(x: size.width / 2, y: size.height * (0.23 + open * 0.27))
+                }
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
-        }
     }
 }

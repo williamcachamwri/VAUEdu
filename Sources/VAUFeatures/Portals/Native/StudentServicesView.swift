@@ -211,7 +211,7 @@ public struct StudentServicesView: View {
     @State private var hasAppeared = false
     @State private var selectedService: StudentServiceItem?
     @State private var selectedApplication: StudentServiceApplication?
-    @State private var toastMessage: String?
+    @State private var toasts = ToastQueue()
     @State private var hapticTick = 0
 
     public init(
@@ -269,30 +269,8 @@ public struct StudentServicesView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(palette.canvas.ignoresSafeArea())
-
-            if let toastMessage {
-                ObsidianCard(
-                    padding: VAUSpacing.sm,
-                    cornerRadius: VAURadius.pill,
-                    elevated: true,
-                    borderColor: palette.success.opacity(0.45)
-                ) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(palette.success)
-                        Text(toastMessage)
-                            .vauTextStyle(.footnoteMedium)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(2)
-                    }
-                    .padding(.horizontal, VAUSpacing.xs)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, VAUSpacing.screenHorizontal)
-                .padding(.bottom, VAUSpacing.md)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
+        .toastStack(toasts)
         .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -318,7 +296,7 @@ public struct StudentServicesView: View {
                 language: language,
                 onSubmitted: { created in
                     store.selectedTab = .myApplications
-                    showToast(
+                    toasts.show(
                         language == .en
                             ? "Submitted request \(created.code)"
                             : "Đã nộp hồ sơ \(created.code) thành công"
@@ -332,8 +310,9 @@ public struct StudentServicesView: View {
                 store: store,
                 platformBridge: platformBridge,
                 language: language,
-                onToast: { msg in showToast(msg) }
+                onToast: { msg in toasts.show(msg) }
             )
+            .toastStack(toasts)
         }
     }
 
@@ -642,20 +621,6 @@ public struct StudentServicesView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.tertiaryInk)
-            }
-        }
-    }
-
-    private func showToast(_ message: String) {
-        withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-            toastMessage = message
-        }
-        Task {
-            try? await Task.sleep(for: .seconds(2.8))
-            if toastMessage == message {
-                withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                    toastMessage = nil
-                }
             }
         }
     }
@@ -1556,6 +1521,7 @@ private struct StudentServiceApplicationDetailSheet: View {
     @State private var isSendingMessage = false
     @State private var showsCancelConfirm = false
     @State private var isCancelling = false
+    @State private var qrToasts = ToastQueue()
     @State private var showsPaymentQR = false
     @State private var actionError: String?
     @State private var hapticTick = 0
@@ -1738,8 +1704,9 @@ private struct StudentServiceApplicationDetailSheet: View {
                     store: store,
                     platformBridge: platformBridge,
                     language: language,
-                    onCopyToast: onToast
+                    onCopyToast: { qrToasts.show($0) }
                 )
+                .toastStack(qrToasts)
             }
             .task {
                 await reloadDetail()

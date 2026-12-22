@@ -247,7 +247,8 @@ public struct VoiceFeedbackView: View {
     @State private var lightboxPayload: VoiceLightboxPayload?
     @State private var showsComposeSheet = false
     @State private var searchDebounce: Task<Void, Never>?
-    @State private var toastMessage: String?
+    @State private var showingFilters = false
+    @State private var toasts = ToastQueue()
     @State private var hapticTick = 0
 
     public init(
@@ -269,14 +270,11 @@ public struct VoiceFeedbackView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                    FlightHeading(
-                        language == .en ? "Your Voice" : "Tiếng nói của bạn",
-                        symbol: "megaphone"
-                    )
-
+                    FlightHeading(language == .en ? "Your Voice" : "Tiếng nói của bạn",
+                                  symbol: "waveform.and.mic")
                     weeklyTelemetryStrip
                         .vauEntrance(visible: hasAppeared, index: 0)
-
+                    trendingTopics
                     FlightSelector(VoiceReplyFilter.allCases, value: $store.selectedReplyFilter) { filter in
                         filter.title(language: language)
                     }
@@ -287,8 +285,24 @@ public struct VoiceFeedbackView: View {
                     .vauEntrance(visible: hasAppeared, index: 1)
 
                     VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                        inlineSearchField
-                        filterDropdownRow
+                        HStack(spacing: 8) {
+                            inlineSearchField
+                            Button {
+                                withAnimation(reduceMotion ? nil : .snappy) { showingFilters.toggle() }
+                            } label: {
+                                let active = store.selectedDepartmentID != nil || store.selectedTopicID != nil
+                                Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                                    .frame(width: 32, height: 34)
+                                    .foregroundStyle(active || showingFilters ? palette.accentBlue : palette.primaryInk)
+                            }
+                            .buttonStyle(.glass)
+                            .accessibilityLabel(language == .vi ? "Bộ lọc" : "Filters")
+                            .accessibilityValue(showingFilters ? (language == .vi ? "Mở" : "Open") : "")
+                        }
+                        if showingFilters || store.selectedDepartmentID != nil || store.selectedTopicID != nil {
+                            filterDropdownRow
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -8)))
+                        }
                     }
                     .vauEntrance(visible: hasAppeared, index: 2)
 
@@ -300,44 +314,12 @@ public struct VoiceFeedbackView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(palette.canvas.ignoresSafeArea())
-
-            if let toastMessage {
-                ObsidianCard(
-                    padding: VAUSpacing.sm,
-                    cornerRadius: VAURadius.pill,
-                    elevated: true,
-                    borderColor: palette.success.opacity(0.45)
-                ) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(palette.success)
-                        Text(toastMessage)
-                            .vauTextStyle(.footnoteMedium)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(2)
-                    }
-                    .padding(.horizontal, VAUSpacing.xs)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, VAUSpacing.screenHorizontal)
-                .padding(.bottom, VAUSpacing.md)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
+        .toastStack(toasts)
         .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Button {
-                    hapticTick += 1
-                    showsComposeSheet = true
-                } label: {
-                    Label(language == .en ? "New Feedback" : "Gửi góp ý", systemImage: "square.and.pencil")
-                }
-            }
-        }
         .onChange(of: store.searchQuery) { _, _ in
             searchDebounce?.cancel()
             searchDebounce = Task {
@@ -369,7 +351,7 @@ public struct VoiceFeedbackView: View {
                 store: store,
                 language: language,
                 onSubmitted: {
-                    showToast(
+                    toasts.show(
                         language == .en
                             ? "Feedback sent — awaiting moderation"
                             : "Đã gửi góp ý thành công — đang chờ duyệt hiển thị"
@@ -390,36 +372,77 @@ public struct VoiceFeedbackView: View {
     }
 
     private var weeklyTelemetryStrip: some View {
-        MetricStrip(
-            items: [
-                MetricTileItem(
-                    id: "voice-total",
-                    label: language == .en ? "Total" : "Tổng",
-                    value: store.totalCount.formatted(),
-                    tone: .blue
-                ),
-                MetricTileItem(
-                    id: "voice-week",
-                    label: language == .en ? "This Week" : "Trong tuần",
-                    value: store.sidebar.weekNewCount.formatted(),
-                    tone: .copper
-                ),
-                MetricTileItem(
-                    id: "voice-replied",
-                    label: language == .en ? "Replied" : "Đã trả lời",
-                    value: store.sidebar.weekRespondedCount.formatted(),
-                    tone: .blue
-                ),
-                MetricTileItem(
-                    id: "voice-rate",
-                    label: language == .en ? "Rate" : "Tỉ lệ",
-                    value: "\(Int(store.sidebar.weekResponseRate.rounded()))%",
-                    tone: .success
-                ),
-            ],
-            style: .dividedCard,
-            compact: true
-        )
+        let stats = store.sidebar
+        let vi = language == .vi
+        let rate = min(100, max(0, stats.weekResponseRate)) / 100
+        return ObsidianCard(padding: 18, cornerRadius: 22) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Label(vi ? "Trong tuần" : "This week", systemImage: "calendar")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondaryInk)
+                    Spacer()
+                    Button {
+                        hapticTick += 1
+                        showsComposeSheet = true
+                    } label: {
+                        Label(vi ? "Gửi góp ý" : "New post", systemImage: "square.and.pencil")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.obsidianPressable).foregroundStyle(palette.accentBlue)
+                }
+                HStack(alignment: .top, spacing: 6) {
+                    weeklyFigure(vi ? "Góp ý mới" : "New posts", stats.weekNewCount.formatted(), palette.primaryInk)
+                    Divider()
+                    weeklyFigure(vi ? "Đã trả lời" : "Answered", stats.weekRespondedCount.formatted(), palette.accentBlue)
+                    Divider()
+                    weeklyFigure(vi ? "Tỉ lệ trả lời" : "Reply rate",
+                                 stats.weekNewCount == 0 && stats.weekRespondedCount == 0 ? "—" :
+                                    rate.formatted(.percent.precision(.fractionLength(0))), palette.success)
+                }.fixedSize(horizontal: false, vertical: true)
+                RunwayProgress(hasAppeared ? rate : 0, tint: palette.success)
+                    .frame(height: 10).accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func weeklyFigure(_ title: String, _ number: String, _ tone: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(number).font(.title2.bold().monospacedDigit()).foregroundStyle(tone)
+                .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.72)
+            Text(title).font(.caption).foregroundStyle(palette.secondaryInk)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var trendingTopics: some View {
+        let entries = store.sidebar.trending.filter { ["department", "topic"].contains($0.kind) }
+        if !entries.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 9) {
+                    ForEach(Array(entries.prefix(8).enumerated()), id: \.offset) { _, item in
+                        let dept = item.kind == "department"
+                        let active = (dept ? store.selectedDepartmentID : store.selectedTopicID) == item.id
+                        Button {
+                            hapticTick += 1
+                            if dept { store.selectedDepartmentID = active ? nil : item.id }
+                            else { store.selectedTopicID = active ? nil : item.id }
+                            Task { await store.reloadForum() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: dept ? "building.2" : "number")
+                                Text(item.name).lineLimit(1)
+                                Text(item.count.formatted()).monospacedDigit().opacity(0.78)
+                            }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(active ? palette.onAccent : palette.primaryInk)
+                            .padding(.horizontal, 14).frame(minHeight: 42)
+                            .background(active ? palette.accentBlue : palette.surface, in: Capsule())
+                        }
+                        .buttonStyle(.obsidianPressable)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+            }
+        }
     }
 
     private var inlineSearchField: some View {
@@ -461,6 +484,7 @@ public struct VoiceFeedbackView: View {
     private var selectedTopicName: String? {
         guard let id = store.selectedTopicID else { return nil }
         return store.topics.first(where: { $0.id == id })?.name
+            ?? store.sidebar.trending.first(where: { $0.kind == "topic" && $0.id == id })?.name
     }
 
     private var trendingCountByID: [String: Int] {
@@ -689,36 +713,34 @@ public struct VoiceFeedbackView: View {
         let activeType = post.myReaction.flatMap { VoiceReactionType(rawValue: $0.uppercased()) }
         let isPickerOpen = expandedReactionPostID == post.id
 
-        return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+        return ObsidianCard(padding: 16, cornerRadius: 22) {
+            VStack(alignment: .leading, spacing: 12) {
                 Button {
                     hapticTick += 1
                     selectedPost = post
                 } label: {
-                    VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                        HStack(spacing: VAUSpacing.xs) {
-                            Text(post.authorLabel)
-                                .vauTextStyle(.footnoteMedium)
-                                .foregroundStyle(palette.primaryInk)
-                                .lineLimit(1)
-                            if let created = post.createdAt {
-                                Text("· \(created.formatted(date: .abbreviated, time: .shortened))")
-                                    .vauTextStyle(.timestamp)
-                                    .foregroundStyle(palette.tertiaryInk)
-                                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
+                            StudentAvatarView(imageData: nil, fullName: post.authorLabel, size: 38)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(post.authorLabel).font(.subheadline.bold()).foregroundStyle(palette.primaryInk)
+                                if let created = post.createdAt {
+                                    Text(created, format: .relative(presentation: .named))
+                                        .font(.caption).foregroundStyle(palette.secondaryInk)
+                                }
                             }
                             Spacer(minLength: 4)
                             if let sla = post.slaLabel, !sla.isEmpty {
-                                Text(sla)
-                                    .vauTextStyle(.code)
-                                    .foregroundStyle(slaColor(post.slaTone))
-                                    .lineLimit(1)
+                                Text(sla).font(.caption.weight(.medium))
+                                    .foregroundStyle(slaColor(post.slaTone)).lineLimit(2)
                             }
                         }
+                        .multilineTextAlignment(.leading)
 
                         if !post.content.isEmpty {
                             Text(post.content)
-                                .vauTextStyle(.callout)
+                                .font(.body)
+                                .lineSpacing(3)
                                 .foregroundStyle(palette.primaryInk)
                                 .multilineTextAlignment(.leading)
                                 .lineLimit(4)
@@ -763,9 +785,18 @@ public struct VoiceFeedbackView: View {
                         lightboxPayload = VoiceLightboxPayload(urls: post.imageURLs, index: idx)
                     }
                 }
-
-                ObsidianDivider()
-
+                if let reply = post.replies.first, !reply.content.isEmpty {
+                    Button { selectedPost = post } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(reply.authorLabel).font(.caption.bold()).foregroundStyle(palette.accentBlue)
+                            Text(reply.content).font(.subheadline).lineLimit(3).foregroundStyle(palette.secondaryInk)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) { Capsule().fill(palette.accentBlue).frame(width: 3) }
+                    }.buttonStyle(.plain)
+                }
+                Divider()
                 VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                     HStack(spacing: VAUSpacing.sm) {
                         Button {
@@ -843,7 +874,7 @@ public struct VoiceFeedbackView: View {
                             }
                             Task { await store.toggleReaction(on: post.id, type: chosen) }
                         }
-                        .transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: .bottomLeading).combined(with: .opacity))
                     }
                 }
             }
@@ -873,20 +904,6 @@ public struct VoiceFeedbackView: View {
         case "yellow", "amber", "orange": palette.warning
         case "red": palette.danger
         default: palette.tertiaryInk
-        }
-    }
-
-    private func showToast(_ message: String) {
-        withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-            toastMessage = message
-        }
-        Task {
-            try? await Task.sleep(for: .seconds(2.8))
-            if toastMessage == message {
-                withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                    toastMessage = nil
-                }
-            }
         }
     }
 }
@@ -1273,29 +1290,33 @@ private struct VoiceComposeSheet: View {
                                 }
                             }
 
+                            let attachmentTint = palette.accentBlue
+                            let uploading = isUploadingImages
+                            let uploadingTitle = language == .en ? "Uploading..." : "Đang tải ảnh lên..."
+                            let attachmentTitle = language == .en ? "Attach photos" : "Thêm ảnh minh họa"
                             PhotosPicker(
                                 selection: $photoPickerItems,
                                 maxSelectionCount: max(1, 5 - uploadedImageURLs.count),
                                 matching: .images
                             ) {
                                 HStack(spacing: VAUSpacing.xs) {
-                                    if isUploadingImages {
+                                    if uploading {
                                         ProgressView().controlSize(.small)
                                     } else {
                                         Image(systemName: "photo.badge.plus")
                                     }
                                     Text(
-                                        isUploadingImages
-                                            ? (language == .en ? "Uploading..." : "Đang tải ảnh lên...")
-                                            : (language == .en ? "Attach photos" : "Thêm ảnh minh họa")
+                                        uploading
+                                            ? uploadingTitle
+                                            : attachmentTitle
                                     )
                                     .font(.subheadline.weight(.medium))
                                 }
-                                .foregroundStyle(palette.accentBlue)
+                                .foregroundStyle(attachmentTint)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(
-                                    palette.accentBlue.opacity(0.12),
+                                    attachmentTint.opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
                                 )
                             }

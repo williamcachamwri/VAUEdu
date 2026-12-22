@@ -189,7 +189,7 @@ public struct TrainingDaysView: View {
     @State private var hasAppeared = false
     @State private var selectedEvent: TrainingEventItem?
     @State private var qrSheetEvent: TrainingEventItem?
-    @State private var toastMessage: String?
+    @State private var toasts = ToastQueue()
     @State private var hapticTick = 0
 
     public init(
@@ -266,13 +266,7 @@ public struct TrainingDaysView: View {
             await store.load()
             hasAppeared = true
         }
-        .overlay(alignment: .bottom) {
-            if let toastMessage {
-                StatusPill(toastMessage, tone: .success, systemImage: "checkmark")
-                    .padding(.bottom, VAUSpacing.lg)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
+        .toastStack(toasts)
         .sheet(item: $selectedEvent) { event in
             TrainingEventDetailSheet(
                 initialEvent: event,
@@ -280,8 +274,9 @@ public struct TrainingDaysView: View {
                 platformBridge: platformBridge,
                 language: language,
                 onFocusRoom: onFocusRoom,
-                onToast: { msg in showToast(msg) }
+                onToast: { msg in toasts.show(msg) }
             )
+            .toastStack(toasts)
         }
         .sheet(item: $qrSheetEvent) { event in
             TrainingCheckInQRSheet(
@@ -807,20 +802,6 @@ public struct TrainingDaysView: View {
             return date.formatted(date: .abbreviated, time: .omitted)
         }
         return String(raw.prefix(10))
-    }
-
-    private func showToast(_ message: String) {
-        withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-            toastMessage = message
-        }
-        Task {
-            try? await Task.sleep(for: .seconds(2.4))
-            if toastMessage == message {
-                withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                    toastMessage = nil
-                }
-            }
-        }
     }
 }
 

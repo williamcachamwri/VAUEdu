@@ -180,7 +180,7 @@ public struct ExamPortalView: View {
     @State private var reviewTarget: ExamReviewableResultItem?
     @State private var pendingCancelReview: ExamReviewRequestItem?
     @State private var showsSEBInfoSheet = false
-    @State private var toastMessage: String?
+    @State private var toasts = ToastQueue()
     @State private var hapticTick = 0
 
     public init(
@@ -259,30 +259,8 @@ public struct ExamPortalView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(palette.canvas.ignoresSafeArea())
-
-            if let toastMessage {
-                ObsidianCard(
-                    padding: VAUSpacing.sm,
-                    cornerRadius: VAURadius.pill,
-                    elevated: true,
-                    borderColor: palette.success.opacity(0.45)
-                ) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(palette.success)
-                        Text(toastMessage)
-                            .vauTextStyle(.footnoteMedium)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(2)
-                    }
-                    .padding(.horizontal, VAUSpacing.xs)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, VAUSpacing.screenHorizontal)
-                .padding(.bottom, VAUSpacing.md)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
         }
+        .toastStack(toasts)
         .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -311,7 +289,7 @@ public struct ExamPortalView: View {
                 store: store,
                 language: language,
                 onBooked: {
-                    showToast(language == .en ? "Exam slot registered!" : "Đăng ký ca thi thành công!")
+                    toasts.show(language == .en ? "Exam slot registered!" : "Đăng ký ca thi thành công!")
                 }
             )
         }
@@ -321,7 +299,7 @@ public struct ExamPortalView: View {
                 store: store,
                 language: language,
                 onSubmitted: {
-                    showToast(language == .en ? "Review request submitted" : "Đã gửi đơn phúc khảo thành công")
+                    toasts.show(language == .en ? "Review request submitted" : "Đã gửi đơn phúc khảo thành công")
                 }
             )
         }
@@ -341,9 +319,9 @@ public struct ExamPortalView: View {
                     Task {
                         do {
                             try await store.cancelReview(id: target.id)
-                            showToast(language == .en ? "Review request cancelled" : "Đã hủy đơn phúc khảo")
+                            toasts.show(language == .en ? "Review request cancelled" : "Đã hủy đơn phúc khảo")
                         } catch {
-                            showToast(error.localizedDescription)
+                            toasts.show(error.localizedDescription, failure: true)
                         }
                         pendingCancelReview = nil
                     }
@@ -926,20 +904,6 @@ public struct ExamPortalView: View {
                 active ? accent.opacity(0.4) : palette.hairline,
                 lineWidth: active ? 1 : VAURadius.hairline
             )
-        }
-    }
-
-    private func showToast(_ message: String) {
-        withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-            toastMessage = message
-        }
-        Task {
-            try? await Task.sleep(for: .seconds(2.8))
-            if toastMessage == message {
-                withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                    toastMessage = nil
-                }
-            }
         }
     }
 }
