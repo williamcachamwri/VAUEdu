@@ -28,6 +28,7 @@ public final class AppSessionStore {
     public private(set) var isSecurityNoticePresented: Bool = false
     public private(set) var isProfileConfirmationPresented: Bool = false
     public private(set) var profileConfirmationURL: URL?
+    public private(set) var isSigningOut = false
     public private(set) var isAuthenticating: Bool = false
     public private(set) var authErrorMessage: String?
     public private(set) var biometricAvailable: Bool = false
@@ -439,6 +440,12 @@ public final class AppSessionStore {
         isSecurityNoticePresented = false
     }
 
+    public func snoozeProfileConfirmation() {
+        guard let account = currentIdentity?.accountID else { return }
+        dismissProfileConfirmation()
+        Task { await preferencesStore.snoozeProfileReminder(for: account) }
+    }
+
     public func dismissProfileConfirmation() {
         isProfileConfirmationPresented = false
     }
@@ -476,6 +483,9 @@ public final class AppSessionStore {
     }
 
     public func signOut() async {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
         authErrorMessage = nil
         isProfileConfirmationPresented = false
         profileConfirmationURL = nil
@@ -646,7 +656,7 @@ public final class AppSessionStore {
             profileConfirmed = status.isConfirmed
             if !status.isConfirmed {
                 profileConfirmationURL = status.confirmationURL ?? environment.personalProfileWebURL
-                isProfileConfirmationPresented = true
+                isProfileConfirmationPresented = await preferencesStore.profileReminderDue(for: identity.accountID)
             } else {
                 profileConfirmationURL = nil
                 isProfileConfirmationPresented = false

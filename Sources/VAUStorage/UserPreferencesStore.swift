@@ -67,6 +67,19 @@ public actor UserPreferencesStore {
         self.defaults = suiteName.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
+    public func snoozeProfileReminder(for account: String, now: Date = .now) {
+        guard !account.isEmpty else { return }
+        defaults.set(now.addingTimeInterval(3600), forKey: "vau.profile.reminder.\(account)")
+    }
+
+    public func profileReminderDue(for account: String, now: Date = .now) -> Bool {
+        let key = "vau.profile.reminder.\(account)"
+        guard let until = defaults.object(forKey: key) as? Date else { return true }
+        if now < until && until.timeIntervalSince(now) <= 3600 { return false }
+        defaults.removeObject(forKey: key)
+        return true
+    }
+
     public func loadSnapshot() -> UserPreferencesSnapshot {
         let theme = defaults.string(forKey: Key.themePreference)
             .flatMap(AppThemePreference.init(rawValue:)) ?? .obsidian

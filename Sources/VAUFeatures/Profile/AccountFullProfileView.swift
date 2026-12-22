@@ -9,7 +9,7 @@ public struct AccountFullProfileView: View {
     private let languageOverride: AppLanguage?
 
     @State private var copyHapticTick = 0
-    @State private var copiedToast: String?
+    @State private var toasts = ToastQueue()
 
     public init(store: ProfileStore, language: AppLanguage? = nil) {
         self.store = store
@@ -116,13 +116,7 @@ public struct AccountFullProfileView: View {
             }
         }
         .vauSensoryFeedback(trigger: copyHapticTick, style: .lightImpact)
-        .overlay(alignment: .bottom) {
-            if let copiedToast {
-                StatusPill(copiedToast, tone: .success, systemImage: "checkmark")
-                    .padding(.bottom, VAUSpacing.lg)
-                    .transition(.opacity)
-            }
-        }
+        .toastStack(toasts)
     }
 
     private func profileHeader(_ summary: StudentSummaryProfile) -> some View {
@@ -309,9 +303,7 @@ public struct AccountFullProfileView: View {
         copyHapticTick += 1
         Task {
             await store.copyText(value)
-            copiedToast = L10n.string("common.copied", language: language)
-            try? await Task.sleep(for: .seconds(1.5))
-            copiedToast = nil
+            toasts.show(L10n.string("common.copied", language: language))
         }
     }
 
