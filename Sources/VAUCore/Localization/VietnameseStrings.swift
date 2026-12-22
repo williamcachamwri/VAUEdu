@@ -104,7 +104,7 @@ public enum VietnameseStrings: Sendable {
         "profile_confirmation.required_title": "Xác nhận hồ sơ cá nhân",
         "profile_confirmation.required_message": "Vui lòng kiểm tra và xác nhận thông tin hồ sơ sinh viên trên cổng VAU.",
         "profile_confirmation.update_now": "Cập nhật ngay",
-        "profile_confirmation.later": "Để sau",
+        "profile_confirmation.later": "Ẩn trong 1 giờ",
 
         // Tabs & Home
         "tab.home": "Trang chủ",
@@ -128,6 +128,7 @@ public enum VietnameseStrings: Sendable {
         "home.student_card_dob": "Ngày sinh",
         "home.student_card_privacy_note": "Độ sáng màn hình tự tăng khi mở mã QR để máy quét đọc nhanh hơn.",
         "home.copy_student_code": "Sao chép MSSV",
+        "home.tear_card": "Kéo cuống vé hoặc chạm thẻ để mở mã QR",
         "home.flip_card": "Chạm thẻ để lật",
         "home.utilities_title": "Tiện ích sinh viên",
         "home.latest_notices": "Thông báo mới nhất",

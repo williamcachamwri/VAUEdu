@@ -104,7 +104,7 @@ public enum EnglishStrings: Sendable {
         "profile_confirmation.required_title": "Confirm Student Profile",
         "profile_confirmation.required_message": "Please review and confirm your student profile details on the VAU web portal.",
         "profile_confirmation.update_now": "Update Now",
-        "profile_confirmation.later": "Later",
+        "profile_confirmation.later": "Hide for 1 hour",
 
         // Tabs & Home
         "tab.home": "Home",
@@ -128,6 +128,7 @@ public enum EnglishStrings: Sendable {
         "home.student_card_dob": "Date of Birth",
         "home.student_card_privacy_note": "Screen brightness increases temporarily while the QR code is shown for reliable scanning.",
         "home.copy_student_code": "Copy Student ID",
+        "home.tear_card": "Tear the stub or tap the pass to show your QR code",
         "home.flip_card": "Tap card to flip",
         "home.utilities_title": "Student Utilities",
         "home.latest_notices": "Latest Notices",
