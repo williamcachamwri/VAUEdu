@@ -687,6 +687,20 @@ struct HomeScheduleTests {
             LiveClassCountdownCard.formattedCountdown(remainingSeconds: 5400, isOngoing: false, language: .vi)
                 == "1h 30m"
         )
+        let ongoingProgress = LiveClassCountdownCard.progressFraction(
+            for: LiveClassStatus.evaluate(
+                entries: DemoFixtures.scheduleEntries(around: referenceMorning),
+                at: referenceMorning,
+                schedule: .defaultVAU,
+                calendar: calendar
+            ),
+            bellSchedule: .defaultVAU,
+            calendar: calendar
+        )
+        #expect(ongoingProgress != nil)
+        if let ongoingProgress {
+            #expect(ongoingProgress > 0.20 && ongoingProgress < 0.35)
+        }
     }
 
     @Test func scheduleStoreWeekMonthSelectionAndSmartReminderSync() async {

@@ -89,11 +89,6 @@ public struct UtilitiesGridView: View {
     private let language: AppLanguage
     private let onSelect: (AppRoute) -> Void
 
-    private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: VAUSpacing.xs),
-        count: 4
-    )
-
     public init(
         items: [UtilityItem] = Self.defaultItems,
         language: AppLanguage,
@@ -105,49 +100,96 @@ public struct UtilitiesGridView: View {
     }
 
     public var body: some View {
-        LazyVGrid(columns: columns, spacing: VAUSpacing.xs) {
-            ForEach(items) { item in
-                utilityTile(item)
+        let rowStarts = Array(stride(from: 0, to: items.count, by: 2))
+
+        ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
+            VStack(spacing: 0) {
+                ForEach(Array(rowStarts.enumerated()), id: \.offset) { rowOffset, startIndex in
+                    if rowOffset > 0 {
+                        ObsidianDivider()
+                    }
+
+                    HStack(spacing: 0) {
+                        commandCell(items[startIndex])
+
+                        ObsidianDivider(axis: .vertical)
+
+                        if startIndex + 1 < items.count {
+                            commandCell(items[startIndex + 1])
+                        } else {
+                            Color.clear
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
 
-    private func utilityTile(_ item: UtilityItem) -> some View {
-        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-        let iconColor = item.accentTone == .neutral
-            ? palette.primaryInk
-            : item.accentTone.foreground(in: palette)
+    private func commandCell(_ item: UtilityItem) -> some View {
+        let iconTint = item.accentTone == .copper ? palette.accentCopper : palette.primaryInk
 
         return Button {
             onSelect(item.route)
         } label: {
-            VStack(spacing: VAUSpacing.xs) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
-                        .fill(item.accentTone.background(in: palette))
-                    Image(systemName: item.systemImage)
-                        .font(VAUType.headline)
-                        .foregroundStyle(iconColor)
-                }
-                .frame(width: 38, height: 38)
-                .accessibilityHidden(true)
+            HStack(alignment: .center, spacing: VAUSpacing.xs) {
+                Image(systemName: item.systemImage)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(iconTint)
+                    .frame(width: 22, alignment: .center)
+                    .accessibilityHidden(true)
 
-                Text(L10n.string(item.titleKey, language: language))
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.primaryInk)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .frame(minHeight: 32, alignment: .top)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.string(item.titleKey, language: language))
+                        .vauTextStyle(.subheadline)
+                        .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .allowsTightening(true)
+
+                    Text(microHint(for: item))
+                        .vauTextStyle(.code)
+                        .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(palette.tertiaryInk)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, VAUSpacing.sm)
-            .frame(maxWidth: .infinity)
-            .background(palette.surface, in: shape)
-            .overlay {
-                shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-            }
+            .padding(.horizontal, VAUSpacing.sm)
+            .padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.obsidianPressable)
+    }
+
+    private func microHint(for item: UtilityItem) -> String {
+        switch item.id {
+        case "grades":
+            return "GPA · 4.0"
+        case "attendance":
+            return language == .en ? "SESSIONS" : "CHUYÊN CẦN"
+        case "tuition":
+            return language == .en ? "EXTEND" : "GIA HẠN"
+        case "campus-map":
+            return "CS1 · CS2"
+        case "library":
+            return "PDF · ISBN"
+        case "news":
+            return language == .en ? "VAU FEED" : "THÔNG BÁO"
+        case "training-days":
+            return language == .en ? "CREDITS" : "RÈN LUYỆN"
+        case "portals":
+            return "VAU · 2026"
+        default:
+            return "VAU"
+        }
     }
 }

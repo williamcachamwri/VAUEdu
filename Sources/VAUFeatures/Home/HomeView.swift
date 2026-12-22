@@ -25,7 +25,7 @@ public struct HomeView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.sectionGap) {
-                greetingHeader
+                editorialMasthead
 
                 if let staleDate = homeStore.staleCachedAt {
                     StaleDataBanner(
@@ -124,60 +124,85 @@ public struct HomeView: View {
         )
     }
 
-    private var greetingHeader: some View {
+    private var editorialMasthead: some View {
         let displayName = homeStore.summaryProfile?.fullName
             ?? sessionStore.currentIdentity?.fullName
             ?? sessionStore.localized("brand.short_name")
 
-        return HStack(alignment: .center, spacing: VAUSpacing.sm) {
-            ZStack {
-                RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                    .fill(palette.surface)
-                RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                    .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+        return VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+            HStack(alignment: .center, spacing: VAUSpacing.xs) {
                 VAUCrestMark()
                     .fill(palette.accentCopper)
-                    .padding(8)
-            }
-            .frame(width: 40, height: 40)
-            .accessibilityHidden(true)
+                    .frame(width: 17, height: 17)
+                    .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
+                Text(editorialDateStamp)
+                    .font(VAUType.code)
+                    .tracking(1.1)
+                    .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.80)
+                    .allowsTightening(true)
+
+                Spacer(minLength: VAUSpacing.xs)
+
+                if sessionStore.isDemoMode {
+                    StatusPill(
+                        sessionStore.localized("common.demo_badge"),
+                        tone: .copper,
+                        compact: true
+                    )
+                }
+
+                inboxBellButton
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
                 Text(
                     sessionStore.localized(
                         "home.greeting",
                         arguments: ["name": shortGreetingName(from: displayName)]
                     )
                 )
-                .vauTextStyle(.title)
+                .font(.system(.title, design: .default, weight: .bold))
+                .tracking(-0.6)
                 .foregroundStyle(palette.primaryInk)
                 .lineLimit(1)
+                .minimumScaleFactor(0.80)
+                .allowsTightening(true)
 
                 if let profile = homeStore.summaryProfile {
-                    Text("\(profile.trimmedStudentCode)  |  \(profile.className)")
-                        .vauTextStyle(.timestamp)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
+                    HStack(spacing: VAUSpacing.xs) {
+                        Text(profile.trimmedStudentCode)
+                            .vauTextStyle(.code)
+                            .foregroundStyle(palette.accentCopper)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Text("·")
+                            .foregroundStyle(palette.tertiaryInk)
+
+                        Text(profile.className)
+                            .vauTextStyle(.footnoteMedium)
+                            .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
                 } else {
                     Text(sessionStore.localized("brand.school_name"))
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
-
-            Spacer(minLength: VAUSpacing.xs)
-
-            if sessionStore.isDemoMode {
-                StatusPill(
-                    sessionStore.localized("common.demo_badge"),
-                    tone: .copper,
-                    compact: true
-                )
-            }
-
-            inboxBellButton
         }
+    }
+
+    private var editorialDateStamp: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: sessionStore.language == .vi ? "vi_VN" : "en_US")
+        formatter.dateFormat = sessionStore.language == .vi ? "EEEE · dd 'THG' MM" : "EEE · dd MMM"
+        return formatter.string(from: Date()).uppercased()
     }
 
     private var inboxBellButton: some View {
@@ -185,16 +210,11 @@ public struct HomeView: View {
             router.openRoute(.notificationInbox)
         } label: {
             ZStack(alignment: .topTrailing) {
-                ZStack {
-                    Circle()
-                        .fill(palette.surface)
-                    Circle()
-                        .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                    Image(systemName: "bell")
-                        .font(VAUType.subheadline)
-                        .foregroundStyle(palette.primaryInk)
-                }
-                .frame(width: 40, height: 40)
+                Image(systemName: "bell")
+                    .font(VAUType.subheadline.weight(.medium))
+                    .foregroundStyle(palette.primaryInk)
+                    .frame(width: 38, height: 38)
+                    .vauFloatingGlass(in: Circle(), interactive: true)
 
                 if sessionStore.unreadNoticeCount > 0 {
                     Text(sessionStore.unreadNoticeCount > 9 ? "9+" : "\(sessionStore.unreadNoticeCount)")
@@ -203,6 +223,7 @@ public struct HomeView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(palette.danger, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                         .offset(x: 4, y: -3)
                 }
             }
@@ -313,8 +334,8 @@ public struct HomeView: View {
         } label: {
             HStack(alignment: .top, spacing: VAUSpacing.sm) {
                 Circle()
-                    .fill(isUnread ? palette.accentBlue : palette.hairline)
-                    .frame(width: 7, height: 7)
+                    .fill(isUnread ? palette.accentCopper : palette.hairline)
+                    .frame(width: 6, height: 6)
                     .padding(.top, 7)
                     .accessibilityHidden(true)
 
@@ -324,18 +345,24 @@ public struct HomeView: View {
                             Text(categoryName)
                                 .vauTextStyle(.footnoteMedium)
                                 .foregroundStyle(palette.accentBlue)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
                         Spacer(minLength: VAUSpacing.xs)
                         Text(formatNoticeDate(notice.publishedAt))
                             .vauTextStyle(.timestamp)
                             .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     Text(notice.title)
-                        .vauTextStyle(.subheadline)
+                        .vauTextStyle(isUnread ? .bodyMedium : .subheadline)
                         .foregroundStyle(palette.primaryInk)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let excerpt = notice.excerpt, !excerpt.isEmpty {
                         Text(excerpt)
@@ -343,6 +370,8 @@ public struct HomeView: View {
                             .foregroundStyle(palette.secondaryInk)
                             .multilineTextAlignment(.leading)
                             .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -362,7 +391,7 @@ public struct HomeView: View {
             ObsidianCard {
                 VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                     VAUSkeletonBlock(width: 110, height: 22, cornerRadius: VAURadius.pill)
-                    VAUSkeletonBlock(height: 20)
+                    VAUSkeletonBlock(height: 24)
                     VAUSkeletonBlock(width: 180, height: 14)
                 }
             }
