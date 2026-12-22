@@ -75,16 +75,12 @@ public struct AttendanceHistoryView: View {
     @ViewBuilder
     private var contentBody: some View {
         if store.history != nil {
-            attendanceRateHeroCard(stats: store.activeStats)
-                .vauEntrance(visible: hasAppeared, index: 0)
-
-            statusMetricGrid(stats: store.activeStats)
-                .vauEntrance(visible: hasAppeared, index: 1)
-
             if !store.availableSubjects.isEmpty {
                 subjectFilterBar
-                    .vauEntrance(visible: hasAppeared, index: 2)
+                    .vauEntrance(visible: hasAppeared, index: 0)
             }
+            attendanceRateHeroCard(stats: store.activeStats)
+                .vauEntrance(visible: hasAppeared, index: 1)
 
             temporalTimelineSection
                 .vauEntrance(visible: hasAppeared, index: 3)
@@ -107,107 +103,76 @@ public struct AttendanceHistoryView: View {
     }
 
     private func attendanceRateHeroCard(stats: AttendanceStats) -> some View {
-        let rate = stats.attendanceRate
-        let percentage = Int((rate * 100).rounded())
-        let ringColor: Color = if rate >= 0.85 {
-            palette.success
-        } else if rate >= 0.70 {
-            palette.warning
-        } else {
-            palette.danger
-        }
-        let ringAnimation = VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)
-
-        return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card, elevated: true) {
-            HStack(spacing: VAUSpacing.md) {
-                ZStack {
-                    ForEach(0..<40, id: \.self) { tick in
-                        Rectangle()
-                            .fill(palette.secondaryInk.opacity(0.55))
-                            .frame(width: 1, height: tick.isMultiple(of: 5) ? 8 : 4)
-                            .offset(y: -47)
-                            .rotationEffect(.degrees(Double(tick) * 9))
-                    }
-                    Circle()
-                        .stroke(palette.hairline, lineWidth: 6)
-                    Circle()
-                        .trim(from: 0, to: rate)
-                        .stroke(
-                            ringColor,
-                            style: StrokeStyle(lineWidth: 6, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .animation(ringAnimation, value: rate)
-
-                    Text("\(percentage)%")
-                        .vauTextStyle(.metric)
-                        .foregroundStyle(palette.primaryInk)
-                        .contentTransition(.numericText(value: Double(percentage)))
-                        .animation(ringAnimation, value: percentage)
-                }
-                .frame(width: 76, height: 76)
-                .padding(14)
-                .accessibilityLabel(L10n.string("attendance.rate", language: language))
-                .accessibilityValue("\(percentage)%")
-
-                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+        let measured = stats.totalMarkedSessions > 0 || stats.reportedRate != nil
+        let records = store.filteredRecords.sorted { $0.sessionDate < $1.sessionDate }
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.string("attendance.rate", language: language))
-                        .vauTextStyle(.headline)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondaryInk)
+                    Text(measured ? stats.attendanceRate.formatted(.percent.precision(.fractionLength(0))) : "—")
+                        .font(.system(size: 46, weight: .semibold, design: .rounded))
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                         .foregroundStyle(palette.primaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-
-                    Text(
-                        store.selectedSubject
-                            ?? L10n.string("common.all", language: language)
-                    )
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.secondaryInk)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    Text("\(stats.presentCount + stats.lateCount)/\(stats.totalMarkedSessions)")
-                        .vauTextStyle(.timestamp)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
                 }
-
-                Spacer(minLength: 0)
+                Spacer()
+                if stats.totalMarkedSessions > 0 {
+                    Text("\(stats.presentCount + stats.lateCount)/\(stats.totalMarkedSessions)")
+                        .font(.title3.monospacedDigit()).foregroundStyle(palette.secondaryInk)
+                }
+            }
+            if !records.isEmpty {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 4) {
+                        ForEach(records) { item in
+                            let mark = AttendanceComplaintSheet.statusPresentation(for: item.status, language: language)
+                            let ink = mark.tone.foreground(in: palette)
+                            Button { selectedRecord = item } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: mark.icon).font(.body.weight(.medium))
+                                    Text(item.sessionDate, format: .dateTime.day().month(.twoDigits))
+                                        .font(.system(size: 11, weight: .medium)).minimumScaleFactor(0.7)
+                                }
+                                .foregroundStyle(ink)
+                                .frame(width: 45, height: 63)
+                                .background(ink.opacity(0.10), in: .rect(cornerRadius: 14))
+                            }
+                            .buttonStyle(.obsidianPressable)
+                            .accessibilityLabel("\(item.subjectName), \(item.sessionDate.formatted(date: .abbreviated, time: .omitted)), \(mark.title)")
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content.opacity(phase.isIdentity ? 1 : 0.8)
+                            }
+                        }
+                    }
+                }
+                .defaultScrollAnchor(.trailing)
+                .scrollIndicators(.hidden)
+                .id(store.selectedSubject)
+            }
+            Divider()
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 20)], spacing: 12) {
+                statistic("attendance.present", stats.presentCount, .success)
+                statistic("attendance.late", stats.lateCount, .warning)
+                statistic("attendance.excused", stats.excusedCount, .blue)
+                statistic("attendance.absent", stats.absentCount, .danger)
+                if stats.unmarkedCount > 0 { statistic("attendance.unmarked", stats.unmarkedCount, .neutral) }
             }
         }
+        .padding(18)
+        .background(palette.surface, in: .rect(cornerRadius: 24))
     }
 
-    private func statusMetricGrid(stats: AttendanceStats) -> some View {
-        let columns = [
-            GridItem(.flexible(), spacing: VAUSpacing.xs),
-            GridItem(.flexible(), spacing: VAUSpacing.xs),
-        ]
-        return LazyVGrid(columns: columns, spacing: VAUSpacing.xs) {
-            MetricTile(
-                label: L10n.string("attendance.present", language: language),
-                value: "\(stats.presentCount)",
-                tone: .success,
-                compact: true
-            )
-            MetricTile(
-                label: L10n.string("attendance.late", language: language),
-                value: "\(stats.lateCount)",
-                tone: .warning,
-                compact: true
-            )
-            MetricTile(
-                label: L10n.string("attendance.excused", language: language),
-                value: "\(stats.excusedCount)",
-                tone: .blue,
-                compact: true
-            )
-            MetricTile(
-                label: L10n.string("attendance.absent", language: language),
-                value: "\(stats.absentCount)",
-                tone: .danger,
-                compact: true
-            )
+    private func statistic(_ key: String, _ count: Int, _ tone: StatusPillTone) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(tone.foreground(in: palette)).frame(width: 6, height: 6)
+            Text(L10n.string(key, language: language))
+                .font(.footnote).foregroundStyle(palette.secondaryInk)
+            Spacer(minLength: 0)
+            Text("\(count)").font(.subheadline.bold().monospacedDigit())
+                .foregroundStyle(palette.primaryInk)
+                .contentTransition(reduceMotion ? .opacity : .numericText())
         }
+        .accessibilityElement(children: .combine)
     }
 
     private var subjectFilterBar: some View {

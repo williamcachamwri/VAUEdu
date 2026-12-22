@@ -77,31 +77,31 @@ public struct SemesterDetailView: View {
         }
     }
 
-    private var resolvedSummary: (gpa4: Double, gpa10: Double, passedCredits: Int) {
+    private var resolvedSummary: (gpa4: Double?, gpa10: Double?, passedCredits: Int) {
         let computed = GPACalculator.semesterSummary(for: semester.courses)
         return (
-            gpa4: semester.semesterGPA4 ?? computed.gpa4,
-            gpa10: semester.semesterGPA10 ?? computed.gpa10,
+            gpa4: semester.displayedGPA.four,
+            gpa10: semester.displayedGPA.ten,
             passedCredits: semester.passedCredits > 0 ? semester.passedCredits : computed.passedCredits
         )
     }
 
     private var summarySection: some View {
         let summary = resolvedSummary
-        let gpaTone: StatusPillTone = summary.gpa4 >= 3.2 ? .success : .blue
+        let gpaTone: StatusPillTone = (summary.gpa4 ?? 0) >= 3.2 ? .success : .blue
         return MetricStrip(
             items: [
                 MetricTileItem(
                     id: "sem-gpa4",
                     label: L10n.string("grade.col_4scale", language: language),
-                    value: String(format: "%.2f", summary.gpa4),
+                    value: summary.gpa4.map { String(format: "%.2f", $0) } ?? "—",
                     detail: semester.academicYear,
                     tone: gpaTone
                 ),
                 MetricTileItem(
                     id: "sem-gpa10",
                     label: L10n.string("grade.col_total", language: language),
-                    value: String(format: "%.2f", summary.gpa10),
+                    value: summary.gpa10.map { String(format: "%.2f", $0) } ?? "—",
                     detail: semester.semesterRank,
                     tone: .copper
                 ),

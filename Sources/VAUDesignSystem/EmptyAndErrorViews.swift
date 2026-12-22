@@ -216,7 +216,7 @@ public struct VAUSkeletonBlock: View {
             isDimmed = false
             return
         }
-        withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
+        withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
             isDimmed = true
         }
     }

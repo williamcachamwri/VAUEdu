@@ -78,7 +78,7 @@ public struct StudyResultsView: View {
     @ViewBuilder
     private var contentBody: some View {
         if let transcript = store.transcript {
-            gpaLedgerHero(overview: transcript.overview)
+            gpaLedgerHero(overview: transcript.overview, semesters: transcript.semesters)
                 .vauEntrance(visible: hasAppeared, index: 0)
 
             whatIfEntryCard
@@ -125,110 +125,45 @@ public struct StudyResultsView: View {
         }
     }
 
-    private func gpaLedgerHero(overview: AcademicOverview) -> some View {
-        let shape = RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
+    private func gpaLedgerHero(overview: AcademicOverview, semesters: [SemesterTranscript]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         let ratio = overview.creditCompletionRatio
-        let percent = Int((ratio * 100).rounded())
-        let heroAnimation = VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)
-        let gpaTone: StatusPillTone = overview.cumulativeGPA4 >= 3.2 ? .success : .blue
-
-        return VStack(alignment: .leading, spacing: VAUSpacing.md) {
-            HStack(alignment: .center, spacing: VAUSpacing.xs) {
-                Text(L10n.string("grade.cumulative_gpa_4", language: language).uppercased())
-                    .font(VAUType.code)
-                    .tracking(0.8)
-                    .foregroundStyle(palette.secondaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-                    .allowsTightening(true)
-
-                Spacer(minLength: VAUSpacing.xs)
-
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(language == .vi ? "GPA tích lũy" : "Cumulative GPA")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(palette.secondaryInk)
+                Spacer()
                 if !overview.academicRank.isEmpty {
-                    StatusPill(overview.academicRank, tone: gpaTone, compact: true)
+                    Text(overview.academicRank).font(.subheadline.bold()).foregroundStyle(palette.accentBlue)
                 }
             }
-
-            HStack(alignment: .lastTextBaseline, spacing: VAUSpacing.md) {
-                HStack(alignment: .lastTextBaseline, spacing: VAUSpacing.xxs) {
-                    Text(String(format: "%.2f", overview.cumulativeGPA4))
-                        .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
-                        .tracking(-1.0)
-                        .foregroundStyle(palette.primaryInk)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .contentTransition(.numericText(value: overview.cumulativeGPA4))
-                        .animation(heroAnimation, value: overview.cumulativeGPA4)
-
-                    Text("/ 4.00")
-                        .vauTextStyle(.code)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-
-                Spacer(minLength: VAUSpacing.xs)
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(L10n.string("grade.cumulative_gpa_10", language: language))
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-
-                    Text(String(format: "%.2f", overview.cumulativeGPA10))
-                        .vauTextStyle(.metricLarge)
-                        .foregroundStyle(palette.accentCopper)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .contentTransition(.numericText(value: overview.cumulativeGPA10))
-                        .animation(heroAnimation, value: overview.cumulativeGPA10)
-                }
-            }
-
-            ObsidianDivider()
-
-            VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.xs) {
-                    Text(L10n.string("grade.progress_title", language: language))
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-
-                    Spacer(minLength: VAUSpacing.xs)
-
-                    Text(
-                        L10n.string(
-                            "grade.progress_credits",
-                            language: language,
-                            arguments: [
-                                "current": "\(overview.cumulativeCredits)",
-                                "required": "\(overview.requiredCredits)",
-                            ]
-                        )
-                    )
-                    .vauTextStyle(.metricCompact)
+            HStack(alignment: .lastTextBaseline, spacing: 5) {
+                Text(String(format: "%.2f", overview.cumulativeGPA4))
+                    .font(.system(size: 54, weight: .semibold, design: .rounded))
+                    .tracking(-1.8)
                     .foregroundStyle(palette.primaryInk)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentTransition(.numericText(value: Double(overview.cumulativeCredits)))
-
-                    Text("· \(percent)%")
-                        .vauTextStyle(.code)
-                        .foregroundStyle(palette.accentCopper)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .contentTransition(.numericText(value: Double(percent)))
-                }
-
-                RunwayProgress(ratio)
-                    .accessibilityLabel(L10n.string("grade.progress_title", language: language))
-                    .accessibilityValue("\(percent)%")
+                Text("/ 4").foregroundStyle(palette.secondaryInk)
+                Spacer(minLength: 2)
+                Text(String(format: "%.2f / 10", overview.cumulativeGPA10))
+                    .font(.headline).foregroundStyle(palette.secondaryInk)
             }
-
-            TicketSeam().padding(.horizontal, -VAUSpacing.md)
-
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .contentTransition(reduceMotion ? .opacity : .numericText())
+            SemesterPlot(semesters: semesters, language: language)
+            Divider()
+            if overview.requiredCredits > 0 {
+                HStack {
+                    Text(L10n.string("grade.progress_title", language: language))
+                    Spacer()
+                    Text("\(overview.cumulativeCredits)/\(overview.requiredCredits) · \(Int((ratio * 100).rounded()))%")
+                        .monospacedDigit()
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(palette.primaryInk)
+                ProgressView(value: ratio)
+                    .tint(palette.accentBlue)
+                    .accessibilityLabel(L10n.string("grade.progress_title", language: language))
+            }
             HStack(spacing: VAUSpacing.xs) {
                 creditStatItem(
                     label: L10n.string("grade.cumulative_credits", language: language),
@@ -340,7 +275,7 @@ public struct StudyResultsView: View {
     private func semestersSection(_ semesters: [SemesterTranscript]) -> some View {
         VStack(alignment: .leading, spacing: VAUSpacing.sm) {
             SectionHeader(
-                language == .en ? "Transcript Ledger" : "Bảng điểm theo học kỳ",
+                language == .en ? "Semesters" : "Bảng điểm theo học kỳ",
                 subtitle: "\(semesters.count)"
             )
             .padding(.top, VAUSpacing.xs)
@@ -409,9 +344,7 @@ private struct SemesterSummaryRow: View {
     let language: AppLanguage
 
     var body: some View {
-        let computed = GPACalculator.semesterSummary(for: semester.courses)
-        let gpa4 = semester.semesterGPA4 ?? computed.gpa4
-        let gpa10 = semester.semesterGPA10 ?? computed.gpa10
+        let (gpa4, gpa10) = semester.displayedGPA
 
         VStack(alignment: .leading, spacing: VAUSpacing.xs) {
             HStack(alignment: .top, spacing: VAUSpacing.sm) {
@@ -442,12 +375,12 @@ private struct SemesterSummaryRow: View {
 
                 HStack(spacing: VAUSpacing.xs) {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(String(format: "%.2f", gpa4))
+                        Text(gpa4.map { String(format: "%.2f", $0) } ?? "—")
                             .vauTextStyle(.metricLarge)
-                            .foregroundStyle(gpa4 >= 3.2 ? palette.success : palette.accentBlue)
+                            .foregroundStyle((gpa4 ?? 0) >= 3.2 ? palette.success : palette.accentBlue)
                             .lineLimit(1)
 
-                        Text(String(format: "%.2f / 10", gpa10))
+                        Text(gpa10.map { String(format: "%.2f / 10", $0) } ?? (language == .vi ? "Chưa có điểm" : "Pending"))
                             .vauTextStyle(.code)
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)

@@ -11,6 +11,20 @@ public struct TuitionExtensionView: View {
     @State private var editingSection: TuitionSectionItem?
     @State private var hasAppeared = false
     @State private var semesterPulse = 0
+    @State private var filter: Filter = .all
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private enum Filter: CaseIterable { case all, unpaid, paid, extended }
+
+    private var filteredSections: [TuitionSectionItem] {
+        store.sections.filter { item in
+            switch filter {
+            case .all: true
+            case .unpaid: !item.isPaid
+            case .paid: item.isPaid
+            case .extended: item.hasTuitionExtension
+            }
+        }
+    }
 
     public init(
         repository: any StudentDataRepository,
@@ -84,6 +98,7 @@ public struct TuitionExtensionView: View {
                 ForEach(store.semesters) { semester in
                     Button {
                         semesterPulse += 1
+                        filter = .all
                         Task { await store.selectSemester(semester.id) }
                     } label: {
                         HStack {
@@ -131,30 +146,27 @@ public struct TuitionExtensionView: View {
 
     @ViewBuilder
     private var contentBody: some View {
-        if let overview = store.overview {
+        if store.overview != nil {
             summaryStrip
                 .vauEntrance(visible: hasAppeared, index: 0)
 
-            SectionHeader(
-                overview.semesterName,
-                subtitle: L10n.string(
-                    "tuition.paid_summary",
-                    language: language,
-                    arguments: [
-                        "paid": "\(store.paidCount)",
-                        "total": "\(store.totalCount)",
-                    ]
-                )
-            )
-            .padding(.top, VAUSpacing.xs)
+            FlightSelector(Filter.allCases, value: $filter) { value in
+                switch value {
+                case .all: language == .vi ? "Tất cả" : "All"
+                case .unpaid: language == .vi ? "Chưa đóng" : "Unpaid"
+                case .paid: language == .vi ? "Đã đóng" : "Paid"
+                case .extended: language == .vi ? "Gia hạn" : "Extended"
+                }
+            }
+            .sensoryFeedback(.selection, trigger: filter)
 
-            if overview.courseSections.isEmpty {
+            if filteredSections.isEmpty {
                 VAUEmptyStateView(
                     systemImage: "creditcard",
                     title: L10n.string("common.no_data", language: language)
                 )
             } else {
-                ForEach(Array(overview.courseSections.enumerated()), id: \.element.id) { index, section in
+                ForEach(Array(filteredSections.enumerated()), id: \.element.id) { index, section in
                     TuitionSectionCard(
                         section: section,
                         language: language
@@ -183,38 +195,64 @@ public struct TuitionExtensionView: View {
     }
 
     private var summaryStrip: some View {
-        let paid = CGFloat(store.paidCount) / CGFloat(max(store.totalCount, 1))
-        return VStack(spacing: 0) {
-            RunwayProgress(paid, tint: palette.success)
-                .accessibilityLabel(L10n.string("tuition.status_paid", language: language))
-                .padding(.horizontal, VAUSpacing.md)
-                .padding(.top, VAUSpacing.md)
-            MetricStrip(
-                items: [
-                    MetricTileItem(
-                        id: "tuition-paid",
-                        label: L10n.string("tuition.status_paid", language: language),
-                        value: "\(store.paidCount)/\(store.totalCount)",
-                        tone: store.paidCount == store.totalCount ? .success : .blue
-                    ),
-                    MetricTileItem(
-                        id: "tuition-unpaid",
-                        label: L10n.string("tuition.status_payment_active", language: language),
-                        value: "\(store.unpaidCount)",
-                        tone: store.unpaidCount > 0 ? .warning : .neutral
-                    ),
-                    MetricTileItem(
-                        id: "tuition-extended",
-                        label: L10n.string("tuition.status_extension_active", language: language),
-                        value: "\(store.extendedCount)",
-                        tone: store.extendedCount > 0 ? .copper : .neutral
-                    ),
-                ],
-                style: .dividedCard,
-                compact: false
-            )
+        let vi = language == .vi
+        let total = store.totalCount
+        let paid = store.paidCount
+        let pending = store.sections.filter { !$0.isPaid }
+        let deadlines = pending.compactMap { item in
+            item.hasTuitionExtension ? item.tuitionExtensionDate ?? item.tuitionExtensionDeadline
+                                     : item.tuitionPaymentDeadline
         }
-        .background(palette.surface, in: .rect(cornerRadius: VAURadius.card))
+        let next = deadlines.min()
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(vi ? "Học phần đã đóng" : "Paid sections")
+                        .font(.subheadline).foregroundStyle(palette.secondaryInk)
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(String(paid)).font(.system(size: 48, weight: .semibold, design: .rounded))
+                            .contentTransition(.numericText())
+                        Text("/ \(total)").font(.title3.monospacedDigit()).foregroundStyle(palette.secondaryInk)
+                    }
+                }
+                Spacer()
+                if total > 0 {
+                    let fraction = min(1, max(0, Double(paid) / Double(total)))
+                    ZStack {
+                        Circle().stroke(palette.secondaryInk.opacity(0.12), lineWidth: 7)
+                        Circle().trim(from: 0, to: hasAppeared || reduceMotion ? fraction : 0)
+                            .stroke(palette.success, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(reduceMotion ? nil : .smooth(duration: 0.65), value: hasAppeared)
+                        Text(fraction, format: .percent.precision(.fractionLength(0)))
+                            .font(.headline.monospacedDigit()).minimumScaleFactor(0.7)
+                    }.frame(width: 68, height: 68)
+                }
+            }.padding(20)
+            TicketSeam()
+            HStack(alignment: .top, spacing: 8) {
+                ledgerItem(vi ? "Chưa đóng" : "Unpaid", String(store.unpaidCount), palette.primaryInk)
+                ledgerItem(vi ? "Gia hạn" : "Extended", String(store.extendedCount), palette.accentCopper)
+                if let next {
+                    let late = next < Date()
+                    ledgerItem(late ? (vi ? "Đã quá hạn" : "Overdue") : (vi ? "Hạn gần nhất" : "Due first"),
+                               next.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year(.twoDigits)
+                                    .locale(Locale(identifier: vi ? "vi_VN" : "en_GB"))),
+                               late ? palette.danger : palette.accentBlue)
+                }
+            }.padding(18)
+        }
+        .animation(reduceMotion ? nil : .smooth, value: paid)
+        .foregroundStyle(palette.primaryInk)
+        .background(palette.surface, in: .rect(cornerRadius: 24))
+    }
+
+    private func ledgerItem(_ name: String, _ value: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name).font(.caption).foregroundStyle(palette.secondaryInk)
+            Text(value).font(.headline.monospacedDigit()).foregroundStyle(color)
+                .lineLimit(1).minimumScaleFactor(0.72)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var loadingSkeleton: some View {
