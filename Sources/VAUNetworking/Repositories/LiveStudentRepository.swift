@@ -33,7 +33,11 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         self.gradeEndpoints = GradeEndpoints(environment: environment, client: authenticatedClient)
         self.attendanceEndpoints = AttendanceEndpoints(environment: environment, client: authenticatedClient)
         self.tuitionEndpoints = TuitionEndpoints(environment: environment, client: authenticatedClient)
-        self.newsEndpoints = NewsEndpoints(environment: environment, client: authenticatedClient)
+        self.newsEndpoints = NewsEndpoints(
+            environment: environment,
+            client: authenticatedClient,
+            publicClient: publicClient
+        )
         self.libraryEndpoints = LibraryEndpoints(
             environment: environment,
             publicClient: publicClient,
