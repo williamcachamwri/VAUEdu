@@ -5,6 +5,7 @@ import VAUDesignSystem
 public struct WeekScheduleView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var weekdayPillNamespace
 
     private let scheduleStore: ScheduleStore
     private let bellSchedule: PeriodClockSchedule
@@ -53,18 +54,14 @@ public struct WeekScheduleView: View {
                     title: L10n.string("schedule.no_class", language: language)
                 )
             } else {
-                LazyVStack(spacing: VAUSpacing.sm) {
-                    ForEach(dayEntries) { entry in
-                        ScheduleEntryCard(
-                            entry: entry,
-                            bellSchedule: bellSchedule,
-                            language: language,
-                            onSelect: { onSelectEntry(entry) },
-                            onOpenRoom: onOpenRoom,
-                            onOpenLMS: onOpenLMS
-                        )
-                    }
-                }
+                SwissScheduleTimeline(
+                    entries: dayEntries,
+                    bellSchedule: bellSchedule,
+                    language: language,
+                    onSelectEntry: onSelectEntry,
+                    onOpenRoom: onOpenRoom,
+                    onOpenLMS: onOpenLMS
+                )
             }
         }
     }
@@ -89,16 +86,28 @@ public struct WeekScheduleView: View {
             Text(weekRangeLabel(weekDates))
                 .vauTextStyle(.metricCompact)
                 .foregroundStyle(palette.primaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
                 .frame(maxWidth: .infinity)
 
             if !isTodaySelected {
                 Button(action: onJumpToToday) {
                     Text(L10n.string("schedule.today", language: language))
                         .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(palette.accentBlue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .foregroundStyle(palette.accentCopper)
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 6)
-                        .background(palette.subtleBlueFill, in: Capsule())
+                        .background(palette.subtleCopperFill, in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(
+                                palette.accentCopper.opacity(0.28),
+                                lineWidth: VAURadius.hairline
+                            )
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
             }
@@ -153,44 +162,74 @@ public struct WeekScheduleView: View {
         } label: {
             VStack(spacing: VAUSpacing.xxs) {
                 Text(weekdayShortLabel(for: day))
-                    .vauTextStyle(.footnote)
-                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : palette.tertiaryInk)
+                    .vauTextStyle(.code)
+                    .foregroundStyle(
+                        isSelected
+                            ? palette.accentCopper
+                            : (isToday ? palette.accentBlue : palette.tertiaryInk)
+                    )
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.80)
 
                 Text("\(scheduleStore.calendar.component(.day, from: day))")
                     .vauTextStyle(.metricCompact)
                     .foregroundStyle(
                         isSelected
-                            ? Color.white
+                            ? palette.primaryInk
                             : (isToday ? palette.accentBlue : palette.primaryInk)
                     )
+                    .lineLimit(1)
 
                 HStack(spacing: 3) {
                     if indicators.hasLesson {
                         Circle()
-                            .fill(isSelected ? Color.white : palette.accentBlue)
-                            .frame(width: 5, height: 5)
+                            .fill(palette.accentBlue)
+                            .frame(width: 4.5, height: 4.5)
                     }
                     if indicators.hasExam {
                         Circle()
-                            .fill(isSelected ? palette.warmIvory : palette.accentCopper)
-                            .frame(width: 5, height: 5)
+                            .fill(palette.accentCopper)
+                            .frame(width: 4.5, height: 4.5)
                     }
                 }
                 .frame(height: 6)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, VAUSpacing.xs)
-            .background(isSelected ? palette.accentBlue : Color.clear, in: cellShape)
+            .background {
+                if isSelected {
+                    selectedDayPill(shape: cellShape)
+                }
+            }
             .overlay {
                 if isToday && !isSelected {
                     cellShape.strokeBorder(
-                        palette.accentBlue.opacity(0.45),
-                        lineWidth: 1.0
+                        palette.accentBlue.opacity(0.40),
+                        lineWidth: VAURadius.hairline
                     )
                 }
             }
+            .contentShape(cellShape)
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func selectedDayPill(shape: RoundedRectangle) -> some View {
+        let pill = shape
+            .fill(palette.isDark ? palette.elevatedSurface : palette.subtleCopperFill)
+            .overlay {
+                shape.strokeBorder(
+                    palette.accentCopper.opacity(palette.isDark ? 0.62 : 0.45),
+                    lineWidth: 1.0
+                )
+            }
+
+        if reduceMotion {
+            pill
+        } else {
+            pill.matchedGeometryEffect(id: "vau-weekday-pill", in: weekdayPillNamespace)
+        }
     }
 
     private func selectedDayHeader(count: Int) -> some View {
@@ -198,11 +237,16 @@ public struct WeekScheduleView: View {
         formatter.locale = Locale(identifier: language == .vi ? "vi_VN" : "en_US")
         formatter.dateFormat = language == .vi ? "EEEE, dd/MM/yyyy" : "EEEE, MMM d, yyyy"
 
-        return HStack {
+        return HStack(spacing: VAUSpacing.xs) {
             Text(formatter.string(from: scheduleStore.selectedDate).capitalized)
                 .vauTextStyle(.headline)
                 .foregroundStyle(palette.primaryInk)
-            Spacer()
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
+
+            Spacer(minLength: VAUSpacing.xs)
+
             if count > 0 {
                 StatusPill("\(count)", tone: .neutral, compact: true)
             }
@@ -243,6 +287,310 @@ public struct WeekScheduleView: View {
     }
 }
 
+struct SwissScheduleTimeline: View {
+    @Environment(\.vauPalette) private var palette
+
+    let entries: [ScheduleEntry]
+    let bellSchedule: PeriodClockSchedule
+    let language: AppLanguage
+    let onSelectEntry: (ScheduleEntry) -> Void
+    let onOpenRoom: (String) -> Void
+    let onOpenLMS: (String) -> Void
+
+    var body: some View {
+        ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        ObsidianDivider(inset: 78)
+                    }
+                    SwissTimelineSessionRow(
+                        entry: entry,
+                        bellSchedule: bellSchedule,
+                        language: language,
+                        isFirst: index == 0,
+                        isLast: index == entries.count - 1,
+                        onSelect: { onSelectEntry(entry) },
+                        onOpenRoom: onOpenRoom,
+                        onOpenLMS: onOpenLMS
+                    )
+                }
+            }
+        }
+    }
+}
+
+private struct SwissTimelineSessionRow: View {
+    @Environment(\.vauPalette) private var palette
+
+    let entry: ScheduleEntry
+    let bellSchedule: PeriodClockSchedule
+    let language: AppLanguage
+    let isFirst: Bool
+    let isLast: Bool
+    let onSelect: () -> Void
+    let onOpenRoom: (String) -> Void
+    let onOpenLMS: (String) -> Void
+
+    var body: some View {
+        let isExam = entry.kind.isExam
+        let range = bellSchedule.formattedTimeRange(for: entry)
+        let times = range?.split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
+
+        HStack(alignment: .top, spacing: 0) {
+            // Left monospaced time rail.
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(times.first ?? "--:--")
+                    .vauTextStyle(.metricCompact)
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+
+                Text(times.count > 1 ? times[1] : "--:--")
+                    .vauTextStyle(.timestamp)
+                    .foregroundStyle(palette.tertiaryInk)
+                    .lineLimit(1)
+
+                Text("T\(entry.periodRangeLabel)")
+                    .vauTextStyle(.code)
+                    .foregroundStyle(isExam ? palette.accentCopper : palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.80)
+                    .padding(.top, 2)
+            }
+            .frame(width: 54, alignment: .trailing)
+            .padding(.top, VAUSpacing.md)
+            .padding(.bottom, VAUSpacing.md)
+            .padding(.leading, VAUSpacing.sm)
+
+            // Continuous vertical hairline spine with session node.
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    Rectangle()
+                        .fill(isFirst ? Color.clear : palette.hairline)
+                        .frame(width: 1, height: 22)
+
+                    Rectangle()
+                        .fill(isLast ? Color.clear : palette.hairline)
+                        .frame(width: 1)
+                        .frame(maxHeight: .infinity)
+                }
+
+                if isExam {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(palette.accentCopper)
+                        .frame(width: 8, height: 8)
+                        .rotationEffect(.degrees(45))
+                        .padding(.top, 19)
+                } else {
+                    Circle()
+                        .fill(palette.surface)
+                        .frame(width: 8, height: 8)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(palette.accentBlue, lineWidth: 1.75)
+                        }
+                        .padding(.top, 19)
+                }
+            }
+            .frame(width: 24)
+            .accessibilityHidden(true)
+
+            // Main session content column with exclusive copper left rail for exams.
+            VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                Button(action: onSelect) {
+                    VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                        headerTagStrip
+
+                        Text(entry.subjectName)
+                            .vauTextStyle(.headline)
+                            .foregroundStyle(palette.primaryInk)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        metadataLines
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if hasQuickActions {
+                    quickActionsStrip
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.vertical, VAUSpacing.md)
+            .padding(.trailing, VAUSpacing.md)
+            .padding(.leading, isExam ? VAUSpacing.sm : VAUSpacing.xxs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                if isExam {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(palette.accentCopper)
+                        .frame(width: 2.5)
+                        .padding(.vertical, VAUSpacing.sm)
+                }
+            }
+            .background(isExam ? palette.subtleCopperFill.opacity(palette.isDark ? 0.32 : 0.25) : Color.clear)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var headerTagStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: VAUSpacing.xs) {
+                if let exam = entry.kind.examMetadata {
+                    StatusPill(
+                        L10n.string("schedule.exam_badge", language: language),
+                        tone: .copper,
+                        systemImage: "doc.text.magnifyingglass",
+                        compact: true
+                    )
+                    if let seat = exam.seatNumber, !seat.isEmpty {
+                        StatusPill(
+                            L10n.string("schedule.seat_no", language: language, arguments: ["seat": seat]),
+                            tone: .neutral,
+                            compact: true
+                        )
+                    }
+                    if let duration = exam.durationMinutes, duration > 0 {
+                        Text(
+                            L10n.string(
+                                "schedule.duration_minutes",
+                                language: language,
+                                arguments: ["minutes": "\(duration)"]
+                            )
+                        )
+                        .vauTextStyle(.code)
+                        .foregroundStyle(palette.accentCopper)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                } else if !entry.courseCode.isEmpty {
+                    Text(entry.courseCode)
+                        .vauTextStyle(.code)
+                        .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+        }
+    }
+
+    private var metadataLines: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let roomCode = entry.roomCode, !roomCode.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "mappin.and.ellipse")
+                        .font(VAUType.footnote)
+                        .foregroundStyle(entry.kind.isExam ? palette.accentCopper : palette.secondaryInk)
+                    Text(L10n.string("schedule.room", language: language, arguments: ["room": roomCode]))
+                        .vauTextStyle(.footnoteMedium)
+                        .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+
+            if let exam = entry.kind.examMetadata {
+                let examParts = [
+                    exam.formatTitle,
+                    exam.sitting.map {
+                        L10n.string("schedule.exam_sitting", language: language, arguments: ["sitting": "\($0)"])
+                    },
+                ].compactMap { $0 }
+
+                if !examParts.isEmpty {
+                    Text(examParts.joined(separator: "  ·  "))
+                        .vauTextStyle(.footnote)
+                        .foregroundStyle(palette.accentCopper)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if let lecturer = entry.lecturerName, !lecturer.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "person")
+                        .font(VAUType.footnote)
+                        .foregroundStyle(palette.tertiaryInk)
+                    Text(L10n.string("schedule.lecturer", language: language, arguments: ["name": lecturer]))
+                        .vauTextStyle(.footnote)
+                        .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+        }
+    }
+
+    private var hasQuickActions: Bool {
+        (entry.roomCode?.isEmpty == false) || (entry.effectiveLMSCourseID != nil)
+    }
+
+    private var quickActionsStrip: some View {
+        HStack(spacing: VAUSpacing.xs) {
+            if let roomCode = entry.roomCode, !roomCode.isEmpty {
+                Button {
+                    onOpenRoom(roomCode)
+                } label: {
+                    HStack(spacing: VAUSpacing.xxs) {
+                        Image(systemName: "location.north.line")
+                            .font(VAUType.footnoteMedium)
+                        Text(L10n.string("schedule.directions", language: language))
+                            .vauTextStyle(.footnoteMedium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .allowsTightening(true)
+                    }
+                    .foregroundStyle(palette.accentCopper)
+                    .padding(.horizontal, VAUSpacing.sm)
+                    .padding(.vertical, 6)
+                    .background(palette.subtleCopperFill, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(
+                            palette.accentCopper.opacity(0.24),
+                            lineWidth: VAURadius.hairline
+                        )
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .buttonStyle(.obsidianPressable)
+            }
+
+            if let lmsID = entry.effectiveLMSCourseID {
+                Button {
+                    onOpenLMS(lmsID)
+                } label: {
+                    HStack(spacing: VAUSpacing.xxs) {
+                        Image(systemName: "arrow.up.forward.app")
+                            .font(VAUType.footnoteMedium)
+                        Text(L10n.string("schedule.open_lms", language: language))
+                            .vauTextStyle(.footnoteMedium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .allowsTightening(true)
+                    }
+                    .foregroundStyle(palette.accentBlue)
+                    .padding(.horizontal, VAUSpacing.sm)
+                    .padding(.vertical, 6)
+                    .background(palette.subtleBlueFill, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(
+                            palette.accentBlue.opacity(0.24),
+                            lineWidth: VAURadius.hairline
+                        )
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .buttonStyle(.obsidianPressable)
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+}
+
 public struct ScheduleEntryCard: View {
     @Environment(\.vauPalette) private var palette
 
@@ -270,190 +618,23 @@ public struct ScheduleEntryCard: View {
     }
 
     public var body: some View {
-        let isExam = entry.kind.isExam
-        let accentColor = isExam ? palette.accentCopper : palette.accentBlue
-        let borderColor = isExam
-            ? palette.accentCopper.opacity(palette.isDark ? 0.36 : 0.28)
-            : nil
-
         ObsidianCard(
-            padding: VAUSpacing.md,
+            padding: 0,
             cornerRadius: VAURadius.card,
-            borderColor: borderColor
+            borderColor: entry.kind.isExam
+                ? palette.accentCopper.opacity(palette.isDark ? 0.36 : 0.28)
+                : nil
         ) {
-            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                Button(action: onSelect) {
-                    HStack(alignment: .top, spacing: VAUSpacing.sm) {
-                        timeRail(accentColor: accentColor)
-
-                        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                            badgeRow
-
-                            Text(entry.subjectName)
-                                .vauTextStyle(.headline)
-                                .foregroundStyle(palette.primaryInk)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(2)
-
-                            metadataRows
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if hasQuickActions {
-                    ObsidianDivider()
-                    quickActionsRow
-                }
-            }
-        }
-    }
-
-    private func timeRail(accentColor: Color) -> some View {
-        let range = bellSchedule.formattedTimeRange(for: entry)
-        let times = range?.split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
-
-        return HStack(spacing: VAUSpacing.xs) {
-            VStack(alignment: .trailing, spacing: VAUSpacing.xxs) {
-                Text(times.first ?? "--:--")
-                    .vauTextStyle(.metricCompact)
-                    .foregroundStyle(palette.primaryInk)
-
-                Text(times.count > 1 ? times[1] : "--:--")
-                    .vauTextStyle(.timestamp)
-                    .foregroundStyle(palette.tertiaryInk)
-
-                Text("T\(entry.periodRangeLabel)")
-                    .vauTextStyle(.code)
-                    .foregroundStyle(accentColor)
-                    .padding(.top, 2)
-            }
-            .frame(width: 54, alignment: .trailing)
-
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(accentColor)
-                .frame(width: 2.5)
-                .frame(minHeight: 56)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private var badgeRow: some View {
-        HStack(spacing: VAUSpacing.xs) {
-            if let exam = entry.kind.examMetadata {
-                StatusPill(
-                    L10n.string("schedule.exam_badge", language: language),
-                    tone: .copper,
-                    systemImage: "doc.text.magnifyingglass",
-                    compact: true
-                )
-                if let seat = exam.seatNumber, !seat.isEmpty {
-                    StatusPill(
-                        L10n.string("schedule.seat_no", language: language, arguments: ["seat": seat]),
-                        tone: .neutral,
-                        compact: true
-                    )
-                }
-                if let duration = exam.durationMinutes, duration > 0 {
-                    Text(
-                        L10n.string(
-                            "schedule.duration_minutes",
-                            language: language,
-                            arguments: ["minutes": "\(duration)"]
-                        )
-                    )
-                    .vauTextStyle(.timestamp)
-                    .foregroundStyle(palette.accentCopper)
-                }
-            } else {
-                StatusPill(
-                    L10n.string("schedule.lesson_badge", language: language),
-                    tone: .blue,
-                    compact: true
-                )
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var metadataRows: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-            if let roomCode = entry.roomCode, !roomCode.isEmpty {
-                Label(
-                    L10n.string("schedule.room", language: language, arguments: ["room": roomCode]),
-                    systemImage: "mappin.and.ellipse"
-                )
-                .vauTextStyle(.footnoteMedium)
-                .foregroundStyle(palette.secondaryInk)
-            }
-
-            if let exam = entry.kind.examMetadata {
-                let examParts = [
-                    exam.formatTitle,
-                    exam.sitting.map {
-                        L10n.string("schedule.exam_sitting", language: language, arguments: ["sitting": "\($0)"])
-                    },
-                ].compactMap { $0 }
-
-                if !examParts.isEmpty {
-                    Text(examParts.joined(separator: "  |  "))
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.accentCopper)
-                }
-            } else if let lecturer = entry.lecturerName, !lecturer.isEmpty {
-                Label(
-                    L10n.string("schedule.lecturer", language: language, arguments: ["name": lecturer]),
-                    systemImage: "person"
-                )
-                .vauTextStyle(.footnote)
-                .foregroundStyle(palette.secondaryInk)
-            }
-        }
-    }
-
-    private var hasQuickActions: Bool {
-        (entry.roomCode?.isEmpty == false) || (entry.effectiveLMSCourseID != nil)
-    }
-
-    private var quickActionsRow: some View {
-        HStack(spacing: VAUSpacing.xs) {
-            if let roomCode = entry.roomCode, !roomCode.isEmpty {
-                Button {
-                    onOpenRoom(roomCode)
-                } label: {
-                    Label(
-                        L10n.string("schedule.directions", language: language),
-                        systemImage: "location.north.line"
-                    )
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.accentCopper)
-                    .padding(.horizontal, VAUSpacing.sm)
-                    .padding(.vertical, 7)
-                    .background(palette.subtleCopperFill, in: Capsule())
-                }
-                .buttonStyle(.obsidianPressable)
-            }
-
-            if let lmsID = entry.effectiveLMSCourseID {
-                Button {
-                    onOpenLMS(lmsID)
-                } label: {
-                    Label(
-                        L10n.string("schedule.open_lms", language: language),
-                        systemImage: "arrow.up.forward.app"
-                    )
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.accentBlue)
-                    .padding(.horizontal, VAUSpacing.sm)
-                    .padding(.vertical, 7)
-                    .background(palette.subtleBlueFill, in: Capsule())
-                }
-                .buttonStyle(.obsidianPressable)
-            }
-
-            Spacer(minLength: 0)
+            SwissTimelineSessionRow(
+                entry: entry,
+                bellSchedule: bellSchedule,
+                language: language,
+                isFirst: true,
+                isLast: true,
+                onSelect: onSelect,
+                onOpenRoom: onOpenRoom,
+                onOpenLMS: onOpenLMS
+            )
         }
     }
 }

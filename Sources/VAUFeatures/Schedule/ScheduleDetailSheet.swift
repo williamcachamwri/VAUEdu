@@ -97,6 +97,8 @@ public struct ScheduleDetailSheet: View {
                         Text(entry.courseCode)
                             .vauTextStyle(.code)
                             .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
 
@@ -153,27 +155,29 @@ public struct ScheduleDetailSheet: View {
             borderColor: palette.accentCopper.opacity(palette.isDark ? 0.34 : 0.24)
         ) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                HStack(spacing: VAUSpacing.xs) {
-                    if let seat = exam.seatNumber, !seat.isEmpty {
-                        StatusPill(
-                            L10n.string("schedule.seat_no", language: language, arguments: ["seat": seat]),
-                            tone: .copper,
-                            compact: true
-                        )
-                    }
-                    if let sitting = exam.sitting {
-                        StatusPill(
-                            L10n.string("schedule.exam_sitting", language: language, arguments: ["sitting": "\(sitting)"]),
-                            tone: .neutral,
-                            compact: true
-                        )
-                    }
-                    if let duration = exam.durationMinutes, duration > 0 {
-                        StatusPill(
-                            L10n.string("schedule.duration_minutes", language: language, arguments: ["minutes": "\(duration)"]),
-                            tone: .neutral,
-                            compact: true
-                        )
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: VAUSpacing.xs) {
+                        if let seat = exam.seatNumber, !seat.isEmpty {
+                            StatusPill(
+                                L10n.string("schedule.seat_no", language: language, arguments: ["seat": seat]),
+                                tone: .copper,
+                                compact: true
+                            )
+                        }
+                        if let sitting = exam.sitting {
+                            StatusPill(
+                                L10n.string("schedule.exam_sitting", language: language, arguments: ["sitting": "\(sitting)"]),
+                                tone: .neutral,
+                                compact: true
+                            )
+                        }
+                        if let duration = exam.durationMinutes, duration > 0 {
+                            StatusPill(
+                                L10n.string("schedule.duration_minutes", language: language, arguments: ["minutes": "\(duration)"]),
+                                tone: .neutral,
+                                compact: true
+                            )
+                        }
                     }
                 }
 
@@ -202,11 +206,14 @@ public struct ScheduleDetailSheet: View {
                     dismiss()
                     onOpenRoom(roomCode)
                 } label: {
-                    Label(
-                        L10n.string("schedule.directions", language: language),
-                        systemImage: "location.north.line.fill"
-                    )
-                    .vauTextStyle(.headline)
+                    HStack(spacing: VAUSpacing.xs) {
+                        Image(systemName: "location.north.line.fill")
+                            .font(VAUType.subheadline.weight(.semibold))
+                        Text(L10n.string("schedule.directions", language: language))
+                            .vauTextStyle(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
@@ -220,11 +227,14 @@ public struct ScheduleDetailSheet: View {
                     dismiss()
                     onOpenLMS(lmsID)
                 } label: {
-                    Label(
-                        L10n.string("schedule.open_lms", language: language),
-                        systemImage: "arrow.up.forward.app"
-                    )
-                    .vauTextStyle(.headline)
+                    HStack(spacing: VAUSpacing.xs) {
+                        Image(systemName: "arrow.up.forward.app")
+                            .font(VAUType.subheadline.weight(.semibold))
+                        Text(L10n.string("schedule.open_lms", language: language))
+                            .vauTextStyle(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
                     .foregroundStyle(palette.accentBlue)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
@@ -247,7 +257,7 @@ public struct ScheduleDetailSheet: View {
     }
 
     private func detailRow(icon: String, label: String, value: String?) -> some View {
-        HStack(spacing: VAUSpacing.sm) {
+        HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.sm) {
             Image(systemName: icon)
                 .font(VAUType.subheadline)
                 .foregroundStyle(palette.secondaryInk)
@@ -256,6 +266,8 @@ public struct ScheduleDetailSheet: View {
             Text(label)
                 .vauTextStyle(.subheadline)
                 .foregroundStyle(palette.primaryInk)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: VAUSpacing.xs)
 
@@ -263,6 +275,9 @@ public struct ScheduleDetailSheet: View {
                 Text(value)
                     .vauTextStyle(.code)
                     .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(VAUSpacing.md)

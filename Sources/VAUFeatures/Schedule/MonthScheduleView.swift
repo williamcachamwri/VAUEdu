@@ -58,18 +58,14 @@ public struct MonthScheduleView: View {
                     title: L10n.string("schedule.no_class", language: language)
                 )
             } else {
-                LazyVStack(spacing: VAUSpacing.sm) {
-                    ForEach(dayEntries) { entry in
-                        ScheduleEntryCard(
-                            entry: entry,
-                            bellSchedule: bellSchedule,
-                            language: language,
-                            onSelect: { onSelectEntry(entry) },
-                            onOpenRoom: onOpenRoom,
-                            onOpenLMS: onOpenLMS
-                        )
-                    }
-                }
+                SwissScheduleTimeline(
+                    entries: dayEntries,
+                    bellSchedule: bellSchedule,
+                    language: language,
+                    onSelectEntry: onSelectEntry,
+                    onOpenRoom: onOpenRoom,
+                    onOpenLMS: onOpenLMS
+                )
             }
         }
     }
@@ -99,16 +95,28 @@ public struct MonthScheduleView: View {
             Text(formattedMonthTitle(scheduleStore.displayedMonth))
                 .vauTextStyle(.headline)
                 .foregroundStyle(palette.primaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
                 .frame(maxWidth: .infinity)
 
             if !isCurrentMonth {
                 Button(action: onJumpToToday) {
                     Text(L10n.string("schedule.today", language: language))
                         .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(palette.accentBlue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .foregroundStyle(palette.accentCopper)
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 6)
-                        .background(palette.subtleBlueFill, in: Capsule())
+                        .background(palette.subtleCopperFill, in: Capsule())
+                        .overlay {
+                            Capsule().strokeBorder(
+                                palette.accentCopper.opacity(0.28),
+                                lineWidth: VAURadius.hairline
+                            )
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
             }
@@ -135,8 +143,10 @@ public struct MonthScheduleView: View {
                 LazyVGrid(columns: columns, spacing: VAUSpacing.xxs) {
                     ForEach(weekdayHeaders, id: \.self) { label in
                         Text(label)
-                            .vauTextStyle(.footnote)
+                            .vauTextStyle(.code)
                             .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -184,19 +194,20 @@ public struct MonthScheduleView: View {
                     .vauTextStyle(.metricCompact)
                     .foregroundStyle(
                         isSelected
-                            ? Color.white
+                            ? palette.primaryInk
                             : (isToday ? palette.accentBlue : palette.primaryInk)
                     )
+                    .lineLimit(1)
 
                 HStack(spacing: 3) {
                     if indicators.hasLesson {
                         Circle()
-                            .fill(isSelected ? Color.white : palette.accentBlue)
+                            .fill(palette.accentBlue)
                             .frame(width: 4.5, height: 4.5)
                     }
                     if indicators.hasExam {
                         Circle()
-                            .fill(isSelected ? palette.warmIvory : palette.accentCopper)
+                            .fill(palette.accentCopper)
                             .frame(width: 4.5, height: 4.5)
                     }
                 }
@@ -204,10 +215,20 @@ public struct MonthScheduleView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 40)
-            .background(isSelected ? palette.accentBlue : Color.clear, in: shape)
+            .background(
+                isSelected
+                    ? (palette.isDark ? palette.elevatedSurface : palette.subtleCopperFill)
+                    : Color.clear,
+                in: shape
+            )
             .overlay {
-                if isToday && !isSelected {
-                    shape.strokeBorder(palette.accentBlue.opacity(0.45), lineWidth: 1.0)
+                if isSelected {
+                    shape.strokeBorder(
+                        palette.accentCopper.opacity(palette.isDark ? 0.62 : 0.45),
+                        lineWidth: 1.0
+                    )
+                } else if isToday {
+                    shape.strokeBorder(palette.accentBlue.opacity(0.45), lineWidth: VAURadius.hairline)
                 }
             }
         }
@@ -219,11 +240,16 @@ public struct MonthScheduleView: View {
         formatter.locale = Locale(identifier: language == .vi ? "vi_VN" : "en_US")
         formatter.dateFormat = language == .vi ? "EEEE, dd/MM/yyyy" : "EEEE, MMM d, yyyy"
 
-        return HStack {
+        return HStack(spacing: VAUSpacing.xs) {
             Text(formatter.string(from: scheduleStore.selectedDate).capitalized)
                 .vauTextStyle(.headline)
                 .foregroundStyle(palette.primaryInk)
-            Spacer()
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
+
+            Spacer(minLength: VAUSpacing.xs)
+
             if count > 0 {
                 StatusPill("\(count)", tone: .neutral, compact: true)
             }

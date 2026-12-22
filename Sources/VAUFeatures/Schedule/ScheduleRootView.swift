@@ -166,6 +166,8 @@ public struct ScheduleRootView: View {
                         .vauTextStyle(.footnoteMedium)
                         .foregroundStyle(palette.primaryInk)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .allowsTightening(true)
                         Spacer(minLength: VAUSpacing.xxs)
                         Image(systemName: "chevron.down")
                             .font(VAUType.footnote)
@@ -343,13 +345,16 @@ public struct ScheduleRootView: View {
                                         Text(semester.name)
                                             .vauTextStyle(.bodyMedium)
                                             .foregroundStyle(palette.primaryInk)
+                                            .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         if !semester.academicYear.isEmpty {
                                             Text(semester.academicYear)
                                                 .vauTextStyle(.footnote)
                                                 .foregroundStyle(palette.secondaryInk)
+                                                .lineLimit(1)
                                         }
                                     }
-                                    Spacer()
+                                    Spacer(minLength: VAUSpacing.xs)
                                     if semester.isActive {
                                         StatusPill(
                                             sessionStore.localized("schedule.semester_active"),
@@ -444,15 +449,22 @@ public struct ScheduleRootView: View {
                                             )
                                         }
                                     } label: {
-                                        Text("\(minutes) min")
-                                            .vauTextStyle(.metricCompact)
-                                            .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 10)
-                                            .background(
-                                                isSelected ? palette.accentBlue : palette.elevatedSurface,
-                                                in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                        Text(
+                                            sessionStore.localized(
+                                                "schedule.duration_minutes",
+                                                arguments: ["minutes": "\(minutes)"]
                                             )
+                                        )
+                                        .vauTextStyle(.metricCompact)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
+                                        .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(
+                                            isSelected ? palette.accentBlue : palette.elevatedSurface,
+                                            in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                        )
                                     }
                                     .buttonStyle(.obsidianPressable)
                                 }
