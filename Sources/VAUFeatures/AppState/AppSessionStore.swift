@@ -94,7 +94,10 @@ public final class AppSessionStore {
                 environment: environment,
                 authenticatedClient: authClient,
                 publicClient: publicClient,
-                cacheStore: cache
+                cacheStore: cache,
+                libraryCookieProvider: { forceRefresh in
+                    try await platformBridge.acquireLibraryWebCookieHeader(forceRefresh: forceRefresh)
+                }
             )
         }
         self.activeRepository = demoRepositoryFactory()
@@ -500,6 +503,7 @@ public final class AppSessionStore {
             preserveBiometricVault: false
         )
         try? await cacheStore.clearAll()
+        await platformBridge.clearLibraryWebSession()
         await platformBridge.cancelAllStudyReminders()
         await preferencesStore.setDemoModeEnabled(false)
 

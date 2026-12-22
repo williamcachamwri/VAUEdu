@@ -130,12 +130,31 @@ public struct LibraryReadSession: Codable, Hashable, Sendable {
             && filePath == Self.expectedFilePath(forBookID: bookID)
     }
 
+    /// Production library.vau.edu.vn authenticated web reader fallback (/api/books/{id}/file).
+    public var isWebSession: Bool {
+        viewMode == "web"
+            && !sessionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && filePath == Self.expectedWebFilePath(forBookID: bookID)
+    }
+
+    public var isValidSession: Bool {
+        isValidNativeSession || isWebSession
+    }
+
     public static func expectedFilePath(forBookID bookID: String) -> String {
         let allowed = CharacterSet(
             charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
         )
         let encoded = bookID.addingPercentEncoding(withAllowedCharacters: allowed) ?? bookID
         return "/api/mobile/books/\(encoded)/file"
+    }
+
+    public static func expectedWebFilePath(forBookID bookID: String) -> String {
+        let allowed = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+        )
+        let encoded = bookID.addingPercentEncoding(withAllowedCharacters: allowed) ?? bookID
+        return "/api/books/\(encoded)/file"
     }
 
     public static func clampedDurationSeconds(_ rawSeconds: Int) -> Int {

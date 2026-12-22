@@ -43,18 +43,23 @@ public struct LibraryEndpoints: Sendable {
         let viewMode: String
     }
 
+    public typealias LibraryCookieProvider = @Sendable (_ forceRefresh: Bool) async throws -> String?
+
     public let environment: AppEnvironment
     public let publicClient: HTTPClient
     public let mobileClient: AuthenticatedHTTPClient
+    public let libraryCookieProvider: LibraryCookieProvider?
 
     public init(
         environment: AppEnvironment = .production,
         publicClient: HTTPClient,
-        mobileClient: AuthenticatedHTTPClient
+        mobileClient: AuthenticatedHTTPClient,
+        libraryCookieProvider: LibraryCookieProvider? = nil
     ) {
         self.environment = environment
         self.publicClient = publicClient
         self.mobileClient = mobileClient
+        self.libraryCookieProvider = libraryCookieProvider
     }
 
     /// Public unauthenticated catalog request matching BookApi.getPage (pageSize=12, onlyPublished=true).
@@ -141,7 +146,15 @@ public struct LibraryEndpoints: Sendable {
             body: body
         )
 
-        let response = try await mobileClient.execute(request)
+        let response: HTTPResponse
+        do {
+            response = try await mobileClient.execute(request)
+        } catch let httpError as HTTPError {
+            if case let .httpStatus(code, _, _) = httpError, code == 401, libraryCookieProvider != nil {
+                return try await startProductionWebReadSession(bookID: bookID, encodedID: encodedID, now: now)
+            }
+            throw httpError
+        }
         let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
         guard let dict = payload as? [String: Any] else {
             throw LibraryEndpointError.invalidReadSession
@@ -171,8 +184,12 @@ public struct LibraryEndpoints: Sendable {
         bookID: String,
         session: LibraryReadSession
     ) async throws -> Data {
-        guard session.isValidNativeSession else {
+        guard session.isValidSession else {
             throw LibraryEndpointError.invalidReadSession
+        }
+
+        if session.isWebSession {
+            return try await fetchProductionWebPDFData(session: session)
         }
 
         let probeRequest = try makeMobileRequest(
@@ -255,7 +272,15 @@ public struct LibraryEndpoints: Sendable {
             method: .get,
             headers: ["Accept": "application/json"]
         )
-        let response = try await mobileClient.execute(request)
+        let response: HTTPResponse
+        do {
+            response = try await mobileClient.execute(request)
+        } catch let httpError as HTTPError {
+            if case let .httpStatus(code, _, _) = httpError, code == 401, libraryCookieProvider != nil {
+                return try await fetchProductionWebTOC(encodedID: encodedID)
+            }
+            throw httpError
+        }
         let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
         guard let dict = payload as? [String: Any] else {
             return (.none, [])
@@ -289,6 +314,14 @@ public struct LibraryEndpoints: Sendable {
         let body = try HTTPRequest.jsonBody(
             EndReadBody(sessionId: trimmedSession, durationSeconds: durationSeconds, viewMode: "native")
         )
+        if trimmedSession.hasPrefix("web-"), libraryCookieProvider != nil {
+            return try await endProductionWebReadSession(
+                encodedID: encodedID,
+                sessionID: trimmedSession,
+                durationSeconds: durationSeconds
+            )
+        }
+
         let request = try makeMobileRequest(
             relativePath: "/api/mobile/books/\(encodedID)/read/end",
             method: .post,
@@ -299,7 +332,19 @@ public struct LibraryEndpoints: Sendable {
             body: body
         )
 
-        let response = try await mobileClient.execute(request)
+        let response: HTTPResponse
+        do {
+            response = try await mobileClient.execute(request)
+        } catch let httpError as HTTPError {
+            if case let .httpStatus(code, _, _) = httpError, code == 401, libraryCookieProvider != nil {
+                return try await endProductionWebReadSession(
+                    encodedID: encodedID,
+                    sessionID: trimmedSession,
+                    durationSeconds: durationSeconds
+                )
+            }
+            throw httpError
+        }
         let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
         guard let dict = payload as? [String: Any],
               JSONExtract.bool(dict, keys: ["success"]) == true,
@@ -308,6 +353,260 @@ public struct LibraryEndpoints: Sendable {
             throw LibraryEndpointError.invalidReadEndResponse
         }
         return isUnique
+    }
+
+    // MARK: - Production library.vau.edu.vn SSO Cookie Fallback
+
+    private func startProductionWebReadSession(
+        bookID: String,
+        encodedID: String,
+        now: Date
+    ) async throws -> LibraryReadSession {
+        let body = try HTTPRequest.jsonBody(StartReadBody(viewMode: "web"))
+        let response = try await executeProductionWebRequest(
+            relativePath: "/api/books/\(encodedID)/read",
+            method: .post,
+            headers: [
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            ],
+            body: body
+        )
+        guard response.isSuccess else {
+            let message = HTTPClient.extractServerMessage(from: response.body)
+            throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
+        }
+
+        var sessionID = "web-\(encodedID)-\(Int(now.timeIntervalSince1970))"
+        if !response.body.isEmpty,
+           let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body),
+           let dict = payload as? [String: Any],
+           let serverSession = JSONExtract.string(dict, keys: ["sessionId", "session_id", "id"])
+        {
+            sessionID = serverSession
+        }
+
+        return LibraryReadSession(
+            bookID: bookID.trimmingCharacters(in: .whitespacesAndNewlines),
+            sessionID: sessionID,
+            viewMode: "web",
+            filePath: "/api/books/\(encodedID)/file",
+            startedAt: now
+        )
+    }
+
+    private func fetchProductionWebPDFData(session: LibraryReadSession) async throws -> Data {
+        let probeResponse = try await executeProductionWebRequest(
+            relativePath: session.filePath,
+            method: .get,
+            headers: [
+                "Accept": "application/pdf",
+                "Accept-Encoding": "identity",
+                "Range": "bytes=0-4",
+            ]
+        )
+
+        if probeResponse.statusCode == 416 || probeResponse.statusCode == 400 {
+            let fullResponse = try await executeProductionWebRequest(
+                relativePath: session.filePath,
+                method: .get,
+                headers: [
+                    "Accept": "application/pdf",
+                    "Accept-Encoding": "identity",
+                ]
+            )
+            return try validateFullPDFResponse(fullResponse)
+        }
+
+        guard probeResponse.statusCode == 206 || probeResponse.statusCode == 200 else {
+            let message = HTTPClient.extractServerMessage(from: probeResponse.body)
+            throw HTTPError.httpStatus(code: probeResponse.statusCode, message: message, body: probeResponse.body)
+        }
+
+        if let contentType = probeResponse.headerValue("Content-Type")?.lowercased(),
+           !contentType.hasPrefix("application/pdf"),
+           !contentType.hasPrefix("application/octet-stream")
+        {
+            throw LibraryEndpointError.invalidPDFPayload
+        }
+        guard probeResponse.body.starts(with: Self.pdfMagic) else {
+            throw LibraryEndpointError.invalidPDFPayload
+        }
+
+        if probeResponse.statusCode == 200 {
+            guard probeResponse.body.count <= Self.maxPDFSizeBytes else {
+                throw LibraryEndpointError.pdfTooLarge(probeResponse.body.count)
+            }
+            return probeResponse.body
+        }
+
+        guard let contentRange = probeResponse.headerValue("Content-Range"),
+              let totalLength = parseTotalBytes(fromContentRange: contentRange)
+        else {
+            let fullResponse = try await executeProductionWebRequest(
+                relativePath: session.filePath,
+                method: .get,
+                headers: [
+                    "Accept": "application/pdf",
+                    "Accept-Encoding": "identity",
+                ]
+            )
+            return try validateFullPDFResponse(fullResponse)
+        }
+
+        guard totalLength <= Self.maxPDFSizeBytes else {
+            throw LibraryEndpointError.pdfTooLarge(totalLength)
+        }
+
+        var buffer = Data()
+        buffer.reserveCapacity(totalLength)
+        buffer.append(probeResponse.body)
+
+        var offset = buffer.count
+        while offset < totalLength {
+            let chunkEnd = min(offset + Self.pdfChunkSize - 1, totalLength - 1)
+            let chunkResponse = try await executeProductionWebRequest(
+                relativePath: session.filePath,
+                method: .get,
+                headers: [
+                    "Accept": "application/pdf",
+                    "Accept-Encoding": "identity",
+                    "Range": "bytes=\(offset)-\(chunkEnd)",
+                ]
+            )
+            guard chunkResponse.statusCode == 206 || chunkResponse.statusCode == 200,
+                  !chunkResponse.body.isEmpty
+            else {
+                throw LibraryEndpointError.invalidPDFPayload
+            }
+            buffer.append(chunkResponse.body)
+            offset = buffer.count
+        }
+
+        return buffer
+    }
+
+    private func validateFullPDFResponse(_ response: HTTPResponse) throws -> Data {
+        guard response.isSuccess else {
+            let message = HTTPClient.extractServerMessage(from: response.body)
+            throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
+        }
+        guard response.body.starts(with: Self.pdfMagic) else {
+            throw LibraryEndpointError.invalidPDFPayload
+        }
+        guard response.body.count <= Self.maxPDFSizeBytes else {
+            throw LibraryEndpointError.pdfTooLarge(response.body.count)
+        }
+        return response.body
+    }
+
+    private func fetchProductionWebTOC(
+        encodedID: String
+    ) async throws -> (source: LibraryTOCSource, items: [LibraryTOCItem]) {
+        let response = try await executeProductionWebRequest(
+            relativePath: "/api/books/\(encodedID)/table-of-contents",
+            method: .get,
+            headers: ["Accept": "application/json"]
+        )
+        guard response.isSuccess else {
+            let message = HTTPClient.extractServerMessage(from: response.body)
+            throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
+        }
+        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        guard let dict = payload as? [String: Any] else {
+            return (.none, [])
+        }
+        let source = JSONExtract.string(dict, keys: ["source"])
+            .flatMap(LibraryTOCSource.init(rawValue:)) ?? .none
+        let rawItems = JSONExtract.objectArray(dict, keys: ["items"])
+            ?? JSONExtract.objectArray(dict, keys: ["flatItems"])
+            ?? []
+        let items = rawItems.enumerated().map { index, item in
+            parseTOCItem(from: item, fallbackID: "toc-\(index + 1)", defaultLevel: 0)
+        }
+        return (source, items)
+    }
+
+    private func endProductionWebReadSession(
+        encodedID: String,
+        sessionID: String,
+        durationSeconds: Int
+    ) async throws -> Bool {
+        let body = try HTTPRequest.jsonBody(
+            EndReadBody(sessionId: sessionID, durationSeconds: durationSeconds, viewMode: "web")
+        )
+        let response = try await executeProductionWebRequest(
+            relativePath: "/api/books/\(encodedID)/read/end",
+            method: .post,
+            headers: [
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            ],
+            body: body
+        )
+        guard response.isSuccess else {
+            let message = HTTPClient.extractServerMessage(from: response.body)
+            throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
+        }
+        if let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body),
+           let dict = payload as? [String: Any],
+           let isUnique = dict["isUnique"] as? Bool
+        {
+            return isUnique
+        }
+        return true
+    }
+
+    private func executeProductionWebRequest(
+        relativePath: String,
+        method: HTTPMethod,
+        headers: [String: String],
+        body: Data? = nil
+    ) async throws -> HTTPResponse {
+        guard let provider = libraryCookieProvider else {
+            throw HTTPError.httpStatus(code: 401, message: "Unauthorized", body: Data())
+        }
+        guard relativePath.hasPrefix("/api/books/"),
+              URLComponents(string: relativePath)?.scheme == nil
+        else {
+            throw LibraryEndpointError.invalidMobilePath(relativePath)
+        }
+
+        let origin = environment.libraryWebBaseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+
+        func send(cookieHeader: String) async throws -> HTTPResponse {
+            var merged = headers
+            merged["Cookie"] = cookieHeader
+            merged["Origin"] = origin
+            merged["Referer"] = "\(origin)/"
+            let request = try HTTPRequest.make(
+                baseURL: environment.libraryWebBaseURL,
+                path: relativePath,
+                method: method,
+                headers: merged,
+                body: body,
+                followRedirects: false
+            )
+            return try await publicClient.executeRaw(request)
+        }
+
+        guard let initialCookie = try await provider(false),
+              !initialCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            throw HTTPError.httpStatus(code: 401, message: "Unauthorized", body: Data())
+        }
+
+        let firstResponse = try await send(cookieHeader: initialCookie)
+        guard firstResponse.statusCode == 401 else {
+            return firstResponse
+        }
+
+        guard let refreshedCookie = try await provider(true),
+              !refreshedCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return firstResponse
+        }
+        return try await send(cookieHeader: refreshedCookie)
     }
 
     private func makeMobileRequest(

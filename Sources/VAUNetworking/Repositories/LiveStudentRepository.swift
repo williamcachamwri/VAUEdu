@@ -24,7 +24,8 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         environment: AppEnvironment = .production,
         authenticatedClient: AuthenticatedHTTPClient,
         publicClient: HTTPClient = HTTPClient(),
-        cacheStore: LocalCacheStore = LocalCacheStore()
+        cacheStore: LocalCacheStore = LocalCacheStore(),
+        libraryCookieProvider: LibraryEndpoints.LibraryCookieProvider? = nil
     ) {
         self.environment = environment
         self.cacheStore = cacheStore
@@ -41,7 +42,8 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         self.libraryEndpoints = LibraryEndpoints(
             environment: environment,
             publicClient: publicClient,
-            mobileClient: authenticatedClient
+            mobileClient: authenticatedClient,
+            libraryCookieProvider: libraryCookieProvider
         )
         self.admissionEndpoints = AdmissionEndpoints(environment: environment, client: authenticatedClient)
     }

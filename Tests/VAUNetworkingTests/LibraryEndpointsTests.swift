@@ -229,4 +229,96 @@ struct LibraryEndpointsTests {
         #expect(requests.allSatisfy { $0.url.host == "dev-library.vau.edu.vn" })
         #expect(requests.allSatisfy { $0.url.path == "/api/books" })
     }
+
+    @Test func fallsBackToProductionLibraryWebSessionWhenDevLibraryReturns401() async throws {
+        let vault = SessionVault(backend: MemoryKeychainBackend())
+        try vault.saveTokens(
+            TokenBundle(accessToken: "prod-sso-token", refreshToken: "r1", expiresAt: Date().addingTimeInterval(600))
+        )
+
+        let publicMock = MockHTTPTransport()
+        let mobileMock = MockHTTPTransport { request in
+            if request.url == AppEnvironment.production.oidcTokenURL {
+                let body = """
+                {
+                  "access_token": "prod-sso-token-v2",
+                  "refresh_token": "r2",
+                  "expires_in": 900,
+                  "scope": "openid offline_access"
+                }
+                """
+                return HTTPResponse(statusCode: 200, body: Data(body.utf8))
+            }
+            return HTTPResponse(
+                statusCode: 401,
+                headers: ["Content-Type": "application/json"],
+                body: Data(#"{"message":"Unauthorized"}"#.utf8)
+            )
+        }
+
+        let publicClient = HTTPClient(transport: publicMock)
+        let mobileHTTP = HTTPClient(transport: mobileMock)
+        let coordinator = TokenRefreshCoordinator(sessionVault: vault, oidcEndpoints: OIDCEndpoints(client: mobileHTTP))
+        let endpoints = LibraryEndpoints(
+            publicClient: publicClient,
+            mobileClient: AuthenticatedHTTPClient(client: mobileHTTP, refreshCoordinator: coordinator),
+            libraryCookieProvider: { forceRefresh in
+                forceRefresh ? "__Secure-next-auth.session-token=fresh-cookie" : "__Secure-next-auth.session-token=cached-cookie"
+            }
+        )
+
+        // Production library.vau.edu.vn /api/books/{id}/read succeeds with NextAuth cookie.
+        await publicMock.enqueueJSON(#"{"success":true,"sessionId":"prod-web-sess-1","redirectUrl":"/thu-vien-so/doc"}"#)
+        let session = try await endpoints.startReadSession(bookID: "f6fec4ed-f709-4353-b9a8-3088b63a7d61")
+        #expect(session.isWebSession)
+        #expect(session.isValidSession)
+        #expect(session.filePath == "/api/books/f6fec4ed-f709-4353-b9a8-3088b63a7d61/file")
+
+        // Production PDF streaming with %PDF- probe and Range chunk.
+        let fullPDF = Data("%PDF-1.7\nProduction VAU Library Book".utf8)
+        await publicMock.enqueue(
+            HTTPResponse(
+                statusCode: 206,
+                headers: [
+                    "Content-Type": "application/pdf",
+                    "Content-Range": "bytes 0-4/\(fullPDF.count)",
+                ],
+                body: Data(fullPDF.prefix(5))
+            )
+        )
+        await publicMock.enqueue(
+            HTTPResponse(
+                statusCode: 206,
+                headers: [
+                    "Content-Type": "application/pdf",
+                    "Content-Range": "bytes 5-\(fullPDF.count - 1)/\(fullPDF.count)",
+                ],
+                body: Data(fullPDF.dropFirst(5))
+            )
+        )
+        let pdfData = try await endpoints.fetchPDFData(bookID: "f6fec4ed-f709-4353-b9a8-3088b63a7d61", session: session)
+        #expect(pdfData == fullPDF)
+
+        // Production TOC fallback when dev-library mobile TOC returns 401.
+        await publicMock.enqueueJSON(#"{"source":"pdf-outline","items":[{"id":"t1","title":"Muc luc","pageNumber":3}]}"#)
+        let toc = try await endpoints.fetchTableOfContents(bookID: "f6fec4ed-f709-4353-b9a8-3088b63a7d61")
+        #expect(toc.source == .pdfOutline)
+        #expect(toc.items.count == 1)
+
+        // Production read/end fallback.
+        await publicMock.enqueueJSON(#"{"success":true,"isUnique":true}"#)
+        let ended = try await endpoints.endReadSession(
+            bookID: "f6fec4ed-f709-4353-b9a8-3088b63a7d61",
+            sessionID: session.sessionID,
+            durationSeconds: 45
+        )
+        #expect(ended == true)
+
+        let webReqs = await publicMock.requests()
+        #expect(webReqs.count == 5)
+        #expect(webReqs.allSatisfy { $0.url.host == "library.vau.edu.vn" })
+        #expect(webReqs.allSatisfy { $0.headers["Cookie"] == "__Secure-next-auth.session-token=cached-cookie" })
+        #expect(webReqs[0].url.path == "/api/books/f6fec4ed-f709-4353-b9a8-3088b63a7d61/read")
+        #expect(webReqs[1].url.path == "/api/books/f6fec4ed-f709-4353-b9a8-3088b63a7d61/file")
+    }
 }

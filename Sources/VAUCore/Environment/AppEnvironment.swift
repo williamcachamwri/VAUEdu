@@ -8,6 +8,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
     public let portalBaseURL: URL
     public let mediaBaseURL: URL
     public let libraryBaseURL: URL
+    public let libraryWebBaseURL: URL
     public let lmsBaseURL: URL
     public let supportBaseURL: URL
     public let trainingDaysBaseURL: URL
@@ -30,6 +31,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         portalBaseURL: URL,
         mediaBaseURL: URL = URL(string: "https://media.vaa.edu.vn")!,
         libraryBaseURL: URL,
+        libraryWebBaseURL: URL = URL(string: "https://library.vau.edu.vn")!,
         lmsBaseURL: URL,
         supportBaseURL: URL,
         trainingDaysBaseURL: URL,
@@ -51,6 +53,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         self.portalBaseURL = portalBaseURL
         self.mediaBaseURL = mediaBaseURL
         self.libraryBaseURL = libraryBaseURL
+        self.libraryWebBaseURL = libraryWebBaseURL
         self.lmsBaseURL = lmsBaseURL
         self.supportBaseURL = supportBaseURL
         self.trainingDaysBaseURL = trainingDaysBaseURL
@@ -74,6 +77,7 @@ public struct AppEnvironment: Codable, Hashable, Sendable {
         portalBaseURL: URL(string: "https://portal.vau.edu.vn")!,
         mediaBaseURL: URL(string: "https://media.vaa.edu.vn")!,
         libraryBaseURL: URL(string: "https://dev-library.vau.edu.vn")!,
+        libraryWebBaseURL: URL(string: "https://library.vau.edu.vn")!,
         lmsBaseURL: URL(string: "https://lms.vau.edu.vn")!,
         supportBaseURL: URL(string: "https://support.vau.edu.vn")!,
         trainingDaysBaseURL: URL(string: "https://nrl.vau.edu.vn")!,

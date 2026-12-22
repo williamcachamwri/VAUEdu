@@ -200,6 +200,9 @@ public final class URLSessionHTTPTransport: HTTPTransport, Sendable {
         urlRequest.timeoutInterval = request.timeoutInterval
         for (name, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: name)
+            if name.caseInsensitiveCompare("Cookie") == .orderedSame {
+                urlRequest.httpShouldHandleCookies = false
+            }
         }
 
         let data: Data

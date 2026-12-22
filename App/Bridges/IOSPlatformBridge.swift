@@ -21,6 +21,7 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
     private let securityInspector: DeviceSecurityInspector
     private let brightnessController: ScreenBrightnessController
     private let oidcWebViewLogin: KeycloakWebViewLogin
+    private let libraryWebSession: LibraryWebSessionBridge
 
     @MainActor
     init(
@@ -36,6 +37,10 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         self.securityInspector = DeviceSecurityInspector()
         self.brightnessController = ScreenBrightnessController()
         self.oidcWebViewLogin = KeycloakWebViewLogin()
+        self.libraryWebSession = LibraryWebSessionBridge(
+            environment: environment,
+            sessionVault: sessionVault
+        )
 
         let shortVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         let buildNumber = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
@@ -173,5 +178,13 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         await MainActor.run {
             brightnessController.setBoost(enabled: enabled)
         }
+    }
+
+    func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String? {
+        try await libraryWebSession.acquireCookieHeader(forceRefresh: forceRefresh)
+    }
+
+    func clearLibraryWebSession() async {
+        await libraryWebSession.clearCachedSession()
     }
 }

@@ -277,7 +277,14 @@ public protocol PlatformBridge: Sendable {
     func copyToClipboard(_ text: String) async
     func triggerHaptic(_ style: HapticFeedbackStyle) async
     func setScreenBrightnessBoost(enabled: Bool) async
+    func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String?
+    func clearLibraryWebSession() async
 
     var appVersionString: String { get }
     var appBuildNumber: String { get }
+}
+
+public extension PlatformBridge {
+    func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String? { nil }
+    func clearLibraryWebSession() async {}
 }
