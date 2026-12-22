@@ -35,16 +35,30 @@
     </tr>
     <tr>
       <td align="center" width="33%">
+        <img src="docs/screenshots/home-tear.png" alt="Tearable Home Student Pass Gesture" width="260" /><br />
+        <sub><strong>Tear Home Pass</strong> &mdash; Peel stub to open full student ID</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/profile-tear.png" alt="Tearable Profile Boarding Pass Gesture" width="260" /><br />
+        <sub><strong>Tear Profile Pass</strong> &mdash; Boarding-pass stub peel physics</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/login-tear.png" alt="Tearable Boarding Pass Sign-In Gesture" width="260" /><br />
+        <sub><strong>Tear-to-Board</strong> &mdash; Interactive boarding-pass sign-in gesture</sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="33%">
         <img src="docs/screenshots/login.png" alt="Boarding-Pass Sign In with Live Flight Map" width="260" /><br />
         <sub><strong>Sign In</strong> &mdash; SGN &rarr; VAU flight map &amp; Keycloak OIDC</sub>
       </td>
       <td align="center" width="33%">
-        <img src="docs/screenshots/login-tear.png" alt="Tearable Boarding Pass Sign-In Gesture" width="260" /><br />
-        <sub><strong>Tear-to-Board</strong> &mdash; Interactive boarding-pass tear gesture</sub>
+        <img src="docs/screenshots/library.png" alt="Digital Library Catalog with Original VAU Covers" width="260" /><br />
+        <sub><strong>Digital Library</strong> &mdash; Original VAU covers &amp; PDFKit reader</sub>
       </td>
       <td align="center" width="33%">
-        <img src="docs/screenshots/library.png" alt="Digital Library Catalog" width="260" /><br />
-        <sub><strong>Digital Library</strong> &mdash; Catalog search &amp; PDFKit reader</sub>
+        <img src="docs/screenshots/student-pass.png" alt="Full Student ID Pass with Barcode and QR" width="260" /><br />
+        <sub><strong>Student ID Pass</strong> &mdash; Code 128 barcode &amp; QR sheet</sub>
       </td>
     </tr>
   </table>
