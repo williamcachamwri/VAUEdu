@@ -50,10 +50,6 @@ public struct SurveysView: View {
                     ]
                 )
 
-                if !store.pendingSurveys.isEmpty {
-                    autoCompleteBanner
-                }
-
                 FlightSelector(SurveyListStatus.allCases, value: $store.selectedTab) { tab in
                     switch tab {
                     case .pending:
@@ -61,6 +57,11 @@ public struct SurveysView: View {
                     case .completed:
                         (language == .en ? "Completed" : "Đã khảo sát") + " (\(store.completedSurveys.count))"
                     }
+                }
+
+                if store.selectedTab == .pending && !store.pendingSurveys.isEmpty {
+                    autoCompleteBanner
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
                 contentBody
@@ -95,14 +96,14 @@ public struct SurveysView: View {
             .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
-            language == .en ? "Auto-complete all pending surveys?" : "Tự động làm tất cả khảo sát?",
+            language == .en ? "Auto-submit all pending surveys?" : "Tự động nộp tất cả khảo sát?",
             isPresented: $showsBatchConfirm,
             titleVisibility: .visible
         ) {
             Button(
                 language == .en
-                    ? "Auto-fill & Submit (\(store.pendingSurveys.count))"
-                    : "Tự động điền & Gửi (\(store.pendingSurveys.count))"
+                    ? "Auto-Submit All (\(store.pendingSurveys.count))"
+                    : "Tự động nộp tất cả (\(store.pendingSurveys.count))"
             ) {
                 hapticTick += 1
                 Task {
@@ -111,13 +112,13 @@ public struct SurveysView: View {
                         toasts.show(
                             language == .en
                                 ? "Submitted \(result.submittedCount) surveys"
-                                : "Đã hoàn tất \(result.submittedCount) phiếu khảo sát"
+                                : "Đã tự động nộp \(result.submittedCount) phiếu khảo sát"
                         )
                     } else {
                         toasts.show(
                             language == .en
                                 ? "Submitted \(result.submittedCount), failed \(result.failedCount)"
-                                : "Đã gửi \(result.submittedCount), lỗi \(result.failedCount) phiếu",
+                                : "Đã nộp \(result.submittedCount), lỗi \(result.failedCount) phiếu",
                             failure: result.submittedCount == 0
                         )
                     }
@@ -127,8 +128,8 @@ public struct SurveysView: View {
         } message: {
             Text(
                 language == .en
-                    ? "Selects \"Strongly Agree\" for every question and fills \"Không có\" in comment fields, then submits all \(store.pendingSurveys.count) pending surveys."
-                    : "Hệ thống sẽ tự động chọn «Hoàn toàn đồng ý» cho mọi câu hỏi, điền «Không có» vào ô góp ý cuối cùng và gửi toàn bộ \(store.pendingSurveys.count) phiếu chưa khảo sát."
+                    ? "Selects \"Hoàn toàn đồng ý\" for every question, fills \"Không có\" in comment fields, and submits all \(store.pendingSurveys.count) pending surveys automatically."
+                    : "Hệ thống sẽ tự động chọn «Hoàn toàn đồng ý» cho mọi câu hỏi, điền «Không có» ở ô góp ý cuối và nộp toàn bộ \(store.pendingSurveys.count) phiếu chưa khảo sát."
             )
         }
         .toastStack(toasts)
@@ -146,13 +147,13 @@ public struct SurveysView: View {
                         .background(palette.accentBlue.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(language == .en ? "Auto-Complete Surveys" : "Tự động làm khảo sát")
+                        Text(language == .en ? "Auto-Submit All Surveys" : "Tự động nộp tất cả khảo sát")
                             .vauTextStyle(.headline)
                             .foregroundStyle(palette.primaryInk)
                         Text(
                             language == .en
-                                ? "Fills \"Hoàn toàn đồng ý\" + \"Không có\" for all pending items."
-                                : "Tự chọn «Hoàn toàn đồng ý» và điền «Không có» ở cuối."
+                                ? "Selects \"Hoàn toàn đồng ý\", fills \"Không có\", and submits all pending forms at once."
+                                : "Tự chọn «Hoàn toàn đồng ý», điền «Không có» và nộp hàng loạt không cần mở từng phiếu."
                         )
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
@@ -169,8 +170,8 @@ public struct SurveysView: View {
                         .tint(palette.accentBlue)
                         Text(
                             language == .en
-                                ? "Submitting \(progress.completed + 1)/\(progress.total): \(progress.currentTitle)"
-                                : "Đang gửi \(min(progress.completed + 1, progress.total))/\(progress.total): \(progress.currentTitle)"
+                                ? "Submitting \(min(progress.completed + 1, progress.total))/\(progress.total): \(progress.currentTitle)"
+                                : "Đang tự động nộp \(min(progress.completed + 1, progress.total))/\(progress.total): \(progress.currentTitle)"
                         )
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
@@ -181,12 +182,12 @@ public struct SurveysView: View {
                         showsBatchConfirm = true
                     } label: {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "bolt.fill")
+                            Image(systemName: "paperplane.fill")
                                 .font(.system(size: 13, weight: .semibold))
                             Text(
                                 language == .en
-                                    ? "Auto-Complete All (\(store.pendingSurveys.count))"
-                                    : "Tự động làm tất cả (\(store.pendingSurveys.count))"
+                                    ? "Auto-Submit All (\(store.pendingSurveys.count))"
+                                    : "Tự động nộp tất cả (\(store.pendingSurveys.count))"
                             )
                             .vauTextStyle(.subheadline)
                             .fontWeight(.semibold)

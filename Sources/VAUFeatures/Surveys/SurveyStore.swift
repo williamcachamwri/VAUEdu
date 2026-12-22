@@ -262,8 +262,8 @@ public final class SurveyStore {
                     comments: filled.comments
                 )
                 try await repository.submitSurvey(
-                    id: detail.meta.id,
-                    scopeID: detail.meta.scopeID,
+                    id: item.id,
+                    scopeID: detail.meta.scopeID ?? item.scopeID,
                     answers: payload
                 )
                 succeeded += 1

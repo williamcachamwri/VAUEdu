@@ -25,11 +25,21 @@ private actor MockSurveyRepository: StudentDataRepository {
             isDraft: false,
             scopeID: 27562
         )
-        self.pending = [s1]
+        let s2 = SurveySummary(
+            id: -88,
+            title: "KHẢO SÁT DỊCH VỤ SINH VIÊN",
+            mandatory: false,
+            status: .pending,
+            endAt: "2026-12-31T00:00:00",
+            canUpdate: false,
+            isDraft: false,
+            scopeID: nil
+        )
+        self.pending = [s1, s2]
         self.completed = []
-        self.details = [
-            27562: SurveyDetail(
-                meta: s1,
+        let makeDetail: (SurveySummary) -> SurveyDetail = { meta in
+            SurveyDetail(
+                meta: meta,
                 header: "Khảo sát môn học",
                 footer: "Phòng Khảo thí",
                 canSubmit: true,
@@ -67,8 +77,9 @@ private actor MockSurveyRepository: StudentDataRepository {
                         ]
                     ),
                 ]
-            ),
-        ]
+            )
+        }
+        self.details = [27562: makeDetail(s1), -88: makeDetail(s2)]
     }
 
     func fetchSurveys(status: SurveyListStatus) async throws -> [SurveySummary] {
@@ -138,7 +149,7 @@ struct SurveyStoreTests {
         let store = SurveyStore(repository: repo)
 
         await store.loadLists()
-        #expect(store.pendingSurveys.count == 1)
+        #expect(store.pendingSurveys.count == 2)
         #expect(store.completedSurveys.isEmpty)
 
         let target = try #require(store.pendingSurveys.first)
@@ -155,14 +166,16 @@ struct SurveyStoreTests {
         #expect(store.openTextComments.isEmpty)
 
         let result = await store.autoCompleteAllPending()
-        #expect(result == SurveyStore.BatchResult(submittedCount: 1, failedCount: 0))
+        #expect(result == SurveyStore.BatchResult(submittedCount: 2, failedCount: 0))
         #expect(store.pendingSurveys.isEmpty)
-        #expect(store.completedSurveys.count == 1)
+        #expect(store.completedSurveys.count == 2)
 
-        let submitted = try #require(await repo.submittedPayloads[27562])
-        #expect(submitted == [
-            SurveyAnswerInput(questionId: 98, answerId: 354, comment: nil),
-            SurveyAnswerInput(questionId: 99, answerId: nil, comment: "Không có"),
-        ])
+        for id in [27562, -88] {
+            let submitted = try #require(await repo.submittedPayloads[id])
+            #expect(submitted == [
+                SurveyAnswerInput(questionId: 98, answerId: 354, comment: nil),
+                SurveyAnswerInput(questionId: 99, answerId: nil, comment: "Không có"),
+            ])
+        }
     }
 }
