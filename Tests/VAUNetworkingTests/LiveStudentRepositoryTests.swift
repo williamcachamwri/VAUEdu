@@ -1,0 +1,83 @@
+import Foundation
+import Testing
+import VAUCore
+import VAUNetworking
+import VAUStorage
+
+@Suite("LiveStudentRepository")
+struct LiveStudentRepositoryTests {
+    @Test func servesCachedSnapshotWhenNetworkFailsAndVerifiesAdmission() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vau-live-repo-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let vault = SessionVault(backend: MemoryKeychainBackend())
+        try vault.saveTokens(
+            TokenBundle(accessToken: "live-token", refreshToken: "r1", expiresAt: Date().addingTimeInterval(600))
+        )
+        let mock = MockHTTPTransport()
+        let http = HTTPClient(transport: mock)
+        let coordinator = TokenRefreshCoordinator(sessionVault: vault, oidcEndpoints: OIDCEndpoints(client: http))
+        let authed = AuthenticatedHTTPClient(client: http, refreshCoordinator: coordinator)
+        let repo = LiveStudentRepository(
+            authenticatedClient: authed,
+            publicClient: http,
+            cacheStore: LocalCacheStore(directoryURL: tempDir)
+        )
+
+        await mock.enqueueJSON("""
+        {
+          "data": {
+            "studentCode": "2254810128",
+            "studentName": "Nguyen Minh Khang",
+            "className": "22DHTH01",
+            "major": "CNTT",
+            "faculty": "Khoa CNTT"
+          }
+        }
+        """)
+
+        let fresh = try await repo.fetchSummaryProfile()
+        #expect(fresh.isStale == false)
+        #expect(fresh.value.studentCode == "2254810128")
+
+        // Next call fails on transport: repository must return cached snapshot marked stale.
+        await mock.enqueueError(HTTPError.transportError("Offline"))
+        let fallback = try await repo.fetchSummaryProfile()
+        #expect(fallback.isStale == true)
+        #expect(fallback.value.studentCode == "2254810128")
+
+        // Admission eligibility query param verification.
+        await mock.enqueueJSON(#"{"data":{"isEligible":true}}"#)
+        let eligible = try await repo.verifyAdmissionEligibility(encryptedStudentCode: "abc123token")
+        #expect(eligible == true)
+
+        let requests = await mock.requests()
+        #expect(requests.last?.url.path == "/api/student/admission")
+        #expect(requests.last?.url.query == "code=abc123token")
+    }
+
+    @Test func neverMasksSessionExpiredAuthErrorWithStaleCache() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vau-live-auth-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let cache = LocalCacheStore(directoryURL: tempDir)
+        try await cache.save(DemoFixtures.summaryProfile, forKey: "profile.summary")
+
+        // Vault has no tokens -> AuthenticatedHTTPClient throws AuthError.sessionExpired.
+        let vault = SessionVault(backend: MemoryKeychainBackend())
+        let mock = MockHTTPTransport()
+        let http = HTTPClient(transport: mock)
+        let coordinator = TokenRefreshCoordinator(sessionVault: vault, oidcEndpoints: OIDCEndpoints(client: http))
+        let repo = LiveStudentRepository(
+            authenticatedClient: AuthenticatedHTTPClient(client: http, refreshCoordinator: coordinator),
+            publicClient: http,
+            cacheStore: cache
+        )
+
+        await #expect(throws: AuthError.sessionExpired("No active access token")) {
+            _ = try await repo.fetchSummaryProfile()
+        }
+    }
+}
