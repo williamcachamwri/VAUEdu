@@ -1,0 +1,387 @@
+import SwiftUI
+import VAUCore
+import VAUDesignSystem
+
+public struct LibraryHomeView<PDFContent: View>: View {
+    @Environment(\.vauPalette) private var palette
+
+    @Bindable private var store: LibraryStore
+    private let language: AppLanguage
+    private let onSelectBook: ((LibraryBook) -> Void)?
+    private let onCopyText: ((String) async -> Void)?
+    private let pdfContent: (Data, Binding<Int>, ReaderTheme) -> PDFContent
+
+    @State private var searchDebounceTask: Task<Void, Never>?
+    @State private var tabHapticTick = 0
+
+    public init(
+        store: LibraryStore,
+        language: AppLanguage = .vi,
+        onSelectBook: ((LibraryBook) -> Void)? = nil,
+        onCopyText: ((String) async -> Void)? = nil,
+        @ViewBuilder pdfContent: @escaping (Data, Binding<Int>, ReaderTheme) -> PDFContent
+    ) {
+        self.store = store
+        self.language = language
+        self.onSelectBook = onSelectBook
+        self.onCopyText = onCopyText
+        self.pdfContent = pdfContent
+    }
+
+    public var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: VAUSpacing.lg) {
+                Picker(
+                    L10n.string("library.title", language: language),
+                    selection: $store.selectedTab
+                ) {
+                    Text(L10n.string("library.discover", language: language))
+                        .tag(LibraryShelfTab.discover)
+                    Text(L10n.string("library.my_shelf", language: language))
+                        .tag(LibraryShelfTab.myShelf)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: store.selectedTab) { _, _ in
+                    tabHapticTick += 1
+                }
+
+                if store.isStale, let cachedAt = store.cachedAt {
+                    StaleDataBanner(
+                        cachedAt: cachedAt,
+                        message: L10n.string("common.stale_data_title", language: language),
+                        refreshTitle: L10n.string("common.refresh", language: language)
+                    ) {
+                        Task { await store.refresh() }
+                    }
+                }
+
+                if !store.continueReading.isEmpty && store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    continueReadingRail
+                }
+
+                switch store.selectedTab {
+                case .discover:
+                    discoverContent
+                case .myShelf:
+                    myShelfContent
+                }
+            }
+            .padding(.horizontal, VAUSpacing.screenHorizontal)
+            .padding(.vertical, VAUSpacing.md)
+        }
+        .background(palette.canvas)
+        .navigationTitle(L10n.string("library.title", language: language))
+        .searchable(
+            text: $store.searchQuery,
+            prompt: Text(L10n.string("library.search_hint", language: language))
+        )
+        .onSubmit(of: .search) {
+            searchDebounceTask?.cancel()
+            Task { await store.search(store.searchQuery) }
+        }
+        .onChange(of: store.searchQuery) { _, nextQuery in
+            searchDebounceTask?.cancel()
+            let trimmed = nextQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                Task { await store.search("") }
+                return
+            }
+            searchDebounceTask = Task {
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled else { return }
+                await store.search(trimmed)
+            }
+        }
+        .refreshable {
+            await store.refresh()
+        }
+        .task {
+            await store.loadInitial()
+        }
+        .vauSensoryFeedback(trigger: tabHapticTick, style: .selection)
+        .navigationDestination(for: LibraryBook.self) { book in
+            LibraryBookDetailView(
+                store: store,
+                book: book,
+                language: language,
+                onCopyText: onCopyText,
+                pdfContent: pdfContent
+            )
+        }
+    }
+
+    private var continueReadingRail: some View {
+        VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+            SectionHeader(L10n.string("library.continue_reading", language: language))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: VAUSpacing.sm) {
+                    ForEach(store.continueReading.prefix(6)) { progress in
+                        bookLink(for: progress.book) {
+                            continueReadingCard(progress)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func continueReadingCard(_ progress: ReadingProgress) -> some View {
+        ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.card) {
+            HStack(spacing: VAUSpacing.sm) {
+                LibraryBookCoverView(book: progress.book, size: .compact)
+
+                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                    Text(progress.book.title)
+                        .vauTextStyle(.subheadline)
+                        .foregroundStyle(palette.primaryInk)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    if let author = progress.book.author, !author.isEmpty {
+                        Text(author)
+                            .vauTextStyle(.footnote)
+                            .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Text(
+                        L10n.string(
+                            "library.reading_position",
+                            language: language,
+                            arguments: [
+                                "page": "\(progress.currentPage)",
+                                "total": "\(max(1, progress.totalPages))",
+                            ]
+                        )
+                    )
+                    .vauTextStyle(.timestamp)
+                    .foregroundStyle(palette.accentBlue)
+
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(palette.elevatedSurface)
+                            Capsule()
+                                .fill(palette.accentBlue)
+                                .frame(width: max(5, proxy.size.width * progress.progressFraction))
+                        }
+                    }
+                    .frame(height: 3)
+                }
+            }
+        }
+        .frame(width: 262)
+    }
+
+    @ViewBuilder
+    private var discoverContent: some View {
+        switch store.catalogState {
+        case .idle where store.books.isEmpty, .loading where store.books.isEmpty:
+            VStack(spacing: VAUSpacing.sm) {
+                ForEach(0..<4, id: \.self) { _ in
+                    ObsidianCard {
+                        HStack(spacing: VAUSpacing.sm) {
+                            VAUSkeletonBlock(width: 74, height: 104, cornerRadius: VAURadius.control)
+                            VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                                VAUSkeletonBlock(height: 18)
+                                VAUSkeletonBlock(width: 140, height: 14)
+                                VAUSkeletonBlock(width: 96, height: 13)
+                            }
+                        }
+                    }
+                }
+            }
+
+        case let .failed(message) where store.books.isEmpty:
+            VAUErrorRetryView(
+                title: L10n.string("common.error", language: language),
+                message: message,
+                retryTitle: L10n.string("common.retry", language: language)
+            ) {
+                Task { await store.refresh() }
+            }
+
+        default:
+            if store.books.isEmpty {
+                VAUEmptyStateView(
+                    systemImage: "books.vertical",
+                    title: L10n.string("common.no_data", language: language),
+                    message: store.searchQuery.isEmpty
+                        ? nil
+                        : L10n.string("library.search_hint", language: language)
+                )
+            } else {
+                VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                    SectionHeader(
+                        L10n.string("library.discover", language: language),
+                        subtitle: store.totalCount > 0 ? "\(store.totalCount)" : nil
+                    )
+
+                    ForEach(store.books) { book in
+                        bookLink(for: book) {
+                            catalogRow(for: book)
+                        }
+                        .onAppear {
+                            if book.id == store.books.last?.id {
+                                Task { await store.loadNextPage() }
+                            }
+                        }
+                    }
+
+                    if store.isLoadingMore {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                            Spacer()
+                        }
+                        .padding(.vertical, VAUSpacing.sm)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var myShelfContent: some View {
+        let saved = store.filteredSavedBooks
+        if saved.isEmpty {
+            VAUEmptyStateView(
+                systemImage: "bookmark",
+                title: L10n.string("library.saved_books", language: language),
+                message: language == .en
+                    ? "Save books from Discover to build your personal study shelf."
+                    : "Lưu giáo trình từ mục Khám phá để truy cập nhanh trong tủ sách cá nhân.",
+                actionTitle: L10n.string("library.discover", language: language)
+            ) {
+                store.selectedTab = .discover
+            }
+        } else {
+            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                SectionHeader(
+                    L10n.string("library.saved_books", language: language),
+                    subtitle: "\(saved.count)"
+                )
+
+                ForEach(saved) { book in
+                    bookLink(for: book) {
+                        catalogRow(for: book)
+                    }
+                }
+            }
+        }
+    }
+
+    private func catalogRow(for book: LibraryBook) -> some View {
+        let progress = store.progress(for: book.id)
+        let saved = store.isBookSaved(book.id)
+
+        return ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.card) {
+            HStack(alignment: .top, spacing: VAUSpacing.sm) {
+                LibraryBookCoverView(book: book, size: .standard)
+
+                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                    HStack(alignment: .top, spacing: VAUSpacing.xs) {
+                        Text(book.title)
+                            .vauTextStyle(.headline)
+                            .foregroundStyle(palette.primaryInk)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        Spacer(minLength: VAUSpacing.xxs)
+
+                        if saved {
+                            Image(systemName: "bookmark.fill")
+                                .font(VAUType.footnote)
+                                .foregroundStyle(palette.accentCopper)
+                                .accessibilityHidden(true)
+                        }
+                    }
+
+                    if let author = book.author, !author.isEmpty {
+                        Text(author)
+                            .vauTextStyle(.footnote)
+                            .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                    }
+
+                    HStack(spacing: VAUSpacing.xs) {
+                        if let year = book.publicationYear {
+                            Text("\(year)")
+                                .vauTextStyle(.code)
+                                .foregroundStyle(palette.tertiaryInk)
+                        }
+
+                        if let isbn = book.isbn, !isbn.isEmpty {
+                            Text(isbn)
+                                .vauTextStyle(.code)
+                                .foregroundStyle(palette.tertiaryInk)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    HStack(spacing: VAUSpacing.xs) {
+                        if book.hasPDF {
+                            StatusPill("PDF", tone: .blue, compact: true)
+                        }
+                        if let progress, progress.totalPages > 0 {
+                            StatusPill(
+                                "\(progress.currentPage)/\(progress.totalPages)",
+                                tone: .copper,
+                                compact: true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bookLink<Label: View>(
+        for book: LibraryBook,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        if let onSelectBook {
+            Button {
+                onSelectBook(book)
+            } label: {
+                label()
+            }
+            .buttonStyle(.obsidianPressable)
+        } else {
+            NavigationLink(value: book) {
+                label()
+            }
+            .buttonStyle(.obsidianPressable)
+        }
+    }
+}
+
+extension LibraryHomeView where PDFContent == LibraryReaderFallbackView {
+    public init(
+        store: LibraryStore,
+        language: AppLanguage = .vi,
+        onSelectBook: ((LibraryBook) -> Void)? = nil,
+        onCopyText: ((String) async -> Void)? = nil
+    ) {
+        self.init(
+            store: store,
+            language: language,
+            onSelectBook: onSelectBook,
+            onCopyText: onCopyText
+        ) { data, pageBinding, theme in
+            LibraryReaderFallbackView(
+                pdfData: data,
+                currentPage: pageBinding,
+                totalPages: store.activeReader?.totalPages ?? 1,
+                theme: theme,
+                bookTitle: store.activeReader?.book.title ?? ""
+            )
+        }
+    }
+}
