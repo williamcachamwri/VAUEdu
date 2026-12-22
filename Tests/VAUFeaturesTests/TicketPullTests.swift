@@ -13,6 +13,26 @@ struct TicketPullTests {
         #expect(TicketPull.distance(.zero, width: 0, startsOnLeft: true) == 0)
     }
 
+    @Test(arguments: [CGFloat(288), 358, 452])
+    func loginRequiresTravelOrIntentionalFlickFromEitherSide(width: CGFloat) {
+        for direction: CGFloat in [-1, 1] {
+            func pull(_ fraction: CGFloat) -> CGFloat {
+                LoginPull.progress(x: fraction * width * direction, width: width)
+            }
+            #expect(!TicketPull.releases(pull(0.12), predicted: pull(0.85)))
+            #expect(!TicketPull.releases(pull(0.32), predicted: pull(-0.9)))
+            #expect(!TicketPull.releases(pull(0.35), predicted: pull(0.35)))
+            #expect(TicketPull.releases(pull(0.32), predicted: pull(0.8)))
+            #expect(TicketPull.releases(pull(0.54), predicted: pull(0.54)))
+            #expect(pull(2) == direction)
+        }
+    }
+
+    @Test func unmeasuredLoginTicketCannotRelease() {
+        #expect(LoginPull.progress(x: 240, width: 0) == 0)
+        #expect(LoginPull.progress(x: .nan, width: 320) == 0)
+    }
+
     @Test func rejectsTapsAndReversals() {
         #expect(!TicketPull.releases(0.15, predicted: 1))
         #expect(!TicketPull.releases(0.5, predicted: -1))

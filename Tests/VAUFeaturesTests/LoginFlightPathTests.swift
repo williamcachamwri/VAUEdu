@@ -28,21 +28,20 @@ struct LoginFlightPathTests {
     }
 
     @Test(arguments: [
-        CGSize(width: 320, height: 232), CGSize(width: 390, height: 357),
-        CGSize(width: 430, height: 430), CGSize(width: 844, height: 212),
-        CGSize(width: 1024, height: 392)
+        CGSize(width: 288, height: 156), CGSize(width: 358, height: 231),
+        CGSize(width: 398, height: 285), CGSize(width: 452, height: 156),
+        CGSize(width: 452, height: 285)
     ])
-    func overviewKeepsBothSignsAndRouteClearOfControls(_ size: CGSize) {
-        let inset = min(62, size.height - 212)
-        let rect = Flight.framing(size: size, topInset: inset, approaching: false)
+    func overviewFitsInsideTicketAboveAttribution(_ size: CGSize) {
+        let rect = Flight.framing(size: size, approaching: false)
         for index in 0...100 {
             let p = Flight.point(at: Double(index) / 100)
             let x = size.width * (p.x - rect.minX) / rect.width
             let y = size.height * (p.y - rect.minY) / rect.height
             #expect(x >= 34 && x <= size.width - 34)
-            #expect(y >= inset + 65 && y <= size.height - 51)
+            #expect(y >= 22 && y <= size.height - 44)
         }
-        let close = Flight.framing(size: size, topInset: inset, approaching: true)
+        let close = Flight.framing(size: size, approaching: true)
         #expect(close.width < rect.width)
         #expect(abs(close.midX - Flight.campus.x) < 0.01)
         #expect(close.contains(Flight.campus))

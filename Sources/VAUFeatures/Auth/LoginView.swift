@@ -44,7 +44,8 @@ public struct LoginView: View {
     @State private var rememberMe: Bool = true
     @State private var isPasswordVisible: Bool = false
     @State private var activeHelpTopic: HelpTopic?
-    @State private var signInFeedbackCount: Int = 0
+    @State private var pull: CGFloat = 0
+    @State private var submitting = false
 
     private let sessionStore: AppSessionStore
     private let animateEntrance: Bool
@@ -58,41 +59,35 @@ public struct LoginView: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            let top = proxy.safeAreaInsets.top
-            let restingHeight = min(368, max(212, proxy.size.height - 446))
-            let height = focusedField == nil ? restingHeight : 70
+            let chartHeight = min(285, max(156, proxy.size.height - 508))
+            let collapsed = focusedField != nil && !submitting
             let visible = appeared || reduceMotion
-            let boarding = (sessionStore.isAuthenticating || sessionStore.sessionState.isAuthenticated) && !reduceMotion
+            let boarding = (submitting || sessionStore.isAuthenticating || sessionStore.sessionState.isAuthenticated) && !reduceMotion
             ScrollView {
                 VStack(spacing: 0) {
                     HStack {
-                        VAUSchoolLogo(height: 29, appearance: .white)
+                        VAUSchoolLogo(height: 29)
                         Spacer()
                         OnboardingLanguagePill(language: sessionStore.language) { language in
                             Task { await sessionStore.setLanguage(language) }
                         }
-                        .environment(\.vauPalette, .obsidian)
                     }
-                    .padding(.horizontal, 24).padding(.top, 12)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height, alignment: .top)
-                    .background(alignment: .top) {
-                        LoginFlightMap(
-                            topInset: top, departing: boarding, animateEntrance: animateEntrance
-                        )
-                        .frame(height: restingHeight + top)
-                        .opacity(focusedField == nil ? 1 : 0)
-                        .background(alignment: .top) {
-                            Color.black.frame(height: height + top)
-                        }
-                        .offset(y: -top)
-                    }
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: focusedField == nil)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: 484)
+                    .frame(height: 66)
 
-                    LoginTicket(detached: boarding) {
+                    LoginTicket(pull: $pull, detached: boarding, loading: sessionStore.localized("common.loading"),
+                                submit: submitCredentials) {
+                        LoginFlightMap(departing: boarding, animateEntrance: animateEntrance,
+                                       pull: reduceMotion ? 0 : abs(pull))
+                            .frame(height: chartHeight)
+                            .frame(height: collapsed ? 0 : chartHeight, alignment: .bottom)
+                            .clipped()
+                            .accessibilityHidden(collapsed)
+                            .animation(reduceMotion ? nil : .smooth(duration: 0.36), value: collapsed)
+                    } fields: {
                         VStack(spacing: 10) {
-                            LoginRoute(destination: sessionStore.localized("brand.short_name"), departing: boarding)
+                            LoginRoute(destination: sessionStore.localized("brand.short_name"))
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(sessionStore.localized("auth.login.title"))
                                 .accessibilityHint(sessionStore.localized("auth.login.subtitle"))
@@ -103,7 +98,7 @@ public struct LoginView: View {
                                 errorNotice(errorMessage)
                             }
                         }
-                        .disabled(sessionStore.isAuthenticating)
+                        .disabled(submitting || sessionStore.isAuthenticating)
                     } actions: {
                         primaryActions
                     }
@@ -111,9 +106,7 @@ public struct LoginView: View {
                     .shadow(color: .black.opacity(palette.isDark ? 0.25 : 0.09), radius: 18, y: 6)
                     .padding(.horizontal, 16)
                     .frame(maxWidth: 484)
-                    .offset(y: boarding ? 8 : 0)
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.5), value: boarding)
-                    .offset(y: visible ? 0 : 148)
+                    .offset(y: visible ? 0 : 42)
                     .opacity(visible ? 1 : 0)
                     .animation(reduceMotion ? nil : .spring(duration: 0.85, bounce: 0.12).delay(0.14), value: visible)
 
@@ -147,7 +140,6 @@ public struct LoginView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .vauSensoryFeedback(trigger: signInFeedbackCount, style: .lightImpact)
     }
 
     private var credentialCard: some View {
@@ -318,11 +310,23 @@ public struct LoginView: View {
         VStack(spacing: VAUSpacing.sm) {
             HStack(spacing: 18) {
                 if !dynamicTypeSize.isAccessibilitySize {
-                    LoginBars().foregroundStyle(palette.primaryInk)
+                    VStack(spacing: 4) {
+                        LoginBars().foregroundStyle(palette.primaryInk)
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.left.and.right")
+                            Text(sessionStore.language == .vi ? "Kéo để xé" : "Slide to tear")
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: 76)
+                    }
+                    .accessibilityHidden(true)
                 }
                 Button(action: submitCredentials) {
                     HStack(spacing: 9) {
-                        if sessionStore.isAuthenticating {
+                        if sessionStore.isAuthenticating && reduceMotion {
                             ProgressView().controlSize(.small).tint(palette.surface)
                             Text(sessionStore.localized("common.loading"))
                         } else {
@@ -338,16 +342,15 @@ public struct LoginView: View {
                 }
                 .buttonStyle(.obsidianPressable)
                 .accessibilityLabel(sessionStore.localized(sessionStore.isAuthenticating ? "common.loading" : "auth.login.submit"))
-                .disabled(sessionStore.isAuthenticating)
+                .accessibilityHint(sessionStore.language == .vi
+                    ? "Chạm hoặc kéo ngang cuống vé để đăng nhập."
+                    : "Tap or drag the ticket stub sideways to sign in.")
+                .disabled(submitting || sessionStore.isAuthenticating)
             }
 
             if sessionStore.canUseBiometricSignIn {
                 Button {
-                    focusedField = nil
-                    signInFeedbackCount += 1
-                    Task {
-                        await sessionStore.signInWithBiometrics()
-                    }
+                    signIn(biometric: true)
                 } label: {
                     HStack(spacing: VAUSpacing.xs) {
                         Image(systemName: "faceid")
@@ -364,7 +367,7 @@ public struct LoginView: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.large)
-                .disabled(sessionStore.isAuthenticating)
+                .disabled(submitting || sessionStore.isAuthenticating)
             }
         }
     }
@@ -391,15 +394,24 @@ public struct LoginView: View {
     }
 
     private func submitCredentials() {
-        guard !sessionStore.isAuthenticating else { return }
-        focusedField = nil
-        signInFeedbackCount += 1
-        Task {
-            await sessionStore.signInWithCredentials(
-                username: username,
-                password: password,
-                rememberMe: rememberMe
-            )
+        signIn(biometric: false)
+    }
+
+    private func signIn(biometric: Bool) {
+        guard !submitting, !sessionStore.isAuthenticating else { return }
+        let valid = biometric || (!username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !password.isEmpty)
+        if valid {
+            // Latch before dispatch so a drag ending on a button cannot submit twice.
+            submitting = true
+            focusedField = nil
+        }
+        Task { [username, password, rememberMe] in
+            defer { if valid { submitting = false } }
+            if biometric {
+                await sessionStore.signInWithBiometrics()
+            } else {
+                await sessionStore.signInWithCredentials(username: username, password: password, rememberMe: rememberMe)
+            }
         }
     }
 }

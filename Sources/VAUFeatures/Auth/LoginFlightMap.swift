@@ -1,36 +1,27 @@
 import MapKit
 import Network
 import SwiftUI
-import VAUDesignSystem
 
 struct LoginFlightMap: View {
-    @Environment(\.vauPalette) private var palette
     @State private var connected = true
 
-    let topInset: CGFloat
     let departing: Bool
     let animateEntrance: Bool
+    let pull: CGFloat
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let overview = LoginFlightPath.framing(size: size, topInset: topInset, approaching: false)
-            let closeUp = LoginFlightPath.framing(size: size, topInset: topInset, approaching: true)
+            let overview = LoginFlightPath.framing(size: size, approaching: false)
+            let closeUp = LoginFlightPath.framing(size: size, approaching: true)
             ZStack {
-                Color(white: 0.07)
+                Color(red: 0.075, green: 0.10, blue: 0.13)
                 if connected {
-                    SatelliteView(overview: overview, closeUp: closeUp, departing: departing,
-                                  animateEntrance: animateEntrance)
+                    DepartureChart(overview: overview, closeUp: closeUp, departing: departing,
+                                  animateEntrance: animateEntrance, pull: pull)
                 } else {
-                    FlightTrace(rect: overview, departing: departing, animateEntrance: false)
+                    FlightTrace(rect: overview, departing: departing, animateEntrance: false, pull: pull)
                 }
-            }
-            .overlay(alignment: .bottom) {
-                // Only blend the very edge, below the native attribution.
-                LinearGradient(colors: [palette.canvas.opacity(0), palette.canvas],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 7)
-                    .allowsHitTesting(false)
             }
             .clipped()
         }
@@ -44,46 +35,46 @@ struct LoginFlightMap: View {
     }
 }
 
-private struct SatelliteView: View {
+private struct DepartureChart: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let overview: MKMapRect
     let closeUp: MKMapRect
     let departing: Bool
     let animateEntrance: Bool
+    let pull: CGFloat
 
     @State private var position: MapCameraPosition
     @State private var visibleRect: MKMapRect?
     @State private var following = false
 
-    init(overview: MKMapRect, closeUp: MKMapRect, departing: Bool, animateEntrance: Bool) {
+    init(overview: MKMapRect, closeUp: MKMapRect, departing: Bool, animateEntrance: Bool, pull: CGFloat) {
         self.overview = overview
         self.closeUp = closeUp
         self.departing = departing
         self.animateEntrance = animateEntrance
+        self.pull = pull
         _position = State(initialValue: .rect(overview))
     }
 
     var body: some View {
         Map(position: $position, interactionModes: []) {}
-            .mapStyle(.imagery(elevation: .flat))
+            .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
             .mapControls {}
             .environment(\.colorScheme, .dark)
             .onMapCameraChange(frequency: .continuous) { context in
                 visibleRect = context.rect
             }
             .overlay {
+                // A quiet ink wash leaves the lower map credits unobstructed.
                 LinearGradient(stops: [
-                    .init(color: .black.opacity(0.8), location: 0),
-                    .init(color: .black.opacity(0.54), location: 0.24),
-                    .init(color: .black.opacity(0.12), location: 0.46),
-                    .init(color: .black.opacity(0.08), location: 0.78),
-                    .init(color: .black.opacity(0.34), location: 0.9),
-                    .init(color: .clear, location: 0.95)
+                    .init(color: Color(red: 0.02, green: 0.07, blue: 0.12).opacity(0.32), location: 0),
+                    .init(color: .black.opacity(0.16), location: 0.76),
+                    .init(color: .clear, location: 0.88)
                 ], startPoint: .top, endPoint: .bottom)
                 .allowsHitTesting(false)
             }
             .overlay {
-                FlightTrace(rect: visibleRect ?? overview, departing: departing, animateEntrance: animateEntrance)
+                FlightTrace(rect: visibleRect ?? overview, departing: departing, animateEntrance: animateEntrance, pull: pull)
             }
             .onChange(of: MapCameraPosition.rect(overview)) {
                 position = .rect(following ? closeUp : overview)
@@ -91,9 +82,9 @@ private struct SatelliteView: View {
             .task(id: departing) {
                 if departing && !reduceMotion {
                     // Let the aircraft clear the runway before following the turn.
-                    do { try await Task.sleep(for: .milliseconds(1050)) } catch { return }
+                    do { try await Task.sleep(for: .milliseconds(780)) } catch { return }
                     following = true
-                    withAnimation(.easeInOut(duration: 1.16)) { position = .rect(closeUp) }
+                    withAnimation(.easeInOut(duration: 0.97)) { position = .rect(closeUp) }
                 } else {
                     following = false
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.52)) { position = .rect(overview) }
@@ -107,13 +98,15 @@ private struct FlightTrace: View {
     let rect: MKMapRect
     let departing: Bool
     let animateEntrance: Bool
+    let pull: CGFloat
     @State private var progress: Double
     @State private var opacity = 1.0
 
-    init(rect: MKMapRect, departing: Bool, animateEntrance: Bool) {
+    init(rect: MKMapRect, departing: Bool, animateEntrance: Bool, pull: CGFloat) {
         self.rect = rect
         self.departing = departing
         self.animateEntrance = animateEntrance
+        self.pull = pull
         _progress = State(initialValue: animateEntrance && !departing ? 0.04 : LoginFlightPath.ready)
     }
 
@@ -122,6 +115,10 @@ private struct FlightTrace: View {
             .opacity(opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onChange(of: pull) {
+                guard !reduceMotion, !departing else { return }
+                progress = LoginFlightPath.ready + 0.24 * pull
+            }
             .task(id: departing) {
                 guard !reduceMotion else {
                     progress = LoginFlightPath.ready
@@ -130,7 +127,7 @@ private struct FlightTrace: View {
                 }
                 if departing {
                     opacity = 1
-                    withAnimation(.timingCurve(0.38, 0.04, 0.46, 1, duration: 2.18)) { progress = 1 }
+                    withAnimation(.timingCurve(0.38, 0.04, 0.46, 1, duration: 1.76)) { progress = 1 }
                 } else if progress == 1 {
                     // A failed request resets the shot without flying backwards.
                     opacity = 0
@@ -181,11 +178,20 @@ private struct FlightDrawing: View, Animatable {
                 if t < progress { flown.addLine(to: p) }
             }
             flown.addLine(to: plane)
-            context.stroke(track, with: .color(.black.opacity(0.42)), lineWidth: 4)
-            context.stroke(track, with: .color(.white.opacity(0.68)), lineWidth: 1.6)
-            context.stroke(flown, with: .color(.white), lineWidth: 2.7)
+            let blue = Color(red: 0.44, green: 0.74, blue: 1)
+            context.stroke(track, with: .color(.white.opacity(0.72)),
+                           style: StrokeStyle(lineWidth: 1.65, lineCap: .round, dash: [2, 5]))
+            context.stroke(flown, with: .color(.black.opacity(0.34)), lineWidth: 4)
+            context.stroke(flown, with: .color(.white), lineWidth: 2.3)
 
-            let scale = 0.61 + 0.16 * lift
+            for point in [start, end] {
+                let dot = Path(ellipseIn: CGRect(x: point.x - 4.5, y: point.y - 4.5, width: 9, height: 9))
+                context.stroke(dot, with: .color(.black.opacity(0.36)), lineWidth: 4)
+                context.fill(dot, with: .color(point == start ? .white : blue))
+                context.stroke(dot, with: .color(.white), lineWidth: 2)
+            }
+
+            let scale = 0.65 + 0.13 * lift
             if lift > 0 && touchdown < 1 {
                 // Sample the flown path along each engine, including through the bank.
                 for side: CGFloat in [-1, 1] {
@@ -218,22 +224,6 @@ private struct FlightDrawing: View, Animatable {
             let bank = sin(lift * .pi) * 0.13
             aircraft.scaleBy(x: scale * (1 - bank), y: scale)
             drawJet(in: aircraft, lift: lift)
-
-            let gold = Color(red: 1, green: 0.82, blue: 0.16)
-            func sign(_ code: String, symbol: String, at point: CGPoint, opacity: Double) {
-                var layer = context
-                layer.translateBy(x: point.x, y: point.y)
-                layer.opacity = opacity
-                let plate = Path(roundedRect: CGRect(x: -32, y: -13, width: 64, height: 26), cornerRadius: 6)
-                layer.fill(plate, with: .color(.black.opacity(0.94)))
-                layer.stroke(plate, with: .color(gold), lineWidth: 1.5)
-                layer.draw(Text(verbatim: code).font(.system(size: 14, weight: .bold)).foregroundColor(gold),
-                           at: CGPoint(x: 9, y: 0))
-                layer.draw(Text(Image(systemName: symbol)).font(.system(size: 12, weight: .bold)).foregroundColor(gold),
-                           at: CGPoint(x: -18, y: 0))
-            }
-            sign("SGN", symbol: "airplane.departure", at: start, opacity: 1 - lift)
-            sign("VAU", symbol: "graduationcap.fill", at: end, opacity: 1)
         }
     }
 
