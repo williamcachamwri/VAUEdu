@@ -731,20 +731,50 @@ public struct NativePortalEndpoints: Sendable {
     ) async -> StudentServiceFormSchema {
         let allowed = CharacterSet.urlPathAllowed
         let encoded = codeOrSlug.addingPercentEncoding(withAllowedCharacters: allowed) ?? codeOrSlug
+        let path = "/api/public/service-catalog/services/\(encoded)/form-schema"
+        let queryItems = [URLQueryItem(name: "locale", value: language.rawValue)]
         let previewURL = studentServicesBaseURL.appending(
             path: "api/public/service-catalog/services/\(encoded)/print-template/preview-pdf"
         )
-        guard let req = try? HTTPRequest.make(
-            baseURL: studentServicesBaseURL,
-            path: "/api/public/service-catalog/services/\(encoded)/form-schema",
-            queryItems: [URLQueryItem(name: "locale", value: language.rawValue)],
-            headers: ["Accept": "application/json", "x-locale": language.rawValue]
-        ),
-            let resp = try? await client.execute(req),
-            let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
-            let dict = payload as? [String: Any]
-        else {
+
+        func requestSchema(forceRefresh: Bool) async -> [String: Any]? {
+            var headers: [String: String] = [
+                "Accept": "application/json",
+                "x-locale": language.rawValue,
+            ]
+            if let provider = cookieProvider,
+               let cookie = try? await provider(.studentServices, forceRefresh),
+               !cookie.isEmpty
+            {
+                headers["Cookie"] = cookie
+            }
+            guard let req = try? HTTPRequest.make(
+                baseURL: studentServicesBaseURL,
+                path: path,
+                queryItems: queryItems,
+                headers: headers
+            ),
+                let resp = try? await client.executeRaw(req),
+                resp.isSuccess,
+                let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+                let dict = payload as? [String: Any]
+            else {
+                return nil
+            }
+            return dict
+        }
+
+        guard var dict = await requestSchema(forceRefresh: false) else {
             return StudentServiceFormSchema(previewTemplateURL: previewURL)
+        }
+
+        // DVSV returns HTTP 200 with submitBlockReason="AUTHENTICATION_REQUIRED" when session cookie is stale.
+        // Refresh the portal SSO cookie once and retry automatically so logged-in students can submit directly.
+        if cookieProvider != nil,
+           JSONExtract.string(dict, keys: ["submitBlockReason"])?.uppercased() == "AUTHENTICATION_REQUIRED",
+           let refreshedDict = await requestSchema(forceRefresh: true)
+        {
+            dict = refreshedDict
         }
 
         let formObj = JSONExtract.object(dict, keys: ["form"]) ?? dict

@@ -268,25 +268,27 @@ public struct VoiceFeedbackView: View {
     public var body: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                    FlightHeading(
-                        language == .en ? "Your Voice" : "Tiếng nói của bạn",
-                        symbol: "megaphone"
-                    )
-
-                    weeklyTelemetryStrip
-                        .vauEntrance(visible: hasAppeared, index: 0)
+                LazyVStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        FlightHeading(
+                            language == .en ? "Your Voice" : "Tiếng nói của bạn",
+                            symbol: "megaphone"
+                        )
+                        telemetrySubtitle
+                    }
+                    .vauEntrance(visible: hasAppeared, index: 0)
 
                     inlineSearchField
                         .vauEntrance(visible: hasAppeared, index: 1)
 
-                    filterRails
+                    filterControls
                         .vauEntrance(visible: hasAppeared, index: 2)
 
                     forumContent
                 }
                 .padding(.horizontal, VAUSpacing.screenHorizontal)
-                .padding(.vertical, VAUSpacing.md)
+                .padding(.vertical, VAUSpacing.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(palette.canvas.ignoresSafeArea())
@@ -379,31 +381,22 @@ public struct VoiceFeedbackView: View {
         #endif
     }
 
-    private var weeklyTelemetryStrip: some View {
-        MetricStrip(
-            items: [
-                MetricTileItem(
-                    id: "voice-total",
-                    label: language == .en ? "Total Posts" : "Tổng góp ý",
-                    value: "\(store.totalCount)",
-                    tone: .blue
-                ),
-                MetricTileItem(
-                    id: "voice-week",
-                    label: language == .en ? "This Week" : "Trong tuần",
-                    value: "\(store.sidebar.weekNewCount)",
-                    tone: .copper
-                ),
-                MetricTileItem(
-                    id: "voice-rate",
-                    label: language == .en ? "Response Rate" : "Tỉ lệ phản hồi",
-                    value: "\(Int(store.sidebar.weekResponseRate.rounded()))%",
-                    tone: .success
-                ),
-            ],
-            style: .dividedCard,
-            compact: true
-        )
+    private var telemetrySubtitle: some View {
+        HStack(spacing: 6) {
+            Text("\(store.totalCount) \(language == .en ? "posts" : "góp ý")")
+                .foregroundStyle(palette.secondaryInk)
+            Text("·")
+                .foregroundStyle(palette.tertiaryInk)
+            Text("\(store.sidebar.weekNewCount) \(language == .en ? "this week" : "tuần này")")
+                .foregroundStyle(palette.accentCopper)
+            Text("·")
+                .foregroundStyle(palette.tertiaryInk)
+            Text("\(Int(store.sidebar.weekResponseRate.rounded()))% \(language == .en ? "replied" : "phản hồi")")
+                .foregroundStyle(palette.success)
+        }
+        .vauTextStyle(.footnote)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
     }
 
     private var inlineSearchField: some View {
@@ -431,12 +424,23 @@ public struct VoiceFeedbackView: View {
             }
         }
         .padding(.horizontal, VAUSpacing.sm)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .background(palette.elevatedSurface, in: shape)
         .overlay { shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
     }
 
-    private var filterRails: some View {
+    private var selectedDepartmentName: String? {
+        guard let id = store.selectedDepartmentID else { return nil }
+        return store.departmentRailItems.first(where: { $0.id == id })?.name
+            ?? store.departments.first(where: { $0.id == id })?.name
+    }
+
+    private var selectedTopicName: String? {
+        guard let id = store.selectedTopicID else { return nil }
+        return store.topics.first(where: { $0.id == id })?.name
+    }
+
+    private var filterControls: some View {
         VStack(alignment: .leading, spacing: VAUSpacing.xs) {
             FlightSelector(VoiceReplyFilter.allCases, value: $store.selectedReplyFilter) { filter in
                 filter.title(language: language)
@@ -446,77 +450,128 @@ public struct VoiceFeedbackView: View {
                 Task { await store.reloadForum() }
             }
 
-            let deptItems = store.departmentRailItems
-            if !deptItems.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        FlightFilter(
-                            language == .en ? "All departments" : "Mọi phòng ban",
-                            selected: store.selectedDepartmentID == nil
-                        ) {
-                            hapticTick += 1
-                            store.selectedDepartmentID = nil
-                            Task { await store.reloadForum() }
+            HStack(spacing: VAUSpacing.xs) {
+                Menu {
+                    Button {
+                        hapticTick += 1
+                        store.selectedDepartmentID = nil
+                        Task { await store.reloadForum() }
+                    } label: {
+                        if store.selectedDepartmentID == nil {
+                            Label(language == .en ? "All departments" : "Mọi phòng ban", systemImage: "checkmark")
+                        } else {
+                            Text(language == .en ? "All departments" : "Mọi phòng ban")
                         }
+                    }
 
-                        ForEach(deptItems, id: \.id) { entry in
-                            FlightFilter(
-                                entry.name,
-                                selected: store.selectedDepartmentID == entry.id
-                            ) {
-                                hapticTick += 1
-                                store.selectedDepartmentID = entry.id
-                                Task { await store.reloadForum() }
+                    ForEach(store.departments.isEmpty ? store.departmentRailItems.map { PortalDepartment(id: $0.id, name: $0.name) } : store.departments) { dept in
+                        Button {
+                            hapticTick += 1
+                            store.selectedDepartmentID = dept.id
+                            Task { await store.reloadForum() }
+                        } label: {
+                            if store.selectedDepartmentID == dept.id {
+                                Label(dept.name, systemImage: "checkmark")
+                            } else {
+                                Text(dept.name)
                             }
                         }
                     }
+                } label: {
+                    filterMenuPill(
+                        title: selectedDepartmentName ?? (language == .en ? "Department" : "Phòng ban"),
+                        systemImage: "building.2",
+                        active: store.selectedDepartmentID != nil
+                    )
                 }
-            }
 
-            if !store.topics.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        FlightFilter(
-                            language == .en ? "All topics" : "Mọi chủ đề",
-                            selected: store.selectedTopicID == nil
-                        ) {
+                if !store.topics.isEmpty {
+                    Menu {
+                        Button {
                             hapticTick += 1
                             store.selectedTopicID = nil
                             Task { await store.reloadForum() }
+                        } label: {
+                            if store.selectedTopicID == nil {
+                                Label(language == .en ? "All topics" : "Mọi chủ đề", systemImage: "checkmark")
+                            } else {
+                                Text(language == .en ? "All topics" : "Mọi chủ đề")
+                            }
                         }
 
                         ForEach(store.topics) { topic in
-                            FlightFilter(
-                                topic.name,
-                                selected: store.selectedTopicID == topic.id
-                            ) {
+                            Button {
                                 hapticTick += 1
                                 store.selectedTopicID = topic.id
                                 Task { await store.reloadForum() }
+                            } label: {
+                                if store.selectedTopicID == topic.id {
+                                    Label(topic.name, systemImage: "checkmark")
+                                } else {
+                                    Text(topic.name)
+                                }
                             }
                         }
+                    } label: {
+                        filterMenuPill(
+                            title: selectedTopicName ?? (language == .en ? "Topic" : "Chủ đề"),
+                            systemImage: "tag",
+                            active: store.selectedTopicID != nil
+                        )
                     }
                 }
-            }
 
-            if store.hasActiveFilters {
-                Button {
-                    hapticTick += 1
-                    store.searchQuery = ""
-                    store.selectedDepartmentID = nil
-                    store.selectedTopicID = nil
-                    store.selectedReplyFilter = .all
-                    Task { await store.reloadForum() }
-                } label: {
-                    Label(
-                        language == .en ? "Clear filters" : "Xóa bộ lọc",
-                        systemImage: "line.3.horizontal.decrease.circle"
-                    )
-                    .vauTextStyle(.timestamp)
-                    .foregroundStyle(palette.accentBlue)
+                if store.hasActiveFilters {
+                    Button {
+                        hapticTick += 1
+                        store.searchQuery = ""
+                        store.selectedDepartmentID = nil
+                        store.selectedTopicID = nil
+                        store.selectedReplyFilter = .all
+                        Task { await store.reloadForum() }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.secondaryInk)
+                            .frame(width: 34, height: 34)
+                            .background(palette.elevatedSurface, in: Circle())
+                            .overlay { Circle().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(language == .en ? "Clear filters" : "Xóa bộ lọc")
                 }
-                .buttonStyle(.plain)
             }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func filterMenuPill(title: String, systemImage: String, active: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+        return HStack(spacing: 5) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .medium))
+            Text(title)
+                .vauTextStyle(.footnoteMedium)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 2)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .opacity(0.65)
+        }
+        .foregroundStyle(active ? palette.accentBlue : palette.secondaryInk)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            active ? palette.accentBlue.opacity(0.12) : palette.elevatedSurface,
+            in: shape
+        )
+        .overlay {
+            shape.strokeBorder(
+                active ? palette.accentBlue.opacity(0.35) : palette.hairline,
+                lineWidth: VAURadius.hairline
+            )
         }
     }
 
@@ -614,21 +669,31 @@ public struct VoiceFeedbackView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        if !post.departmentNames.isEmpty || !post.topicNames.isEmpty {
+                        if !post.departmentNames.isEmpty {
                             HStack(spacing: VAUSpacing.xs) {
                                 if let firstDept = post.departmentNames.first {
-                                    StatusPill(firstDept, tone: .blue, compact: true)
+                                    StatusPill(firstDept, tone: .blue, compact: true, flexible: true)
                                 }
-                                if let firstTopic = post.topicNames.first {
-                                    StatusPill(firstTopic, tone: .neutral, compact: true)
-                                }
-                                let extra = max(0, post.departmentNames.count - 1) + max(0, post.topicNames.count - 1)
-                                if extra > 0 {
-                                    Text("+\(extra)")
+                                if post.departmentNames.count > 1 {
+                                    Text("+\(post.departmentNames.count - 1)")
                                         .vauTextStyle(.code)
                                         .foregroundStyle(palette.tertiaryInk)
+                                        .fixedSize()
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        if let firstTopic = post.topicNames.first, !firstTopic.isEmpty {
+                            HStack(spacing: 4) {
+                                Image(systemName: "tag")
+                                    .font(.system(size: 10, weight: .medium))
+                                Text(firstTopic)
+                                    .vauTextStyle(.timestamp)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            .foregroundStyle(palette.tertiaryInk)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -927,10 +992,10 @@ private struct VoiceThreadDetailSheet: View {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: VAUSpacing.xs) {
                                         ForEach(post.departmentNames, id: \.self) { name in
-                                            StatusPill(name, tone: .blue, compact: true)
+                                            StatusPill(name, tone: .blue, compact: true, flexible: true)
                                         }
                                         ForEach(post.topicNames, id: \.self) { name in
-                                            StatusPill(name, tone: .neutral, compact: true)
+                                            StatusPill(name, tone: .neutral, compact: true, flexible: true)
                                         }
                                     }
                                 }

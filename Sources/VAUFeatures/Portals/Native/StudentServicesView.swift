@@ -677,6 +677,8 @@ private struct StudentServiceDetailSheet: View {
     @State private var isLoading = true
     @State private var isSubmitting = false
     @State private var submitError: String?
+    @State private var showsApplicantEditor = false
+    @State private var showsGuideExpanded = false
     @State private var hapticTick = 0
 
     // Prefilled applicant info
@@ -735,18 +737,36 @@ private struct StudentServiceDetailSheet: View {
                             }
 
                             if let blockReason = schema.submitBlockReason, !blockReason.isEmpty, !schema.canSubmit {
+                                let isAuthBlock = blockReason.uppercased() == "AUTHENTICATION_REQUIRED"
                                 ObsidianCard(
                                     padding: VAUSpacing.sm,
                                     cornerRadius: VAURadius.control,
                                     elevated: true,
                                     borderColor: palette.warning.opacity(0.4)
                                 ) {
-                                    HStack(spacing: VAUSpacing.xs) {
-                                        Image(systemName: "info.circle.fill")
-                                            .foregroundStyle(palette.warning)
-                                        Text(blockReason)
-                                            .vauTextStyle(.footnote)
-                                            .foregroundStyle(palette.primaryInk)
+                                    VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                                        HStack(spacing: VAUSpacing.xs) {
+                                            Image(systemName: isAuthBlock ? "person.badge.key" : "info.circle.fill")
+                                                .foregroundStyle(palette.warning)
+                                            Text(StudentServicesPresentation.localizedBlockReason(blockReason, language: language))
+                                                .vauTextStyle(.footnote)
+                                                .foregroundStyle(palette.primaryInk)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        if isAuthBlock {
+                                            Button {
+                                                hapticTick += 1
+                                                Task { await loadInitialData(forceRefreshProfile: true) }
+                                            } label: {
+                                                Label(
+                                                    language == .en ? "Reconnect SSO Session" : "Kết nối lại phiên đăng nhập",
+                                                    systemImage: "arrow.clockwise"
+                                                )
+                                                .vauTextStyle(.footnoteMedium)
+                                                .foregroundStyle(palette.accentBlue)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
                                     }
                                 }
                             }
@@ -899,18 +919,36 @@ private struct StudentServiceDetailSheet: View {
 
     private func guideCard(_ guide: String) -> some View {
         ObsidianCard {
-            VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                Label(
-                    language == .en ? "Submission Guide" : "Hướng dẫn thực hiện",
-                    systemImage: "list.bullet.clipboard"
-                )
-                .vauTextStyle(.headline)
-                .foregroundStyle(palette.primaryInk)
+            if guide.count > 160 {
+                DisclosureGroup(isExpanded: $showsGuideExpanded) {
+                    Text(guide)
+                        .vauTextStyle(.footnote)
+                        .foregroundStyle(palette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, VAUSpacing.xs)
+                } label: {
+                    Label(
+                        language == .en ? "Submission Guide" : "Hướng dẫn thực hiện",
+                        systemImage: "list.bullet.clipboard"
+                    )
+                    .vauTextStyle(.headline)
+                    .foregroundStyle(palette.primaryInk)
+                }
+                .tint(palette.secondaryInk)
+            } else {
+                VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                    Label(
+                        language == .en ? "Submission Guide" : "Hướng dẫn thực hiện",
+                        systemImage: "list.bullet.clipboard"
+                    )
+                    .vauTextStyle(.headline)
+                    .foregroundStyle(palette.primaryInk)
 
-                Text(guide)
-                    .vauTextStyle(.footnote)
-                    .foregroundStyle(palette.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(guide)
+                        .vauTextStyle(.footnote)
+                        .foregroundStyle(palette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -919,44 +957,67 @@ private struct StudentServiceDetailSheet: View {
         VStack(alignment: .leading, spacing: VAUSpacing.md) {
             SectionHeader(language == .en ? "Online Submission" : "Nộp hồ sơ trực tuyến")
 
-            // 1. Applicant Info (auto-prefilled)
+            // 1. Applicant Info (compact summary when auto-prefilled; tap to edit)
             ObsidianCard {
                 VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                    HStack {
-                        Text(language == .en ? "Applicant Information" : "Thông tin sinh viên")
+                    HStack(spacing: VAUSpacing.xs) {
+                        Text(language == .en ? "Applicant" : "Thông tin sinh viên")
                             .vauTextStyle(.headline)
                             .foregroundStyle(palette.primaryInk)
-                        Spacer()
                         if !studentCode.isEmpty {
                             StatusPill(language == .en ? "Auto-filled" : "Tự điền", tone: .success, compact: true)
                         }
+                        Spacer()
+                        if !fullName.isEmpty && !email.isEmpty {
+                            Button {
+                                hapticTick += 1
+                                showsApplicantEditor.toggle()
+                            } label: {
+                                Text(showsApplicantEditor ? (language == .en ? "Done" : "Thu gọn") : (language == .en ? "Edit" : "Sửa"))
+                                    .vauTextStyle(.footnoteMedium)
+                                    .foregroundStyle(palette.accentBlue)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
 
-                    styledTextField(
-                        label: language == .en ? "Full Name *" : "Họ và tên *",
-                        placeholder: "Nguyễn Văn A",
-                        text: $fullName
-                    )
-                    styledTextField(
-                        label: language == .en ? "Student ID" : "Mã sinh viên",
-                        placeholder: "26...",
-                        text: $studentCode
-                    )
-                    styledTextField(
-                        label: "Email *",
-                        placeholder: "student@vau.edu.vn",
-                        text: $email
-                    )
-                    styledTextField(
-                        label: language == .en ? "Phone Number" : "Số điện thoại",
-                        placeholder: "09...",
-                        text: $phoneNumber
-                    )
-                    styledTextField(
-                        label: language == .en ? "Class" : "Lớp",
-                        placeholder: "26IT...",
-                        text: $className
-                    )
+                    if !showsApplicantEditor && !fullName.isEmpty && !email.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text([fullName, studentCode].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .vauTextStyle(.bodyMedium)
+                                .foregroundStyle(palette.primaryInk)
+                            Text([className, email, phoneNumber].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(2)
+                        }
+                    } else {
+                        styledTextField(
+                            label: language == .en ? "Full Name *" : "Họ và tên *",
+                            placeholder: "Nguyễn Văn A",
+                            text: $fullName
+                        )
+                        styledTextField(
+                            label: language == .en ? "Student ID" : "Mã sinh viên",
+                            placeholder: "26...",
+                            text: $studentCode
+                        )
+                        styledTextField(
+                            label: "Email *",
+                            placeholder: "student@vau.edu.vn",
+                            text: $email
+                        )
+                        styledTextField(
+                            label: language == .en ? "Phone Number" : "Số điện thoại",
+                            placeholder: "09...",
+                            text: $phoneNumber
+                        )
+                        styledTextField(
+                            label: language == .en ? "Class" : "Lớp",
+                            placeholder: "26IT...",
+                            text: $className
+                        )
+                    }
                 }
             }
 
@@ -1337,13 +1398,13 @@ private struct StudentServiceDetailSheet: View {
         }
     }
 
-    private func loadInitialData() async {
+    private func loadInitialData(forceRefreshProfile: Bool = false) async {
         isLoading = true
+        async let profileTask = store.loadProfilePrefill(force: forceRefreshProfile)
         async let schemaTask = store.loadFormSchema(for: service, language: language)
-        async let profileTask = store.loadProfilePrefill()
         async let lockersTask: Void = store.loadLockers()
 
-        let (fetchedSchema, profile, _) = await (schemaTask, profileTask, lockersTask)
+        let (profile, fetchedSchema, _) = await (profileTask, schemaTask, lockersTask)
         schema = fetchedSchema
         selectedDelivery = fetchedSchema.deliveryDefault ?? fetchedSchema.deliveryOptions.first?.code
 
@@ -2035,6 +2096,29 @@ private enum StudentServicesPresentation {
         case "REJECTED": language == .en ? "Rejected" : "Từ chối"
         case "CANCELLED", "CANCELED": language == .en ? "Cancelled" : "Đã hủy"
         default: status
+        }
+    }
+
+    static func localizedBlockReason(_ raw: String, language: AppLanguage) -> String {
+        switch raw.uppercased() {
+        case "AUTHENTICATION_REQUIRED":
+            language == .en
+                ? "Your service portal session needs to reconnect before submitting."
+                : "Phiên cổng dịch vụ cần được kết nối lại trước khi nộp hồ sơ."
+        case "FEATURE_UNDER_DEVELOPMENT":
+            language == .en
+                ? "This service is currently under development by VAU."
+                : "Thủ tục trực tuyến này đang được Nhà trường hoàn thiện."
+        case "QUOTA_EXCEEDED":
+            language == .en
+                ? "You have reached the active submission limit for this procedure."
+                : "Bạn đã đạt giới hạn số hồ sơ đang xử lý đồng thời cho thủ tục này."
+        case "SERVICE_CLOSED", "OUTSIDE_WINDOW":
+            language == .en
+                ? "This service is currently closed for new submissions."
+                : "Thủ tục này hiện đang tạm đóng tiếp nhận hồ sơ."
+        default:
+            raw
         }
     }
 

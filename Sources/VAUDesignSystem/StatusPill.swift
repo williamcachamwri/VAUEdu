@@ -54,22 +54,25 @@ public struct StatusPill: View {
     private let tone: StatusPillTone
     private let systemImage: String?
     private let compact: Bool
+    private let flexible: Bool
 
     public init(
         _ title: String,
         tone: StatusPillTone = .neutral,
         systemImage: String? = nil,
-        compact: Bool = false
+        compact: Bool = false,
+        flexible: Bool = false
     ) {
         self.title = title
         self.tone = tone
         self.systemImage = systemImage
         self.compact = compact
+        self.flexible = flexible
     }
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: compact ? 5 : 7, style: .continuous)
-        HStack(spacing: VAUSpacing.xxs) {
+        let base = HStack(spacing: VAUSpacing.xxs) {
             if let systemImage, !systemImage.isEmpty {
                 Image(systemName: systemImage)
                     .font(VAUType.footnoteMedium)
@@ -80,7 +83,8 @@ public struct StatusPill: View {
             Text(title)
                 .vauTextStyle(.footnoteMedium)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .truncationMode(.tail)
+                .minimumScaleFactor(flexible ? 1.0 : 0.85)
                 .allowsTightening(true)
         }
         .foregroundStyle(tone.foreground(in: palette))
@@ -90,6 +94,11 @@ public struct StatusPill: View {
         .overlay {
             shape.strokeBorder(tone.border(in: palette), lineWidth: VAURadius.hairline)
         }
-        .fixedSize(horizontal: true, vertical: false)
+
+        if flexible {
+            base
+        } else {
+            base.fixedSize(horizontal: true, vertical: false)
+        }
     }
 }

@@ -425,11 +425,13 @@ private nonisolated enum DirectPortalSSOExecutor {
             case .trainingDays:
                 return !lower.contains("sso_state") && !lower.contains("csrf")
             case .studentServices:
-                return !lower.contains("correlation")
-                    && !lower.contains("nonce")
-                    && !lower.contains("antiforgery")
-                    && !lower.contains("xsrf")
-                    && !lower.contains("csrf")
+                return lower == "vaa_psp_session"
+                    || (lower.contains("session")
+                        && !lower.contains("correlation")
+                        && !lower.contains("nonce")
+                        && !lower.contains("antiforgery")
+                        && !lower.contains("xsrf")
+                        && !lower.contains("csrf"))
             }
         }
         guard hasSessionCookie else { return nil }

@@ -283,4 +283,45 @@ struct VoiceAndServicesEndpointsTests {
 
         try await endpoints.cancelStudentServiceRequest(code: "DV-2026-001", reason: "Đổi nhu cầu")
     }
+
+    @Test func studentServiceFormSchemaSendsCookieAndRetriesOnAuthenticationRequired() async throws {
+        let mock = MockHTTPTransport()
+        actor RefreshCounter {
+            var refreshCalls = 0
+            func bump() -> Int { refreshCalls += 1; return refreshCalls }
+        }
+        let counter = RefreshCounter()
+
+        let endpoints = NativePortalEndpoints(
+            client: HTTPClient(transport: mock),
+            cookieProvider: { _, forceRefresh in
+                if forceRefresh {
+                    _ = await counter.bump()
+                    return "vaa_psp_session=fresh-token; XSRF-TOKEN=fresh-xsrf"
+                }
+                return "vaa_psp_session=stale-token"
+            }
+        )
+
+        await mock.setHandler { req in
+            guard req.url.path == "/api/public/service-catalog/services/transcript/form-schema" else {
+                return HTTPResponse(statusCode: 404, body: Data())
+            }
+            if req.headers["Cookie"]?.contains("fresh-token") == true {
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data(#"{"data":{"canSubmit":true,"submitBlockReason":null,"form":{"fields":[]}}}"#.utf8)
+                )
+            }
+            return HTTPResponse(
+                statusCode: 200,
+                body: Data(#"{"data":{"canSubmit":false,"submitBlockReason":"AUTHENTICATION_REQUIRED","form":{"fields":[]}}}"#.utf8)
+            )
+        }
+
+        let schema = await endpoints.fetchStudentServiceFormSchema(codeOrSlug: "transcript", language: .vi)
+        #expect(schema.canSubmit == true)
+        #expect(schema.submitBlockReason == nil)
+        #expect(await counter.refreshCalls == 1)
+    }
 }
