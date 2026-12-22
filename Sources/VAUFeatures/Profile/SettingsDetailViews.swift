@@ -59,12 +59,15 @@ public struct BellScheduleEditorView: View {
                                     )
                                     .vauTextStyle(.bodyMedium)
                                     .foregroundStyle(palette.primaryInk)
+                                    .lineLimit(1)
 
-                                    Spacer()
+                                    Spacer(minLength: VAUSpacing.xs)
 
                                     Text("\(slot.startText) - \(slot.endText)")
                                         .vauTextStyle(.code)
                                         .foregroundStyle(palette.accentBlue)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
 
                                     Image(systemName: "chevron.right")
                                         .font(VAUType.footnote)
@@ -89,6 +92,8 @@ public struct BellScheduleEditorView: View {
                             .font(VAUType.footnoteMedium)
                         Text(L10n.string("grade.what_if_reset", language: language))
                             .vauTextStyle(.subheadline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .foregroundStyle(palette.accentCopper)
                     .frame(maxWidth: .infinity)
@@ -191,9 +196,12 @@ public struct ReminderSettingsView: View {
                                     Text("\(minutes)")
                                         .vauTextStyle(.metricLarge)
                                         .foregroundStyle(isSelected ? palette.accentBlue : palette.primaryInk)
+                                        .lineLimit(1)
                                     Text(language == .en ? "min" : "phút")
                                         .vauTextStyle(.footnote)
                                         .foregroundStyle(palette.secondaryInk)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, VAUSpacing.sm)
@@ -274,6 +282,8 @@ private struct PeriodSlotEditSheet: View {
                 } label: {
                     Text(L10n.string("common.save", language: language))
                         .vauTextStyle(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, VAUSpacing.sm)

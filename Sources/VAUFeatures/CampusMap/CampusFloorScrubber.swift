@@ -37,6 +37,9 @@ public struct CampusFloorScrubber: View {
                         } label: {
                             Text(shortLabel(for: floorOption))
                                 .vauTextStyle(.code)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                                .allowsTightening(true)
                                 .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
                                 .frame(width: 44, height: rowHeight)
                                 .background(

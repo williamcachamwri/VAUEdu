@@ -68,28 +68,30 @@ public struct CampusDetailSheet: View {
             .joined(separator: " · ")
         )
 
-        HStack(spacing: VAUSpacing.xs) {
-            StatusPill(
-                language == .en ? room.floorDisplayEN : room.floorDisplayVI,
-                tone: .neutral,
-                systemImage: "square.stack.3d.up",
-                compact: true
-            )
-            if let stairID = room.stairID {
-                Button {
-                    if let stair = CampusCatalog.stair(code: stairID) {
-                        selectionHapticTick += 1
-                        controller.select(.stair(stair))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: VAUSpacing.xs) {
+                StatusPill(
+                    language == .en ? room.floorDisplayEN : room.floorDisplayVI,
+                    tone: .neutral,
+                    systemImage: "square.stack.3d.up",
+                    compact: true
+                )
+                if let stairID = room.stairID {
+                    Button {
+                        if let stair = CampusCatalog.stair(code: stairID) {
+                            selectionHapticTick += 1
+                            controller.select(.stair(stair))
+                        }
+                    } label: {
+                        StatusPill(
+                            language == .en ? "Stair \(stairID)" : "Cầu thang \(stairID)",
+                            tone: .warning,
+                            systemImage: "stairs",
+                            compact: true
+                        )
                     }
-                } label: {
-                    StatusPill(
-                        language == .en ? "Stair \(stairID)" : "Cầu thang \(stairID)",
-                        tone: .warning,
-                        systemImage: "stairs",
-                        compact: true
-                    )
+                    .buttonStyle(.obsidianPressable)
                 }
-                .buttonStyle(.obsidianPressable)
             }
         }
 
@@ -188,15 +190,17 @@ public struct CampusDetailSheet: View {
         if !buildingStairs.isEmpty {
             VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                 SectionHeader(language == .en ? "Staircases" : "Cầu thang kết nối")
-                HStack(spacing: VAUSpacing.xs) {
-                    ForEach(buildingStairs) { stair in
-                        Button {
-                            selectionHapticTick += 1
-                            controller.select(.stair(stair))
-                        } label: {
-                            StatusPill(stair.code, tone: .warning, systemImage: "stairs")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: VAUSpacing.xs) {
+                        ForEach(buildingStairs) { stair in
+                            Button {
+                                selectionHapticTick += 1
+                                controller.select(.stair(stair))
+                            } label: {
+                                StatusPill(stair.code, tone: .warning, systemImage: "stairs")
+                            }
+                            .buttonStyle(.obsidianPressable)
                         }
-                        .buttonStyle(.obsidianPressable)
                     }
                 }
             }
@@ -234,27 +238,29 @@ public struct CampusDetailSheet: View {
             subtitle: building?.name ?? stair.buildingID
         )
 
-        HStack(spacing: VAUSpacing.xs) {
-            StatusPill(
-                stair.shaft.isIndoor
-                    ? (language == .en ? "Indoor stair" : "Thang trong nhà")
-                    : (language == .en ? "Outdoor stair" : "Thang ngoài trời"),
-                tone: .neutral,
-                compact: true
-            )
-            StatusPill(
-                language == .en ? "\(stair.shaft.servedFloors) levels" : "\(stair.shaft.servedFloors) tầng",
-                tone: .blue,
-                compact: true
-            )
-            if let building {
-                Button {
-                    selectionHapticTick += 1
-                    controller.select(.building(building))
-                } label: {
-                    StatusPill(building.name, tone: .copper, compact: true)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: VAUSpacing.xs) {
+                StatusPill(
+                    stair.shaft.isIndoor
+                        ? (language == .en ? "Indoor stair" : "Thang trong nhà")
+                        : (language == .en ? "Outdoor stair" : "Thang ngoài trời"),
+                    tone: .neutral,
+                    compact: true
+                )
+                StatusPill(
+                    language == .en ? "\(stair.shaft.servedFloors) levels" : "\(stair.shaft.servedFloors) tầng",
+                    tone: .blue,
+                    compact: true
+                )
+                if let building {
+                    Button {
+                        selectionHapticTick += 1
+                        controller.select(.building(building))
+                    } label: {
+                        StatusPill(building.name, tone: .copper, compact: true)
+                    }
+                    .buttonStyle(.obsidianPressable)
                 }
-                .buttonStyle(.obsidianPressable)
             }
         }
 
@@ -333,6 +339,7 @@ public struct CampusDetailSheet: View {
                     .foregroundStyle(palette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Spacer(minLength: VAUSpacing.xs)
 
@@ -367,6 +374,8 @@ public struct CampusDetailSheet: View {
                             .vauTextStyle(.footnoteMedium)
                             .foregroundStyle(selected ? palette.accentBlue : palette.secondaryInk)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                            .allowsTightening(true)
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, VAUSpacing.xs)
                             .padding(.vertical, 9)
@@ -406,6 +415,8 @@ public struct CampusDetailSheet: View {
                     Text("\(meters) m")
                         .vauTextStyle(.metric)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Text("·")
                         .foregroundStyle(palette.tertiaryInk)
@@ -413,6 +424,8 @@ public struct CampusDetailSheet: View {
                     Text(etaText)
                         .vauTextStyle(.metricCompact)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer()
 
@@ -461,6 +474,9 @@ public struct CampusDetailSheet: View {
         } label: {
             Text(title)
                 .vauTextStyle(.footnoteMedium)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
                 .foregroundStyle(active ? palette.accentBlue : palette.secondaryInk)
                 .padding(.horizontal, VAUSpacing.sm)
                 .padding(.vertical, 7)
@@ -471,6 +487,7 @@ public struct CampusDetailSheet: View {
                         lineWidth: VAURadius.hairline
                     )
                 }
+                .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.obsidianPressable)
     }
@@ -518,6 +535,9 @@ public struct CampusDetailSheet: View {
                     .font(VAUType.subheadline.weight(.semibold))
                 Text(L10n.string("map.open_apple_maps", language: language))
                     .vauTextStyle(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .allowsTightening(true)
             }
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)

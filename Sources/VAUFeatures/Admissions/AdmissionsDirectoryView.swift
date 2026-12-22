@@ -161,9 +161,13 @@ public struct AdmissionsDirectoryView: View {
                                 .font(VAUType.footnoteMedium)
                             Text(L10n.string("admission.vr_tour_action", language: language))
                                 .vauTextStyle(.subheadline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                                .allowsTightening(true)
                         }
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
+                        .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 11)
                         .background(
                             palette.accentBlue,
@@ -181,9 +185,13 @@ public struct AdmissionsDirectoryView: View {
                                 .font(VAUType.footnoteMedium)
                             Text(L10n.string("admission.call_hotline", language: language))
                                 .vauTextStyle(.subheadline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                                .allowsTightening(true)
                         }
                         .foregroundStyle(palette.accentCopper)
                         .frame(maxWidth: .infinity)
+                        .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 11)
                         .background(palette.subtleCopperFill, in: shape)
                         .overlay {
@@ -234,11 +242,15 @@ public struct AdmissionsDirectoryView: View {
                         }
                         Text(language == .en ? "Open Onboarding" : "Mở cổng nhập học")
                             .vauTextStyle(.subheadline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .allowsTightening(true)
                     }
                     .foregroundStyle(palette.accentBlue)
                     .padding(.horizontal, VAUSpacing.md)
                     .padding(.vertical, VAUSpacing.xs)
                     .background(palette.subtleBlueFill, in: Capsule())
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
                 .disabled(isLaunchingOnboarding)
@@ -275,6 +287,9 @@ public struct AdmissionsDirectoryView: View {
         } label: {
             Text(title)
                 .vauTextStyle(.footnoteMedium)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
                 .foregroundStyle(selected ? palette.accentBlue : palette.secondaryInk)
                 .padding(.horizontal, VAUSpacing.sm)
                 .padding(.vertical, 7)
@@ -285,6 +300,7 @@ public struct AdmissionsDirectoryView: View {
                         lineWidth: VAURadius.hairline
                     )
                 }
+                .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.obsidianPressable)
     }
@@ -299,16 +315,19 @@ public struct AdmissionsDirectoryView: View {
             ObsidianCard(padding: VAUSpacing.md) {
                 VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                     HStack(spacing: VAUSpacing.xs) {
-                        StatusPill(program.code, tone: .blue, compact: true)
-                        StatusPill(program.degreeLevel, tone: .neutral, compact: true)
-                        if program.isFeatured {
-                            StatusPill(
-                                language == .en ? "Featured" : "Nổi bật",
-                                tone: .copper,
-                                compact: true
-                            )
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: VAUSpacing.xs) {
+                                StatusPill(program.code, tone: .blue, compact: true)
+                                StatusPill(program.degreeLevel, tone: .neutral, compact: true)
+                                if program.isFeatured {
+                                    StatusPill(
+                                        language == .en ? "Featured" : "Nổi bật",
+                                        tone: .copper,
+                                        compact: true
+                                    )
+                                }
+                            }
                         }
-                        Spacer()
                         Image(systemName: "arrow.up.right")
                             .font(VAUType.footnote)
                             .foregroundStyle(palette.tertiaryInk)
@@ -318,6 +337,7 @@ public struct AdmissionsDirectoryView: View {
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text(subtitle)
                         .vauTextStyle(.footnote)
@@ -368,10 +388,10 @@ public struct AdmissionsDirectoryView: View {
                     ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control) {
                         HStack(alignment: .top, spacing: VAUSpacing.sm) {
                             Image(systemName: value.symbolName)
-                                .font(VAUType.headline)
-                                .foregroundStyle(palette.accentBlue)
-                                .frame(width: 28, height: 28)
-                                .background(palette.subtleBlueFill, in: Circle())
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(palette.accentCopper)
+                                .frame(width: 24, height: 24, alignment: .center)
+                                .padding(.top, 1)
                                 .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -397,17 +417,20 @@ public struct AdmissionsDirectoryView: View {
 
             ObsidianCard {
                 VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                    HStack {
+                    HStack(spacing: VAUSpacing.xs) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(contact.hotlineDisplay)
                                 .vauTextStyle(.metricLarge)
                                 .foregroundStyle(palette.primaryInk)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.80)
                             Text(contact.email)
                                 .vauTextStyle(.footnote)
                                 .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.80)
                         }
-
-                        Spacer()
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         Button {
                             Task { await callHotlineOrCopy() }

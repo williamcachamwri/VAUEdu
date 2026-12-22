@@ -82,6 +82,9 @@ public struct CampusSearchSheet: View {
                                 .font(VAUType.footnoteMedium)
                             Text(shortCategoryTitle(category))
                                 .vauTextStyle(.footnoteMedium)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .allowsTightening(true)
                         }
                         .foregroundStyle(isActive ? palette.accentBlue : palette.secondaryInk)
                         .padding(.horizontal, VAUSpacing.sm)
@@ -93,6 +96,7 @@ public struct CampusSearchSheet: View {
                                 lineWidth: VAURadius.hairline
                             )
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.obsidianPressable)
                 }
@@ -110,6 +114,8 @@ public struct CampusSearchSheet: View {
                 HStack(spacing: VAUSpacing.sm) {
                     Text(result.badgeCode)
                         .vauTextStyle(.code)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .foregroundStyle(badgeTone(for: result).foreground(in: palette))
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 6)
@@ -118,18 +124,22 @@ public struct CampusSearchSheet: View {
                             badgeTone(for: result).background(in: palette),
                             in: RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
                         )
+                        .fixedSize(horizontal: true, vertical: false)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(result.title)
                             .vauTextStyle(.subheadline)
                             .foregroundStyle(palette.primaryInk)
                             .lineLimit(1)
+                            .truncationMode(.tail)
 
                         Text(language == .en ? result.subtitleEN : result.subtitleVI)
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Spacer(minLength: VAUSpacing.xs)
 

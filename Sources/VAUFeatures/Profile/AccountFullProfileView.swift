@@ -144,22 +144,29 @@ public struct AccountFullProfileView: View {
                     Text(summary.fullName)
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: VAUSpacing.xs) {
                         Text(summary.trimmedStudentCode)
                             .vauTextStyle(.code)
                             .foregroundStyle(palette.accentBlue)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Text("·")
                             .foregroundStyle(palette.tertiaryInk)
                         Text(summary.className)
                             .vauTextStyle(.footnoteMedium)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
 
                     Text(summary.faculty)
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
 
                 Spacer(minLength: 0)
@@ -186,11 +193,14 @@ public struct AccountFullProfileView: View {
     }
 
     private func fieldRow(_ field: ProfileFieldRow) -> some View {
-        HStack(alignment: .top, spacing: VAUSpacing.sm) {
+        HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.sm) {
             Text(field.label)
                 .vauTextStyle(.footnote)
                 .foregroundStyle(palette.secondaryInk)
-                .frame(minWidth: 112, alignment: .leading)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 96, maxWidth: 132, alignment: .leading)
 
             Spacer(minLength: VAUSpacing.xs)
 
@@ -202,6 +212,9 @@ public struct AccountFullProfileView: View {
                         Text(field.value)
                             .vauTextStyle(field.monospaced ? .code : .subheadline)
                             .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .truncationMode(.middle)
                             .multilineTextAlignment(.trailing)
                         Image(systemName: "doc.on.doc")
                             .font(.system(size: 12))
@@ -214,6 +227,7 @@ public struct AccountFullProfileView: View {
                     .vauTextStyle(field.monospaced ? .code : .subheadline)
                     .foregroundStyle(palette.primaryInk)
                     .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, VAUSpacing.md)
@@ -246,11 +260,15 @@ public struct AccountFullProfileView: View {
                                     Text(member.fullName)
                                         .vauTextStyle(.bodyMedium)
                                         .foregroundStyle(palette.primaryInk)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
                                     Spacer(minLength: VAUSpacing.xs)
                                     if let year = member.yearOfBirth, !year.isEmpty {
                                         Text(year)
                                             .vauTextStyle(.code)
                                             .foregroundStyle(palette.secondaryInk)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                     }
                                 }
 
@@ -259,6 +277,8 @@ public struct AccountFullProfileView: View {
                                         Text(occupation)
                                             .vauTextStyle(.footnote)
                                             .foregroundStyle(palette.secondaryInk)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                     }
 
                                     Spacer(minLength: VAUSpacing.xs)
@@ -271,10 +291,12 @@ public struct AccountFullProfileView: View {
                                                 Text(phone)
                                                     .vauTextStyle(.code)
                                                     .foregroundStyle(palette.accentBlue)
+                                                    .lineLimit(1)
                                                 Image(systemName: "doc.on.doc")
                                                     .font(.system(size: 11))
                                                     .foregroundStyle(palette.accentBlue)
                                             }
+                                            .fixedSize(horizontal: true, vertical: false)
                                         }
                                         .buttonStyle(.plain)
                                     }

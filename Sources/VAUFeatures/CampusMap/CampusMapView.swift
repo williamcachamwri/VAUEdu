@@ -159,10 +159,12 @@ public struct CampusMapView<Scene3DContent: View>: View {
                 } label: {
                     Text(campus == .cs1 ? "CS1" : "CS2")
                         .vauTextStyle(.code)
+                        .lineLimit(1)
                         .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
                         .padding(.horizontal, 11)
                         .frame(height: 32)
                         .background(isSelected ? palette.accentBlue : Color.clear, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
@@ -187,10 +189,12 @@ public struct CampusMapView<Scene3DContent: View>: View {
                 } label: {
                     Text(L10n.string(mode == .threeD ? "map.mode_3d" : "map.mode_2d", language: language))
                         .vauTextStyle(.code)
+                        .lineLimit(1)
                         .foregroundStyle(isSelected ? Color.white : palette.primaryInk)
                         .padding(.horizontal, 10)
                         .frame(height: 32)
                         .background(isSelected ? palette.accentCopper : Color.clear, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
             }
@@ -213,6 +217,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
                 Text(message)
                     .vauTextStyle(.footnote)
                     .foregroundStyle(palette.primaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: VAUSpacing.xs)
                 Button {
                     roomNotFoundMessage = nil

@@ -97,10 +97,13 @@ public struct ExternalPortalFallbackView: View {
                     Button(action: onOpenInSafari) {
                         Text(language == .en ? "Open in Safari" : "Mở trong Safari")
                             .vauTextStyle(.subheadline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .foregroundStyle(palette.accentBlue)
                             .padding(.horizontal, VAUSpacing.md)
                             .padding(.vertical, VAUSpacing.xs)
                             .background(palette.subtleBlueFill, in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.obsidianPressable)
                 }
@@ -245,10 +248,13 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                         } label: {
                             Text(language == .en ? "Open in Safari" : "Mở trong Safari")
                                 .vauTextStyle(.footnoteMedium)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(palette.accentBlue)
                                 .padding(.horizontal, VAUSpacing.md)
                                 .padding(.vertical, VAUSpacing.xs)
                                 .background(palette.subtleBlueFill, in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .buttonStyle(.obsidianPressable)
                     }
@@ -400,6 +406,8 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                 } label: {
                     Text(L10n.string("common.confirm", language: language))
                         .vauTextStyle(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, VAUSpacing.sm)

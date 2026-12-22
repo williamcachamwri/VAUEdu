@@ -106,6 +106,8 @@ public struct PersonalTabView: View {
                             .vauTextStyle(.headline)
                             .foregroundStyle(palette.primaryInk)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .allowsTightening(true)
 
                         StatusPill(
                             L10n.string(store.isDemoMode ? "common.demo_badge" : "common.live_badge", language: language),
@@ -119,17 +121,22 @@ public struct PersonalTabView: View {
                             Text(summary.trimmedStudentCode)
                                 .vauTextStyle(.code)
                                 .foregroundStyle(palette.accentBlue)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             Text("·")
                                 .foregroundStyle(palette.tertiaryInk)
                             Text(summary.className)
                                 .vauTextStyle(.footnoteMedium)
                                 .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
 
                         Text(summary.major)
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
 
@@ -342,6 +349,9 @@ public struct PersonalTabView: View {
                             )
                             .vauTextStyle(.subheadline)
                             .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .allowsTightening(true)
 
                             Spacer()
 
@@ -434,16 +444,21 @@ public struct PersonalTabView: View {
                                 Text(L10n.string("common.clear_cache", language: language))
                                     .vauTextStyle(.subheadline)
                                     .foregroundStyle(palette.primaryInk)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.84)
                                 Text(L10n.string("common.clear_cache_sub", language: language))
                                     .vauTextStyle(.footnote)
                                     .foregroundStyle(palette.secondaryInk)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                             }
-
-                            Spacer()
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                             Text(store.formattedCacheSize)
                                 .vauTextStyle(.code)
                                 .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, VAUSpacing.md)
                         .padding(.vertical, VAUSpacing.sm)
@@ -483,6 +498,8 @@ public struct PersonalTabView: View {
                 Text(L10n.string("brand.school_name", language: language))
                     .vauTextStyle(.footnoteMedium)
                     .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
             Text(store.appVersionDisplay)
                 .vauTextStyle(.timestamp)
@@ -507,6 +524,9 @@ public struct PersonalTabView: View {
                 Text(title)
                     .vauTextStyle(.subheadline)
                     .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .allowsTightening(true)
 
                 Spacer()
 
@@ -534,10 +554,16 @@ public struct PersonalTabView: View {
             Text(title)
                 .vauTextStyle(.subheadline)
                 .foregroundStyle(palette.primaryInk)
-            Spacer()
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
+            Spacer(minLength: VAUSpacing.xs)
             Text(trailing)
                 .vauTextStyle(.footnote)
                 .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.80)
+                .fixedSize(horizontal: true, vertical: false)
             Image(systemName: "chevron.right")
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.tertiaryInk)
@@ -564,15 +590,12 @@ public struct PersonalTabView: View {
     }
 
     private func iconBadge(symbol: String, tint: Color) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
-                .fill(tint.opacity(palette.isDark ? 0.16 : 0.11))
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(tint)
-        }
-        .frame(width: 28, height: 28)
-        .accessibilityHidden(true)
+        let resolvedTint = tint == palette.danger || tint == palette.accentCopper ? tint : palette.secondaryInk
+        return Image(systemName: symbol)
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(resolvedTint)
+            .frame(width: 24, height: 24, alignment: .center)
+            .accessibilityHidden(true)
     }
 
     private func initials(from fullName: String) -> String {
