@@ -46,6 +46,57 @@ nonisolated struct TornPaper: Shape {
     }
 }
 
+/// Shared by the student ID and the login pass. Keep each screen's controls
+/// and gesture handling outside the moving paper.
+struct TicketStubMotion: ViewModifier, Animatable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var progress: CGFloat
+    var release: CGFloat
+    let width: CGFloat
+    let radius: CGFloat
+    let ink: Color
+    let paper: Color
+
+    nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(progress, release) }
+        set { progress = newValue.first; release = newValue.second }
+    }
+
+    func body(content: Content) -> some View {
+        // The last fibers part before the stub falls. A tap traverses the
+        // same moving hinge as a drag, instead of fading the button in place.
+        let fall = min(1, max(0, (release - 0.42) / 0.58))
+        let amount = min(1, abs(progress) + 0.45 * sin(.pi * release))
+        let direction: CGFloat = progress >= 0 ? 1 : -1
+        let hinge = UnitPoint(x: progress >= 0 ? amount : 1 - amount, y: 0)
+        content
+            .clipShape(TornPaper(stub: true, fray: min(1, amount * 4)))
+            .clipShape(.rect(bottomLeadingRadius: radius, bottomTrailingRadius: radius))
+            .overlay(alignment: .top) {
+                Image(systemName: "scissors")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(ink)
+                    .frame(width: 30, height: 20)
+                    .background(paper, in: Capsule())
+                    .offset(x: reduceMotion ? 0 : direction * amount * width * 0.38, y: -10)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.12 * amount), .white.opacity(0.32 * amount), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 52)
+                    .offset(x: width * (hinge.x - 0.5))
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.18 * amount), radius: 12 * amount, y: 9 * amount)
+            .rotation3DEffect(.degrees(reduceMotion ? 0 : -24 * amount), axis: (1, 0, 0),
+                              anchor: .top, perspective: 0.42)
+            .rotationEffect(.degrees(reduceMotion ? 0 : -direction * (10 * amount + 12 * fall)), anchor: hinge)
+            .offset(x: reduceMotion ? 0 : progress * (4 + 38 * fall),
+                    y: reduceMotion ? 0 : amount * 8 + 122 * fall * fall)
+            .opacity(1 - fall * fall)
+    }
+}
+
 struct TearableTicket<Body: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.28))) private var pull: CGFloat = 0
@@ -70,33 +121,9 @@ struct TearableTicket<Body: View>: View {
                 .rotation3DEffect(.degrees(reduceMotion ? 0 : -2.5 * amount), axis: (1, 0, 0), anchor: .top)
             GeometryReader { proxy in
                 let width = proxy.size.width
-                let direction: CGFloat = progress >= 0 ? 1 : -1
-                let hinge = UnitPoint(x: progress >= 0 ? amount : 1 - amount, y: 0)
                 StudentBarcode(code: code)
-                    .clipShape(TornPaper(stub: true, fray: min(1, amount * 4)))
-                    .clipShape(.rect(bottomLeadingRadius: 20, bottomTrailingRadius: 20))
-                    .overlay(alignment: .top) {
-                        Image(systemName: "scissors")
-                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(PassPrint.blue)
-                            .frame(width: 30, height: 20)
-                            .background(.white, in: Capsule())
-                            .offset(x: reduceMotion ? 0 : progress * width * 0.38, y: -10)
-                            .accessibilityHidden(true)
-                    }
-                    .overlay {
-                        LinearGradient(colors: [.clear, .black.opacity(0.12 * amount), .white.opacity(0.32 * amount), .clear],
-                                       startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 52)
-                            .offset(x: width * (hinge.x - 0.5))
-                            .allowsHitTesting(false)
-                    }
-                    .shadow(color: .black.opacity(0.18 * amount), radius: 12 * amount, y: 9 * amount)
-                    .rotation3DEffect(.degrees(reduceMotion ? 0 : -24 * amount), axis: (1, 0, 0),
-                                      anchor: .top, perspective: 0.42)
-                    .rotationEffect(.degrees(reduceMotion ? 0 : -direction * (detached ? 22 : 10 * amount)), anchor: hinge)
-                    .offset(x: reduceMotion ? 0 : progress * (detached ? 42 : 4),
-                            y: reduceMotion ? 0 : detached ? 130 : amount * 8)
-                    .opacity(detached ? 0 : 1)
+                    .modifier(TicketStubMotion(progress: progress, release: detached ? 1 : 0,
+                                               width: width, radius: 20, ink: PassPrint.blue, paper: .white))
                     .contentShape(Rectangle())
                     .highPriorityGesture(drag(width: width), including: flipped || detached ? .none : .all)
             }
