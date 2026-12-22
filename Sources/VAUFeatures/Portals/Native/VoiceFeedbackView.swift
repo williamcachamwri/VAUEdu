@@ -268,26 +268,34 @@ public struct VoiceFeedbackView: View {
     public var body: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        FlightHeading(
-                            language == .en ? "Your Voice" : "Tiếng nói của bạn",
-                            symbol: "megaphone"
-                        )
-                        telemetrySubtitle
+                LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                    FlightHeading(
+                        language == .en ? "Your Voice" : "Tiếng nói của bạn",
+                        symbol: "megaphone"
+                    )
+
+                    weeklyTelemetryStrip
+                        .vauEntrance(visible: hasAppeared, index: 0)
+
+                    FlightSelector(VoiceReplyFilter.allCases, value: $store.selectedReplyFilter) { filter in
+                        filter.title(language: language)
                     }
-                    .vauEntrance(visible: hasAppeared, index: 0)
+                    .onChange(of: store.selectedReplyFilter) { _, _ in
+                        hapticTick += 1
+                        Task { await store.reloadForum() }
+                    }
+                    .vauEntrance(visible: hasAppeared, index: 1)
 
-                    inlineSearchField
-                        .vauEntrance(visible: hasAppeared, index: 1)
-
-                    filterControls
-                        .vauEntrance(visible: hasAppeared, index: 2)
+                    VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                        inlineSearchField
+                        filterDropdownRow
+                    }
+                    .vauEntrance(visible: hasAppeared, index: 2)
 
                     forumContent
                 }
                 .padding(.horizontal, VAUSpacing.screenHorizontal)
-                .padding(.vertical, VAUSpacing.sm)
+                .padding(.vertical, VAUSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -381,22 +389,37 @@ public struct VoiceFeedbackView: View {
         #endif
     }
 
-    private var telemetrySubtitle: some View {
-        HStack(spacing: 6) {
-            Text("\(store.totalCount) \(language == .en ? "posts" : "góp ý")")
-                .foregroundStyle(palette.secondaryInk)
-            Text("·")
-                .foregroundStyle(palette.tertiaryInk)
-            Text("\(store.sidebar.weekNewCount) \(language == .en ? "this week" : "tuần này")")
-                .foregroundStyle(palette.accentCopper)
-            Text("·")
-                .foregroundStyle(palette.tertiaryInk)
-            Text("\(Int(store.sidebar.weekResponseRate.rounded()))% \(language == .en ? "replied" : "phản hồi")")
-                .foregroundStyle(palette.success)
-        }
-        .vauTextStyle(.footnote)
-        .lineLimit(1)
-        .minimumScaleFactor(0.85)
+    private var weeklyTelemetryStrip: some View {
+        MetricStrip(
+            items: [
+                MetricTileItem(
+                    id: "voice-total",
+                    label: language == .en ? "Total" : "Tổng",
+                    value: store.totalCount.formatted(),
+                    tone: .blue
+                ),
+                MetricTileItem(
+                    id: "voice-week",
+                    label: language == .en ? "This Week" : "Trong tuần",
+                    value: store.sidebar.weekNewCount.formatted(),
+                    tone: .copper
+                ),
+                MetricTileItem(
+                    id: "voice-replied",
+                    label: language == .en ? "Replied" : "Đã trả lời",
+                    value: store.sidebar.weekRespondedCount.formatted(),
+                    tone: .blue
+                ),
+                MetricTileItem(
+                    id: "voice-rate",
+                    label: language == .en ? "Rate" : "Tỉ lệ",
+                    value: "\(Int(store.sidebar.weekResponseRate.rounded()))%",
+                    tone: .success
+                ),
+            ],
+            style: .dividedCard,
+            compact: true
+        )
     }
 
     private var inlineSearchField: some View {
@@ -424,7 +447,7 @@ public struct VoiceFeedbackView: View {
             }
         }
         .padding(.horizontal, VAUSpacing.sm)
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
         .background(palette.elevatedSurface, in: shape)
         .overlay { shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
     }
@@ -440,18 +463,19 @@ public struct VoiceFeedbackView: View {
         return store.topics.first(where: { $0.id == id })?.name
     }
 
-    private var filterControls: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-            FlightSelector(VoiceReplyFilter.allCases, value: $store.selectedReplyFilter) { filter in
-                filter.title(language: language)
-            }
-            .onChange(of: store.selectedReplyFilter) { _, _ in
-                hapticTick += 1
-                Task { await store.reloadForum() }
-            }
+    private var trendingCountByID: [String: Int] {
+        Dictionary(store.sidebar.trending.map { ($0.id, $0.count) }, uniquingKeysWith: { first, _ in first })
+    }
 
-            HStack(spacing: VAUSpacing.xs) {
-                Menu {
+    private var filterDropdownRow: some View {
+        let counts = trendingCountByID
+        let allDepts = store.departments.isEmpty
+            ? store.departmentRailItems.map { PortalDepartment(id: $0.id, name: $0.name) }
+            : store.departments
+
+        return HStack(spacing: VAUSpacing.xs) {
+            Menu {
+                Section(language == .en ? "Department" : "Lọc theo phòng ban") {
                     Button {
                         hapticTick += 1
                         store.selectedDepartmentID = nil
@@ -464,29 +488,35 @@ public struct VoiceFeedbackView: View {
                         }
                     }
 
-                    ForEach(store.departments.isEmpty ? store.departmentRailItems.map { PortalDepartment(id: $0.id, name: $0.name) } : store.departments) { dept in
+                    ForEach(allDepts) { dept in
+                        let suffix = counts[dept.id].map { " (\($0))" } ?? ""
                         Button {
                             hapticTick += 1
                             store.selectedDepartmentID = dept.id
                             Task { await store.reloadForum() }
                         } label: {
                             if store.selectedDepartmentID == dept.id {
-                                Label(dept.name, systemImage: "checkmark")
+                                Label("\(dept.name)\(suffix)", systemImage: "checkmark")
                             } else {
-                                Text(dept.name)
+                                Text("\(dept.name)\(suffix)")
                             }
                         }
                     }
-                } label: {
-                    filterMenuPill(
-                        title: selectedDepartmentName ?? (language == .en ? "Department" : "Phòng ban"),
-                        systemImage: "building.2",
-                        active: store.selectedDepartmentID != nil
-                    )
                 }
+            } label: {
+                filterDropdownCard(
+                    eyebrow: language == .en ? "Department" : "Phòng ban",
+                    value: selectedDepartmentName ?? (language == .en ? "All" : "Tất cả"),
+                    systemImage: "building.2",
+                    accent: palette.accentBlue,
+                    active: store.selectedDepartmentID != nil
+                )
+            }
+            .buttonStyle(.plain)
 
-                if !store.topics.isEmpty {
-                    Menu {
+            if !store.topics.isEmpty {
+                Menu {
+                    Section(language == .en ? "Topic" : "Lọc theo chủ đề") {
                         Button {
                             hapticTick += 1
                             store.selectedTopicID = nil
@@ -500,79 +530,105 @@ public struct VoiceFeedbackView: View {
                         }
 
                         ForEach(store.topics) { topic in
+                            let suffix = counts[topic.id].map { " (\($0))" } ?? ""
                             Button {
                                 hapticTick += 1
                                 store.selectedTopicID = topic.id
                                 Task { await store.reloadForum() }
                             } label: {
                                 if store.selectedTopicID == topic.id {
-                                    Label(topic.name, systemImage: "checkmark")
+                                    Label("\(topic.name)\(suffix)", systemImage: "checkmark")
                                 } else {
-                                    Text(topic.name)
+                                    Text("\(topic.name)\(suffix)")
                                 }
                             }
                         }
-                    } label: {
-                        filterMenuPill(
-                            title: selectedTopicName ?? (language == .en ? "Topic" : "Chủ đề"),
-                            systemImage: "tag",
-                            active: store.selectedTopicID != nil
-                        )
                     }
+                } label: {
+                    filterDropdownCard(
+                        eyebrow: language == .en ? "Topic" : "Chủ đề",
+                        value: selectedTopicName ?? (language == .en ? "All" : "Tất cả"),
+                        systemImage: "tag",
+                        accent: palette.accentCopper,
+                        active: store.selectedTopicID != nil
+                    )
                 }
-
-                if store.hasActiveFilters {
-                    Button {
-                        hapticTick += 1
-                        store.searchQuery = ""
-                        store.selectedDepartmentID = nil
-                        store.selectedTopicID = nil
-                        store.selectedReplyFilter = .all
-                        Task { await store.reloadForum() }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.secondaryInk)
-                            .frame(width: 34, height: 34)
-                            .background(palette.elevatedSurface, in: Circle())
-                            .overlay { Circle().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(language == .en ? "Clear filters" : "Xóa bộ lọc")
-                }
+                .buttonStyle(.plain)
             }
-            .frame(maxWidth: .infinity)
+
+            if store.selectedDepartmentID != nil || store.selectedTopicID != nil {
+                Button {
+                    hapticTick += 1
+                    store.selectedDepartmentID = nil
+                    store.selectedTopicID = nil
+                    Task { await store.reloadForum() }
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.secondaryInk)
+                        .frame(width: 42, height: 48)
+                        .background(palette.surface, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                        }
+                }
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(language == .en ? "Reset filters" : "Đặt lại bộ lọc")
+            }
         }
+        .frame(maxWidth: .infinity)
     }
 
-    private func filterMenuPill(title: String, systemImage: String, active: Bool) -> some View {
+    private func filterDropdownCard(
+        eyebrow: String,
+        value: String,
+        systemImage: String,
+        accent: Color,
+        active: Bool
+    ) -> some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-        return HStack(spacing: 5) {
+        return HStack(spacing: VAUSpacing.xs) {
             Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .medium))
-            Text(title)
-                .vauTextStyle(.footnoteMedium)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 2)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(active ? accent : palette.secondaryInk)
+                .frame(width: 28, height: 28)
+                .background(
+                    (active ? accent.opacity(0.16) : palette.elevatedSurface),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(eyebrow)
+                    .vauTextStyle(.timestamp)
+                    .foregroundStyle(active ? accent : palette.tertiaryInk)
+                    .lineLimit(1)
+                Text(value)
+                    .vauTextStyle(.footnoteMedium)
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
             Image(systemName: "chevron.up.chevron.down")
                 .font(.system(size: 10, weight: .semibold))
-                .opacity(0.65)
+                .foregroundStyle(active ? accent : palette.tertiaryInk)
         }
-        .foregroundStyle(active ? palette.accentBlue : palette.secondaryInk)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .background(
-            active ? palette.accentBlue.opacity(0.12) : palette.elevatedSurface,
+            active ? accent.opacity(0.08) : palette.surface,
             in: shape
         )
         .overlay {
             shape.strokeBorder(
-                active ? palette.accentBlue.opacity(0.35) : palette.hairline,
-                lineWidth: VAURadius.hairline
+                active ? accent.opacity(0.4) : palette.hairline,
+                lineWidth: active ? 1 : VAURadius.hairline
             )
         }
+        .contentShape(shape)
     }
 
     @ViewBuilder
