@@ -102,6 +102,7 @@ public enum AppRoute: Codable, Hashable, Sendable {
     case semesterGrades(semesterID: String)
     case gpaWhatIf
     case attendance
+    case surveys
     case tuition
     case news
     case newsDetail(articleID: String)
@@ -246,10 +247,31 @@ public protocol StudentDataRepository: Sendable {
     ) async throws -> Bool
 
     func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool
+
+    func fetchSurveys(status: SurveyListStatus) async throws -> [SurveySummary]
+    func fetchSurveyDetail(id: Int, scopeID: Int?) async throws -> SurveyDetail
+    func saveSurveyDraft(id: Int, scopeID: Int?, answers: [SurveyAnswerInput]) async throws
+    func submitSurvey(id: Int, scopeID: Int?, answers: [SurveyAnswerInput]) async throws
 }
 
 public extension StudentDataRepository {
     func warmLibrarySession() async {}
+
+    func fetchSurveys(status: SurveyListStatus) async throws -> [SurveySummary] {
+        []
+    }
+
+    func fetchSurveyDetail(id: Int, scopeID: Int?) async throws -> SurveyDetail {
+        throw AuthError.sessionExpired("Survey endpoint unavailable")
+    }
+
+    func saveSurveyDraft(id: Int, scopeID: Int?, answers: [SurveyAnswerInput]) async throws {
+        throw AuthError.sessionExpired("Survey endpoint unavailable")
+    }
+
+    func submitSurvey(id: Int, scopeID: Int?, answers: [SurveyAnswerInput]) async throws {
+        throw AuthError.sessionExpired("Survey endpoint unavailable")
+    }
 
     func cachedLibraryPDFURL(bookID: String) async -> URL? {
         nil

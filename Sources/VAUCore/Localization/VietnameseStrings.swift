@@ -132,6 +132,7 @@ public enum VietnameseStrings: Sendable {
         "home.view_all": "Xem tất cả",
         "home.utility_grades": "Kết quả học tập",
         "home.utility_attendance": "Điểm danh",
+        "home.utility_surveys": "Khảo sát",
         "home.utility_tuition": "Học phí",
         "home.utility_campus_map": "Bản đồ",
         "home.utility_library": "Thư viện số",

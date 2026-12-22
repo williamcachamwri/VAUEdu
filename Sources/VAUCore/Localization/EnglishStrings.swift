@@ -132,6 +132,7 @@ public enum EnglishStrings: Sendable {
         "home.view_all": "View All",
         "home.utility_grades": "Grades",
         "home.utility_attendance": "Attendance",
+        "home.utility_surveys": "Surveys",
         "home.utility_tuition": "Tuition",
         "home.utility_campus_map": "Map",
         "home.utility_library": "Library",

@@ -20,6 +20,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
     public let newsEndpoints: NewsEndpoints
     public let libraryEndpoints: LibraryEndpoints
     public let admissionEndpoints: AdmissionEndpoints
+    public let surveyEndpoints: SurveyEndpoints
 
     public init(
         environment: AppEnvironment = .production,
@@ -49,6 +50,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
             libraryCookieProvider: libraryCookieProvider
         )
         self.admissionEndpoints = AdmissionEndpoints(environment: environment, client: authenticatedClient)
+        self.surveyEndpoints = SurveyEndpoints(environment: environment, client: authenticatedClient)
     }
 
     public func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
@@ -275,6 +277,22 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
 
     public func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool {
         try await admissionEndpoints.verifyEligibility(encryptedStudentCode: encryptedStudentCode)
+    }
+
+    public func fetchSurveys(status: SurveyListStatus) async throws -> [SurveySummary] {
+        try await surveyEndpoints.fetchSurveys(status: status)
+    }
+
+    public func fetchSurveyDetail(id: Int, scopeID: Int?) async throws -> SurveyDetail {
+        try await surveyEndpoints.fetchSurveyDetail(id: id, scopeID: scopeID)
+    }
+
+    public func saveSurveyDraft(id: Int, scopeID: Int?, answers: [SurveyAnswerInput]) async throws {
+        try await surveyEndpoints.saveDraft(id: id, scopeID: scopeID, answers: answers)
+    }
+
+    public func submitSurvey(id: Int, scopeID: Int?, answers: [SurveyAnswerInput]) async throws {
+        try await surveyEndpoints.submitSurvey(id: id, scopeID: scopeID, answers: answers)
     }
 
     public func clearCache() async throws {

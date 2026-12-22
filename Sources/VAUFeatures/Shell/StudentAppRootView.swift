@@ -18,6 +18,7 @@ public struct StudentAppRootView<
 
     @State private var gradesStore: GradesStore
     @State private var attendanceStore: AttendanceStore
+    @State private var surveysStore: SurveyStore
     @State private var tuitionStore: TuitionStore
     @State private var newsStore: NewsStore
     @State private var libraryStore: LibraryStore
@@ -46,6 +47,7 @@ public struct StudentAppRootView<
 
         self._gradesStore = State(initialValue: GradesStore(repository: repository))
         self._attendanceStore = State(initialValue: AttendanceStore(repository: repository))
+        self._surveysStore = State(initialValue: SurveyStore(repository: repository))
         self._tuitionStore = State(
             initialValue: TuitionStore(repository: repository, studentCode: studentCode)
         )
@@ -148,6 +150,12 @@ public struct StudentAppRootView<
         case .attendance:
             AttendanceHistoryView(
                 store: attendanceStore,
+                language: sessionStore.language
+            )
+
+        case .surveys:
+            SurveysView(
+                store: surveysStore,
                 language: sessionStore.language
             )
 
@@ -351,6 +359,7 @@ public struct StudentAppRootView<
 
         gradesStore = GradesStore(repository: repository)
         attendanceStore = AttendanceStore(repository: repository)
+        surveysStore = SurveyStore(repository: repository)
         tuitionStore = TuitionStore(repository: repository, studentCode: studentCode)
         newsStore = NewsStore(
             repository: repository,

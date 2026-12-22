@@ -68,6 +68,11 @@ public struct HomeView: View {
                     liveClassSection
                         .vauEntrance(visible: hasAppeared, index: 1)
 
+                    if homeStore.pendingSurveysCount > 0 {
+                        pendingSurveyCallout
+                            .vauEntrance(visible: hasAppeared, index: 2)
+                    }
+
                     utilitiesSection
                         .vauEntrance(visible: hasAppeared, index: 2)
 
@@ -266,6 +271,48 @@ public struct HomeView: View {
         #else
         passView
         #endif
+    }
+
+    private var pendingSurveyCallout: some View {
+        Button {
+            router.openRoute(.surveys)
+        } label: {
+            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                HStack(spacing: VAUSpacing.sm) {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(palette.accentCopper)
+                        .frame(width: 34, height: 34)
+                        .background(palette.accentCopper.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(
+                            sessionStore.language == .en
+                                ? "\(homeStore.pendingSurveysCount) Pending Survey\(homeStore.pendingSurveysCount == 1 ? "" : "s")"
+                                : "Còn \(homeStore.pendingSurveysCount) phiếu khảo sát chưa làm"
+                        )
+                        .vauTextStyle(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(palette.primaryInk)
+
+                        Text(
+                            sessionStore.language == .en
+                                ? "Tap to fill or auto-complete now"
+                                : "Chạm để điền hoặc tự động làm ngay"
+                        )
+                        .vauTextStyle(.footnote)
+                        .foregroundStyle(palette.secondaryInk)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "arrow.up.right")
+                        .font(VAUType.footnote)
+                        .foregroundStyle(palette.accentCopper)
+                }
+            }
+        }
+        .buttonStyle(.obsidianPressable)
     }
 
     private var utilitiesSection: some View {

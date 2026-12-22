@@ -15,6 +15,7 @@ public final class HomeStore {
     public private(set) var avatarData: Data?
     public private(set) var scheduleEntries: [ScheduleEntry] = []
     public private(set) var latestNotices: [NewsArticleSummary] = []
+    public private(set) var pendingSurveysCount: Int = 0
     public private(set) var liveStatus: LiveClassStatus = .noClassesToday
     public private(set) var staleCachedAt: Date?
     public private(set) var isLoading: Bool = false
@@ -57,12 +58,16 @@ public final class HomeStore {
         async let newsResult = capture {
             try await repository.fetchNewsPage(pageNumber: 1, pageSize: 3, categoryID: nil, search: nil)
         }
+        async let pendingSurveysResult = capture {
+            try await repository.fetchSurveys(status: .pending)
+        }
 
         let profileOutcome = await profileResult
         let avatarOutcome = await avatarResult
         let lessonsOutcome = await lessonsResult
         let examsOutcome = await examsResult
         let newsOutcome = await newsResult
+        let pendingSurveysOutcome = await pendingSurveysResult
 
         var staleDates: [Date] = []
         var succeededCount = 0
@@ -113,6 +118,10 @@ public final class HomeStore {
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
+        if case let .success(pending) = pendingSurveysOutcome {
+            pendingSurveysCount = pending.count
+        }
+
         if succeededCount == 0 {
             Self.logger.error("All Home data fetches failed")
             if summaryProfile == nil && scheduleEntries.isEmpty && latestNotices.isEmpty {
@@ -148,6 +157,7 @@ public final class HomeStore {
         cachedExams = []
         scheduleEntries = []
         latestNotices = []
+        pendingSurveysCount = 0
         liveStatus = .noClassesToday
         staleCachedAt = nil
         errorMessage = nil
