@@ -245,6 +245,33 @@ public protocol StudentDataRepository: Sendable {
     func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool
 }
 
+public extension StudentDataRepository {
+    func warmLibrarySession() async {}
+
+    func cachedLibraryPDFURL(bookID: String) async -> URL? {
+        nil
+    }
+
+    func fetchLibraryPDFFile(
+        bookID: String,
+        session: LibraryReadSession,
+        onProgress: (@Sendable (LibraryDownloadProgress) -> Void)?
+    ) async throws -> URL {
+        let data = try await fetchLibraryPDFData(bookID: bookID, session: session)
+        onProgress?(LibraryDownloadProgress(bytesReceived: Int64(data.count), expectedBytes: Int64(data.count)))
+        let tempDir = URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
+            .appending(path: "vau-pdf-fallback", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let safeName = bookID
+            .unicodeScalars
+            .map { CharacterSet.alphanumerics.contains($0) ? String($0) : "_" }
+            .joined()
+        let fileURL = tempDir.appending(path: "\(safeName.isEmpty ? UUID().uuidString : safeName).pdf")
+        try data.write(to: fileURL, options: .atomic)
+        return fileURL
+    }
+}
+
 public protocol PlatformBridge: Sendable {
     func performSilentOIDCLogin(
         transaction: OIDCAuthorizationTransaction,
@@ -278,7 +305,10 @@ public protocol PlatformBridge: Sendable {
     func triggerHaptic(_ style: HapticFeedbackStyle) async
     func setScreenBrightnessBoost(enabled: Bool) async
     func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String?
+    func warmLibraryWebSession() async
     func clearLibraryWebSession() async
+    func acquirePortalCookieHeader(for scope: NativePortalScope, forceRefresh: Bool) async throws -> String?
+    func clearAllPortalWebSessions() async
 
     var appVersionString: String { get }
     var appBuildNumber: String { get }
@@ -286,5 +316,8 @@ public protocol PlatformBridge: Sendable {
 
 public extension PlatformBridge {
     func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String? { nil }
+    func warmLibraryWebSession() async {}
     func clearLibraryWebSession() async {}
+    func acquirePortalCookieHeader(for scope: NativePortalScope, forceRefresh: Bool) async throws -> String? { nil }
+    func clearAllPortalWebSessions() async {}
 }

@@ -13,7 +13,7 @@ public struct StudentAppRootView<
     private let router: AppRouter
     private let readingProgressStore: ReadingProgressStore
     private let scene3DContent: (CampusMapController, VAUColorTokens) -> Scene3DContent
-    private let pdfReaderContent: (Data, Binding<Int>, ReaderTheme) -> PDFReaderContent
+    private let pdfReaderContent: (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFReaderContent
     private let webPortalContent: (URL, WebPortalDestination, ExternalPortalState) -> WebPortalContent
 
     @State private var gradesStore: GradesStore
@@ -30,7 +30,7 @@ public struct StudentAppRootView<
         readingProgressStore: ReadingProgressStore = ReadingProgressStore(),
         campusMapController: CampusMapController = CampusMapController(),
         @ViewBuilder scene3DContent: @escaping (CampusMapController, VAUColorTokens) -> Scene3DContent,
-        @ViewBuilder pdfReaderContent: @escaping (Data, Binding<Int>, ReaderTheme) -> PDFReaderContent,
+        @ViewBuilder pdfReaderContent: @escaping (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFReaderContent,
         @ViewBuilder webPortalContent: @escaping (URL, WebPortalDestination, ExternalPortalState) -> WebPortalContent
     ) {
         self.sessionStore = sessionStore
@@ -234,7 +234,9 @@ public struct StudentAppRootView<
 
         case .admissionsDirectory:
             AdmissionsDirectoryView(
-                studentCode: sessionStore.currentIdentity?.studentCode,
+                studentCode: sessionStore.currentIdentity?.studentCode
+                    ?? profileStore.summary?.studentCode
+                    ?? sessionStore.rememberedUsername,
                 language: sessionStore.language,
                 platformBridge: sessionStore.platformBridge,
                 repository: sessionStore.activeRepository,
@@ -248,12 +250,57 @@ public struct StudentAppRootView<
             settingsDestinationView(for: destination)
 
         case let .webPortal(destination):
-            ExternalPortalRouteView(
-                destination: destination,
-                sessionStore: sessionStore,
-                onOpenInSafari: openExternalURL,
-                webPortalContent: webPortalContent
-            )
+            switch destination {
+            case .trainingDays:
+                TrainingDaysView(
+                    environment: sessionStore.environment,
+                    platformBridge: sessionStore.platformBridge,
+                    language: sessionStore.language,
+                    onFocusRoom: { room in
+                        router.openRoute(.campusMap(focusRoom: room))
+                    }
+                )
+            case .degreeLookup:
+                DegreeLookupView(
+                    environment: sessionStore.environment,
+                    defaultFullName: sessionStore.currentIdentity?.fullName,
+                    language: sessionStore.language,
+                    onCopyText: { text in
+                        await sessionStore.platformBridge.copyToClipboard(text)
+                    }
+                )
+            case .studentServices:
+                StudentServicesView(
+                    environment: sessionStore.environment,
+                    platformBridge: sessionStore.platformBridge,
+                    language: sessionStore.language
+                )
+            case .handbook:
+                StudentHandbookView(
+                    environment: sessionStore.environment,
+                    language: sessionStore.language,
+                    pdfContent: pdfReaderContent
+                )
+            case .voice:
+                VoiceFeedbackView(
+                    environment: sessionStore.environment,
+                    platformBridge: sessionStore.platformBridge,
+                    language: sessionStore.language
+                )
+            case .support:
+                SupportCenterView(
+                    environment: sessionStore.environment,
+                    platformBridge: sessionStore.platformBridge,
+                    language: sessionStore.language
+                )
+            default:
+                ExternalPortalRouteView(
+                    destination: destination,
+                    sessionStore: sessionStore,
+                    onOpenInSafari: openExternalURL,
+                    webPortalContent: webPortalContent
+                )
+            }
         }
     }
 
@@ -397,9 +444,9 @@ extension StudentAppRootView where
             scene3DContent: { controller, _ in
                 Campus2DVectorCanvas(controller: controller)
             },
-            pdfReaderContent: { data, currentPage, theme in
+            pdfReaderContent: { context, currentPage, theme in
                 LibraryReaderFallbackView(
-                    pdfData: data,
+                    pdfData: context.data,
                     currentPage: currentPage,
                     totalPages: max(1, currentPage.wrappedValue),
                     theme: theme,
@@ -460,7 +507,7 @@ private struct LibraryBookRouteView<PDFContent: View>: View {
     let store: LibraryStore
     let language: AppLanguage
     let onCopyText: (String) async -> Void
-    let pdfContent: (Data, Binding<Int>, ReaderTheme) -> PDFContent
+    let pdfContent: (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
 
     private var resolvedBook: LibraryBook? {
         store.books.first(where: { $0.id == bookID })
@@ -505,7 +552,7 @@ private struct LibraryReaderRouteView<PDFContent: View>: View {
     let bookID: String
     let store: LibraryStore
     let language: AppLanguage
-    let pdfContent: (Data, Binding<Int>, ReaderTheme) -> PDFContent
+    let pdfContent: (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
 
     var body: some View {
         Group {

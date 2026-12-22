@@ -93,6 +93,7 @@ public struct AdmissionsDirectoryView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.lg) {
+                FlightHeading(L10n.string("admission.title", language: language), symbol: "building.columns")
                 heroCard
                 onboardingCard
 
@@ -123,7 +124,7 @@ public struct AdmissionsDirectoryView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas)
-        .navigationTitle(L10n.string("admission.title", language: language))
+        .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -162,7 +163,7 @@ public struct AdmissionsDirectoryView: View {
                                 .minimumScaleFactor(0.78)
                                 .allowsTightening(true)
                         }
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 11)
@@ -277,29 +278,10 @@ public struct AdmissionsDirectoryView: View {
     }
 
     private func filterChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        let shape = Capsule()
-        return Button {
+        FlightFilter(title, selected: selected) {
             filterHapticTick += 1
             action()
-        } label: {
-            Text(title)
-                .vauTextStyle(.footnoteMedium)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .allowsTightening(true)
-                .foregroundStyle(selected ? palette.accentBlue : palette.secondaryInk)
-                .padding(.horizontal, VAUSpacing.sm)
-                .padding(.vertical, 7)
-                .background(selected ? palette.subtleBlueFill : palette.surface, in: shape)
-                .overlay {
-                    shape.strokeBorder(
-                        selected ? palette.accentBlue.opacity(0.32) : palette.hairline,
-                        lineWidth: VAURadius.hairline
-                    )
-                }
-                .fixedSize(horizontal: true, vertical: false)
         }
-        .buttonStyle(.obsidianPressable)
     }
 
     private func programCard(_ program: AdmissionProgram) -> some View {
@@ -498,7 +480,7 @@ public struct AdmissionsDirectoryView: View {
                 } label: {
                     Text(L10n.string("common.save", language: language))
                         .vauTextStyle(.headline)
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, VAUSpacing.sm)
                         .background(

@@ -504,6 +504,7 @@ public final class AppSessionStore {
         )
         try? await cacheStore.clearAll()
         await platformBridge.clearLibraryWebSession()
+        await platformBridge.clearAllPortalWebSessions()
         await platformBridge.cancelAllStudyReminders()
         await preferencesStore.setDemoModeEnabled(false)
 

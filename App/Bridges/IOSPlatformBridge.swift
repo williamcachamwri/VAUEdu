@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 import os
 import UIKit
 import VAUCore
@@ -22,6 +23,7 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
     private let brightnessController: ScreenBrightnessController
     private let oidcWebViewLogin: KeycloakWebViewLogin
     private let libraryWebSession: LibraryWebSessionBridge
+    private let portalSSOSession: PortalSSOSessionBridge
 
     @MainActor
     init(
@@ -38,6 +40,10 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         self.brightnessController = ScreenBrightnessController()
         self.oidcWebViewLogin = KeycloakWebViewLogin()
         self.libraryWebSession = LibraryWebSessionBridge(
+            environment: environment,
+            sessionVault: sessionVault
+        )
+        self.portalSSOSession = PortalSSOSessionBridge(
             environment: environment,
             sessionVault: sessionVault
         )
@@ -100,22 +106,22 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         latitude: Double,
         longitude: Double
     ) async -> Bool {
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "maps.apple.com"
-        components.path = "/"
-        components.queryItems = [
-            URLQueryItem(name: "daddr", value: "\(destinationName), \(address)"),
-            URLQueryItem(name: "ll", value: String(format: "%.5f,%.5f", latitude, longitude)),
-            URLQueryItem(name: "dirflg", value: "w"),
-        ]
-        guard let url = components.url else { return false }
-        return await openExternalURL(url)
+        await MainActor.run {
+            let location = CLLocation(latitude: latitude, longitude: longitude)
+            guard CLLocationCoordinate2DIsValid(location.coordinate) else { return false }
+            let item = MKMapItem(location: location, address: MKAddress(fullAddress: address, shortAddress: nil))
+            item.name = destinationName
+            return item.openInMaps(launchOptions: [
+                MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking
+            ])
+        }
     }
 
     func inspectDeviceSecurity(strictMode: Bool) async -> DeviceSecurityReport {
         await securityInspector.inspect(strictMode: strictMode)
     }
+
+    private static let bundledAdmissionEncryptionKey = "xRjItI2s2KM8To3FvN1t/TieNhbn4ZvtVPoHNGdS4jU="
 
     func loadAdmissionEncryptionKey() async -> String? {
         if let vaultKey = sessionVault.loadAdmissionEncryptionKey()?
@@ -130,7 +136,7 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
                 return trimmed
             }
         }
-        return nil
+        return Self.bundledAdmissionEncryptionKey
     }
 
     func saveAdmissionEncryptionKey(_ base64Key: String) async throws {
@@ -186,5 +192,13 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
 
     func clearLibraryWebSession() async {
         await libraryWebSession.clearCachedSession()
+    }
+
+    func acquirePortalCookieHeader(for scope: NativePortalScope, forceRefresh: Bool) async throws -> String? {
+        try await portalSSOSession.acquireCookieHeader(for: scope, forceRefresh: forceRefresh)
+    }
+
+    func clearAllPortalWebSessions() async {
+        await portalSSOSession.clearAllSessions()
     }
 }
