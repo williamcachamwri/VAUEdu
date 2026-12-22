@@ -32,10 +32,10 @@ public struct LiveClassCountdownCard: View {
     public var body: some View {
         switch status {
         case let .ongoing(entry, _, remainingSeconds):
-            departureBoardCard(
+            activeSessionCard(
                 entry: entry,
-                badgeTitle: L10n.string("home.live_now", language: language),
-                badgeTone: .copper,
+                statusLabel: L10n.string("home.live_now", language: language),
+                isOngoing: true,
                 countdownText: Self.formattedCountdown(
                     remainingSeconds: remainingSeconds,
                     isOngoing: true,
@@ -43,17 +43,15 @@ public struct LiveClassCountdownCard: View {
                 ),
                 countdownNumericValue: remainingSeconds,
                 progress: Self.progressFraction(for: status, bellSchedule: bellSchedule),
-                accentColor: palette.accentCopper,
-                borderTint: palette.accentCopper.opacity(palette.isDark ? 0.36 : 0.28)
+                accentColor: palette.accentCopper
             )
 
         case let .upcoming(entry, _, remainingSeconds):
-            let isExam = entry.kind.isExam
-            let accent = isExam ? palette.accentCopper : palette.accentBlue
-            departureBoardCard(
+            let accent = entry.kind.isExam ? palette.accentCopper : palette.accentBlue
+            activeSessionCard(
                 entry: entry,
-                badgeTitle: L10n.string("home.next_class", language: language),
-                badgeTone: isExam ? .copper : .blue,
+                statusLabel: L10n.string("home.next_class", language: language),
+                isOngoing: false,
                 countdownText: Self.formattedCountdown(
                     remainingSeconds: remainingSeconds,
                     isOngoing: false,
@@ -61,10 +59,7 @@ public struct LiveClassCountdownCard: View {
                 ),
                 countdownNumericValue: remainingSeconds,
                 progress: nil,
-                accentColor: accent,
-                borderTint: isExam
-                    ? palette.accentCopper.opacity(palette.isDark ? 0.30 : 0.24)
-                    : nil
+                accentColor: accent
             )
 
         case let .finishedForDay(lastEntry):
@@ -85,200 +80,158 @@ public struct LiveClassCountdownCard: View {
         }
     }
 
-    private func departureBoardCard(
+    private func activeSessionCard(
         entry: ScheduleEntry,
-        badgeTitle: String,
-        badgeTone: StatusPillTone,
+        statusLabel: String,
+        isOngoing: Bool,
         countdownText: String,
         countdownNumericValue: TimeInterval,
         progress: Double?,
-        accentColor: Color,
-        borderTint: Color?
+        accentColor: Color
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
-        let timeBounds = splitTimeRange(for: entry)
-        let progressAnimation = VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)
+        let smoothAnim = VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)
 
-        return VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-            HStack(spacing: VAUSpacing.xs) {
-                StatusPill(
-                    badgeTitle,
-                    tone: badgeTone,
-                    systemImage: badgeTone == .copper ? "dot.radiowaves.left.and.right" : "clock",
-                    compact: true
-                )
+        return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                HStack(alignment: .top, spacing: VAUSpacing.sm) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(accentColor)
+                        .frame(width: 3)
+                        .accessibilityHidden(true)
 
-                if entry.kind.isExam {
-                    StatusPill(
-                        L10n.string("schedule.exam_badge", language: language),
-                        tone: .copper,
-                        compact: true
-                    )
-                }
+                    VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                        HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.xs) {
+                            HStack(spacing: 6) {
+                                if isOngoing {
+                                    Circle()
+                                        .fill(accentColor)
+                                        .frame(width: 6, height: 6)
+                                        .accessibilityHidden(true)
+                                }
 
-                Spacer(minLength: VAUSpacing.xs)
+                                Text(statusHeaderText(statusLabel: statusLabel, isExam: entry.kind.isExam))
+                                    .vauTextStyle(.footnoteMedium)
+                                    .foregroundStyle(accentColor)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.84)
+                            }
 
-                Text(countdownText)
-                    .vauTextStyle(.metricCompact)
-                    .foregroundStyle(badgeTone.foreground(in: palette))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.80)
-                    .allowsTightening(true)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentTransition(.numericText(value: countdownNumericValue))
-                    .animation(progressAnimation, value: countdownText)
-            }
+                            Spacer(minLength: VAUSpacing.xs)
 
-            HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                Text(timeBounds.start)
-                    .vauTextStyle(.metricLarge)
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                            Text(countdownText)
+                                .vauTextStyle(.footnoteMedium)
+                                .monospacedDigit()
+                                .foregroundStyle(isOngoing ? accentColor : palette.secondaryInk)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .contentTransition(.numericText(value: countdownNumericValue))
+                                .animation(smoothAnim, value: countdownText)
+                        }
 
-                flightVectorTrack(progress: progress, accentColor: accentColor, animation: progressAnimation)
+                        Text(entry.subjectName)
+                            .vauTextStyle(.headline)
+                            .foregroundStyle(palette.primaryInk)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 1)
 
-                Text(timeBounds.end)
-                    .vauTextStyle(.metricLarge)
-                    .foregroundStyle(palette.secondaryInk)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-                Text(entry.subjectName)
-                    .vauTextStyle(.headline)
-                    .foregroundStyle(palette.primaryInk)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                HStack(spacing: VAUSpacing.xs) {
-                    Text(periodLabel(for: entry))
-                        .vauTextStyle(.code)
-                        .foregroundStyle(accentColor)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    if let lecturer = entry.lecturerName, !lecturer.isEmpty {
-                        Text("·")
-                            .foregroundStyle(palette.tertiaryInk)
-
-                        Text(lecturer)
+                        Text(scheduleMetaLine(for: entry))
                             .vauTextStyle(.footnote)
+                            .monospacedDigit()
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)
-                            .truncationMode(.tail)
+                            .minimumScaleFactor(0.84)
+                            .allowsTightening(true)
+
+                        if let lecturer = entry.lecturerName, !lecturer.isEmpty {
+                            Text(lecturer)
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.tertiaryInk)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                if let progress {
+                    progressBar(fraction: progress, accentColor: accentColor, animation: smoothAnim)
+                }
+
+                if entry.roomCode != nil || entry.effectiveLMSCourseID != nil {
+                    ObsidianDivider()
+
+                    HStack(spacing: VAUSpacing.md) {
+                        if let roomCode = entry.roomCode, !roomCode.isEmpty {
+                            inlineActionButton(
+                                title: roomCode,
+                                systemImage: "mappin.and.ellipse",
+                                tint: palette.primaryInk
+                            ) {
+                                onOpenRoom(roomCode)
+                            }
+                        }
+
+                        if let lmsID = entry.effectiveLMSCourseID {
+                            inlineActionButton(
+                                title: L10n.string("schedule.open_lms", language: language),
+                                systemImage: "arrow.up.forward.app",
+                                tint: palette.accentBlue
+                            ) {
+                                onOpenLMS(lmsID)
+                            }
+                        }
+
+                        Spacer(minLength: 0)
                     }
                 }
             }
-
-            if entry.roomCode != nil || entry.effectiveLMSCourseID != nil {
-                ObsidianDivider()
-
-                HStack(spacing: VAUSpacing.xs) {
-                    if let roomCode = entry.roomCode, !roomCode.isEmpty {
-                        actionChip(
-                            title: roomCode,
-                            systemImage: "mappin.and.ellipse",
-                            trailingSymbol: "arrow.up.right",
-                            tint: palette.accentCopper,
-                            fill: palette.subtleCopperFill
-                        ) {
-                            onOpenRoom(roomCode)
-                        }
-                    }
-
-                    if let lmsID = entry.effectiveLMSCourseID {
-                        actionChip(
-                            title: L10n.string("schedule.open_lms", language: language),
-                            systemImage: "arrow.up.forward.app",
-                            trailingSymbol: nil,
-                            tint: palette.accentBlue,
-                            fill: palette.subtleBlueFill
-                        ) {
-                            onOpenLMS(lmsID)
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .padding(VAUSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: shape)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(accentColor.opacity(palette.isDark ? 0.85 : 0.72))
-                .frame(height: 1.5)
-        }
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(borderTint ?? palette.hairline, lineWidth: VAURadius.hairline)
         }
     }
 
-    private func flightVectorTrack(
-        progress: Double?,
+    private func progressBar(
+        fraction: Double,
         accentColor: Color,
         animation: Animation
     ) -> some View {
-        GeometryReader { proxy in
-            let width = max(24, proxy.size.width)
-            let clamped = min(max(progress ?? 0, 0), 1)
-            let dotSize: CGFloat = 7
-            let dotOffset = (width - dotSize) * clamped
-
+        let clamped = min(max(fraction, 0.02), 1.0)
+        return GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                if progress != nil {
-                    Capsule()
-                        .fill(palette.hairline)
-                        .frame(height: 2)
-
-                    Capsule()
-                        .fill(accentColor)
-                        .frame(width: max(dotSize, width * clamped), height: 2)
-                        .animation(animation, value: clamped)
-
-                    Circle()
-                        .fill(accentColor)
-                        .frame(width: dotSize, height: dotSize)
-                        .overlay {
-                            Circle().strokeBorder(palette.surface, lineWidth: 1.5)
-                        }
-                        .offset(x: dotOffset)
-                        .animation(animation, value: clamped)
-                } else {
-                    Canvas { context, size in
-                        let midY = size.height * 0.5
-                        var line = Path()
-                        line.move(to: CGPoint(x: 0, y: midY))
-                        line.addLine(to: CGPoint(x: max(0, size.width - 7), y: midY))
-                        context.stroke(
-                            line,
-                            with: .color(palette.secondaryInk.opacity(0.45)),
-                            style: StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [3, 3])
-                        )
-
-                        var arrow = Path()
-                        arrow.move(to: CGPoint(x: size.width - 6, y: midY - 3.5))
-                        arrow.addLine(to: CGPoint(x: size.width - 1, y: midY))
-                        arrow.addLine(to: CGPoint(x: size.width - 6, y: midY + 3.5))
-                        context.stroke(
-                            arrow,
-                            with: .color(accentColor.opacity(0.85)),
-                            style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round)
-                        )
-                    }
-                }
+                Capsule()
+                    .fill(palette.hairline)
+                Capsule()
+                    .fill(accentColor)
+                    .frame(width: max(4, proxy.size.width * clamped))
+                    .animation(animation, value: clamped)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(height: 14)
+        .frame(height: 2.5)
         .accessibilityHidden(true)
+    }
+
+    private func inlineActionButton(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .medium))
+                Text(title)
+                    .vauTextStyle(.footnoteMedium)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.84)
+            }
+            .foregroundStyle(tint)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.obsidianPressable)
     }
 
     private func calmSummaryCard(
@@ -322,49 +275,22 @@ public struct LiveClassCountdownCard: View {
         .buttonStyle(.obsidianPressable)
     }
 
-    private func actionChip(
-        title: String,
-        systemImage: String,
-        trailingSymbol: String?,
-        tint: Color,
-        fill: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: VAUSpacing.xxs) {
-                Image(systemName: systemImage)
-                    .font(VAUType.footnoteMedium)
-                Text(title)
-                    .vauTextStyle(.footnoteMedium)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .allowsTightening(true)
-                if let trailingSymbol {
-                    Image(systemName: trailingSymbol)
-                        .font(.system(size: 10, weight: .semibold))
-                }
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, VAUSpacing.sm)
-            .padding(.vertical, 7)
-            .background(fill, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(tint.opacity(0.24), lineWidth: VAURadius.hairline)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-        }
-        .buttonStyle(.obsidianPressable)
+    private func statusHeaderText(statusLabel: String, isExam: Bool) -> String {
+        guard isExam else { return statusLabel }
+        let examTag = L10n.string("schedule.exam_badge", language: language)
+        return "\(statusLabel) · \(examTag)"
     }
 
-    private func splitTimeRange(for entry: ScheduleEntry) -> (start: String, end: String) {
-        guard let range = bellSchedule.formattedTimeRange(for: entry) else {
-            return ("--:--", "--:--")
+    private func scheduleMetaLine(for entry: ScheduleEntry) -> String {
+        var segments: [String] = []
+        if let timeRange = bellSchedule.formattedTimeRange(for: entry), !timeRange.isEmpty {
+            segments.append(timeRange.replacingOccurrences(of: " - ", with: " – "))
         }
-        let parts = range.split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count >= 2 else {
-            return (range, "--:--")
+        segments.append(periodLabel(for: entry))
+        if let roomCode = entry.roomCode, !roomCode.isEmpty {
+            segments.append(roomCode)
         }
-        return (parts[0], parts[1])
+        return segments.joined(separator: " · ")
     }
 
     private func periodLabel(for entry: ScheduleEntry) -> String {

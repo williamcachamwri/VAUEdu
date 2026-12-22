@@ -52,23 +52,16 @@ public struct LoginView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .top) {
-            palette.canvas
-                .ignoresSafeArea()
+        ScrollView {
+            VStack(spacing: VAUSpacing.lg) {
+                HStack {
+                    Spacer()
+                    languageSwitcher
+                }
 
-            LoginHorizonBackdrop(
-                inkColor: palette.primaryInk,
-                copperColor: palette.accentCopper,
-                isDark: palette.isDark
-            )
-            .frame(height: 210)
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
+                brandHeader
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                    topBar
-                    brandHeader
+                VStack(spacing: VAUSpacing.md) {
                     credentialCard
                     optionsRow
 
@@ -77,16 +70,21 @@ public struct LoginView: View {
                     }
 
                     primaryActions
-                    demoEntrySection
-                    helpFooter
                 }
-                .padding(.horizontal, VAUSpacing.screenHorizontal)
-                .padding(.vertical, VAUSpacing.lg)
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
+
+                demoEntryButton
+
+                helpFooter
             }
-            .scrollIndicators(.hidden)
+            .padding(.horizontal, VAUSpacing.screenHorizontal)
+            .padding(.top, VAUSpacing.md)
+            .padding(.bottom, VAUSpacing.xl)
+            .frame(maxWidth: 440)
+            .frame(maxWidth: .infinity)
         }
+        .background(palette.canvas.ignoresSafeArea())
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .onAppear {
             if username.isEmpty, let remembered = sessionStore.rememberedUsername {
                 username = remembered
@@ -105,17 +103,6 @@ public struct LoginView: View {
         .vauSensoryFeedback(trigger: signInFeedbackCount, style: .lightImpact)
     }
 
-    private var topBar: some View {
-        HStack {
-            VAUBrandLockup(
-                title: sessionStore.localized("brand.short_name"),
-                presentation: .compact
-            )
-            Spacer()
-            languageSwitcher
-        }
-    }
-
     private var languageSwitcher: some View {
         HStack(spacing: 2) {
             ForEach(AppLanguage.allCases, id: \.self) { option in
@@ -126,7 +113,7 @@ public struct LoginView: View {
                     }
                 } label: {
                     Text(option.rawValue.uppercased())
-                        .vauTextStyle(.code)
+                        .vauTextStyle(.footnoteMedium)
                         .foregroundStyle(isSelected ? palette.primaryInk : palette.secondaryInk)
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, 5)
@@ -147,31 +134,32 @@ public struct LoginView: View {
     }
 
     private var brandHeader: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-            Text("VAU · STUDENT PORTAL")
-                .font(VAUType.code)
-                .tracking(1.1)
-                .foregroundStyle(palette.accentCopper)
-                .lineLimit(1)
+        VStack(spacing: VAUSpacing.sm) {
+            VAUSchoolLogo(height: 54)
+                .padding(.bottom, VAUSpacing.xxs)
 
             Text(sessionStore.localized("auth.login.title"))
-                .font(.system(.title, design: .default, weight: .bold))
-                .tracking(-0.6)
+                .font(.system(.title2, design: .default, weight: .bold))
+                .tracking(-0.3)
                 .foregroundStyle(palette.primaryInk)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(sessionStore.localized("auth.login.subtitle"))
                 .vauTextStyle(.subheadline)
                 .foregroundStyle(palette.secondaryInk)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, VAUSpacing.xs)
+        .frame(maxWidth: .infinity)
+        .padding(.top, VAUSpacing.sm)
+        .padding(.bottom, VAUSpacing.xs)
     }
 
     private var credentialCard: some View {
         let focusAnimation = VAUAnimation.reduced(VAUAnimation.press, reduceMotion: reduceMotion)
         let cardBorder: Color = focusedField != nil
-            ? palette.accentBlue.opacity(palette.isDark ? 0.55 : 0.45)
+            ? palette.accentBlue.opacity(palette.isDark ? 0.50 : 0.42)
             : palette.hairline
 
         return ObsidianCard(padding: 0, cornerRadius: VAURadius.card, borderColor: cardBorder) {
@@ -286,7 +274,7 @@ public struct LoginView: View {
                     .vauTextStyle(.footnoteMedium)
                     .foregroundStyle(palette.secondaryInk)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.80)
+                    .minimumScaleFactor(0.82)
                     .allowsTightening(true)
             }
             .tint(palette.accentBlue)
@@ -305,7 +293,7 @@ public struct LoginView: View {
                     .vauTextStyle(.footnoteMedium)
                     .foregroundStyle(palette.accentBlue)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.80)
+                    .minimumScaleFactor(0.82)
                     .allowsTightening(true)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -369,81 +357,40 @@ public struct LoginView: View {
                         Text(sessionStore.localized("auth.login.face_id"))
                             .vauTextStyle(.bodyMedium)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .minimumScaleFactor(0.84)
                             .allowsTightening(true)
                     }
                     .foregroundStyle(palette.primaryInk)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 13)
-                    .background(palette.surface, in: Capsule())
+                    .background(palette.surface, in: buttonShape)
                     .overlay {
-                        Capsule().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                        buttonShape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
                     }
                 }
                 .buttonStyle(.obsidianPressable)
                 .disabled(sessionStore.isAuthenticating)
-            } else if sessionStore.biometricAvailable {
-                Text(sessionStore.localized("auth.login.biometric_setup_required"))
-                    .vauTextStyle(.footnote)
-                    .foregroundStyle(palette.tertiaryInk)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    private var demoEntrySection: some View {
-        VStack(spacing: VAUSpacing.sm) {
-            HStack(spacing: VAUSpacing.sm) {
-                ObsidianDivider()
-                Text(sessionStore.localized("auth.login.or"))
-                    .vauTextStyle(.footnote)
-                    .foregroundStyle(palette.tertiaryInk)
-                ObsidianDivider()
+    private var demoEntryButton: some View {
+        Button {
+            signInFeedbackCount += 1
+            Task {
+                await sessionStore.enterDemoMode()
             }
-
-            Button {
-                signInFeedbackCount += 1
-                Task {
-                    await sessionStore.enterDemoMode()
-                }
-            } label: {
-                ObsidianCard(
-                    padding: VAUSpacing.md,
-                    cornerRadius: VAURadius.card,
-                    elevated: true,
-                    borderColor: palette.accentCopper.opacity(palette.isDark ? 0.30 : 0.24)
-                ) {
-                    HStack(spacing: VAUSpacing.sm) {
-                        Image(systemName: "person.text.rectangle")
-                            .font(.system(size: 19, weight: .medium))
-                            .foregroundStyle(palette.accentCopper)
-                            .frame(width: 24, alignment: .center)
-                            .accessibilityHidden(true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(sessionStore.localized("auth.login.demo_mode"))
-                                .vauTextStyle(.headline)
-                                .foregroundStyle(palette.primaryInk)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                            Text(sessionStore.localized("auth.login.demo_mode_sub"))
-                                .vauTextStyle(.footnote)
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-
-                        Spacer(minLength: VAUSpacing.xs)
-
-                        Image(systemName: "chevron.right")
-                            .font(VAUType.footnoteMedium)
-                            .foregroundStyle(palette.secondaryInk)
-                    }
-                }
-            }
-            .buttonStyle(.obsidianPressable)
-            .disabled(sessionStore.isAuthenticating)
+        } label: {
+            Text(sessionStore.localized("auth.login.demo_mode"))
+                .vauTextStyle(.subheadline)
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.84)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, VAUSpacing.xs)
         }
+        .buttonStyle(.obsidianPressable)
+        .disabled(sessionStore.isAuthenticating)
     }
 
     private var helpFooter: some View {
@@ -452,24 +399,19 @@ public struct LoginView: View {
                 Button {
                     activeHelpTopic = topic
                 } label: {
-                    VStack(spacing: VAUSpacing.xxs) {
-                        Image(systemName: topic.systemImage)
-                            .font(VAUType.subheadline)
-                            .foregroundStyle(palette.secondaryInk)
-                        Text(sessionStore.localized(topic.titleKey))
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(palette.secondaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.76)
-                            .allowsTightening(true)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, VAUSpacing.xs)
+                    Text(sessionStore.localized(topic.titleKey))
+                        .vauTextStyle(.footnote)
+                        .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
+                        .allowsTightening(true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, VAUSpacing.xs)
                 }
                 .buttonStyle(.obsidianPressable)
             }
         }
-        .padding(.top, VAUSpacing.xs)
+        .padding(.top, VAUSpacing.sm)
     }
 
     private func submitCredentials() {
@@ -557,21 +499,21 @@ public struct LoginHelpSheet: View {
         ObsidianCard {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 guideStep(
-                    index: "01",
+                    index: "1",
                     text: language == .vi
                         ? "Nhập Mã số sinh viên (MSSV) và mật khẩu cổng đào tạo VAU."
                         : "Enter your VAU Student ID (MSSV) and portal password."
                 )
                 ObsidianDivider()
                 guideStep(
-                    index: "02",
+                    index: "2",
                     text: language == .vi
                         ? "Sau lần đăng nhập đầu tiên, bật Face ID trong tab Cá nhân để mở khóa nhanh."
                         : "After signing in once, enable Face ID in the Personal tab for quick biometric unlock."
                 )
                 ObsidianDivider()
                 guideStep(
-                    index: "03",
+                    index: "3",
                     text: language == .vi
                         ? "Chọn Chế độ Demo nếu bạn muốn xem trước toàn bộ lịch học, bảng điểm và bản đồ 3D mà không cần kết nối."
                         : "Use Demo Mode to explore timetables, grades, and the 3D campus map offline without credentials."
@@ -584,7 +526,7 @@ public struct LoginHelpSheet: View {
         HStack(alignment: .top, spacing: VAUSpacing.sm) {
             Text(index)
                 .vauTextStyle(.code)
-                .foregroundStyle(palette.accentCopper)
+                .foregroundStyle(palette.accentBlue)
             Text(text)
                 .vauTextStyle(.subheadline)
                 .foregroundStyle(palette.primaryInk)
@@ -726,11 +668,7 @@ public struct LoginHelpSheet: View {
 
         return ObsidianCard {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                VAUBrandLockup(
-                    title: L10n.string("brand.short_name", language: language),
-                    subtitle: L10n.string("brand.ministry", language: language),
-                    presentation: .compact
-                )
+                VAUSchoolLogo(height: 30)
                 ObsidianDivider()
                 Text(L10n.string("brand.school_name", language: language))
                     .vauTextStyle(.headline)
@@ -743,45 +681,5 @@ public struct LoginHelpSheet: View {
                     .foregroundStyle(palette.tertiaryInk)
             }
         }
-    }
-}
-
-private struct LoginHorizonBackdrop: View {
-    let inkColor: Color
-    let copperColor: Color
-    let isDark: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            guard size.width > 20, size.height > 20 else { return }
-            let gridOpacity = isDark ? 0.045 : 0.04
-            let accentOpacity = isDark ? 0.14 : 0.10
-
-            let horizonY = size.height * 0.72
-            var horizon = Path()
-            horizon.move(to: CGPoint(x: 16, y: horizonY))
-            horizon.addLine(to: CGPoint(x: size.width - 16, y: horizonY))
-            context.stroke(horizon, with: .color(copperColor.opacity(accentOpacity)), lineWidth: 0.75)
-
-            var ticks = Path()
-            var x: CGFloat = 20
-            while x <= size.width - 20 {
-                let major = Int(x / 12) % 4 == 0
-                ticks.move(to: CGPoint(x: x, y: horizonY))
-                ticks.addLine(to: CGPoint(x: x, y: horizonY - (major ? 8 : 4)))
-                x += 12
-            }
-            context.stroke(ticks, with: .color(inkColor.opacity(gridOpacity * 2.2)), lineWidth: 0.6)
-
-            // Subtle converging runway reference hairlines (pure vector craft, zero glow).
-            var rails = Path()
-            let midX = size.width * 0.5
-            for offset: CGFloat in [-1.0, -0.45, 0.45, 1.0] {
-                rails.move(to: CGPoint(x: midX + offset * 48, y: horizonY))
-                rails.addLine(to: CGPoint(x: midX + offset * size.width * 0.44, y: size.height))
-            }
-            context.stroke(rails, with: .color(inkColor.opacity(gridOpacity)), lineWidth: 0.6)
-        }
-        .accessibilityHidden(true)
     }
 }

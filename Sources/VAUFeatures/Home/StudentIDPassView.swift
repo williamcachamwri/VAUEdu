@@ -11,119 +11,79 @@ import AppKit
 public struct StudentIDCardPreview: View {
     @Environment(\.vauPalette) private var palette
     private let profile: StudentSummaryProfile
+    private let avatarData: Data?
     private let language: AppLanguage
     private let onTap: () -> Void
 
     public init(
         profile: StudentSummaryProfile,
+        avatarData: Data? = nil,
         language: AppLanguage,
         onTap: @escaping () -> Void
     ) {
         self.profile = profile
+        self.avatarData = avatarData
         self.language = language
         self.onTap = onTap
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
-
         Button(action: onTap) {
-            ZStack {
-                shape
-                    .fill(palette.elevatedSurface)
+            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                HStack(spacing: VAUSpacing.sm) {
+                    StudentAvatarView(
+                        imageData: avatarData,
+                        fullName: profile.fullName,
+                        size: 46
+                    )
 
-                AerospaceCoordinateBackdrop(
-                    inkColor: palette.primaryInk,
-                    copperColor: palette.accentCopper,
-                    isDark: palette.isDark,
-                    dense: false
-                )
-                .clipShape(shape)
-
-                VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                    HStack(spacing: VAUSpacing.xs) {
-                        VAUCrestMark()
-                            .fill(palette.accentCopper)
-                            .frame(width: 18, height: 18)
-                            .accessibilityHidden(true)
-
-                        Text(L10n.string("home.electronic_student_card", language: language).uppercased())
-                            .font(VAUType.code)
-                            .tracking(0.8)
-                            .foregroundStyle(palette.secondaryInk)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(profile.fullName)
+                            .vauTextStyle(.headline)
+                            .foregroundStyle(palette.primaryInk)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.78)
+                            .minimumScaleFactor(0.84)
                             .allowsTightening(true)
 
-                        Spacer(minLength: VAUSpacing.xs)
-
-                        HStack(spacing: VAUSpacing.xxs) {
-                            Image(systemName: "qrcode")
-                                .font(VAUType.footnoteMedium)
-                            Text("QR")
+                        HStack(spacing: VAUSpacing.xs) {
+                            Text(profile.trimmedStudentCode)
                                 .vauTextStyle(.code)
+                                .foregroundStyle(palette.accentBlue)
                                 .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+
+                            if !profile.className.isEmpty, profile.className != "--" {
+                                Text("·")
+                                    .foregroundStyle(palette.tertiaryInk)
+                                Text(profile.className)
+                                    .vauTextStyle(.footnote)
+                                    .foregroundStyle(palette.secondaryInk)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.84)
+                            }
                         }
-                        .foregroundStyle(palette.accentCopper)
-                        .padding(.horizontal, VAUSpacing.xs)
-                        .padding(.vertical, VAUSpacing.xxs)
-                        .background(palette.subtleCopperFill, in: Capsule())
-                        .overlay {
-                            Capsule().strokeBorder(
-                                palette.accentCopper.opacity(palette.isDark ? 0.30 : 0.24),
-                                lineWidth: VAURadius.hairline
-                            )
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
 
-                    PerforationRule(color: palette.hairline)
-
-                    HStack(alignment: .bottom, spacing: VAUSpacing.sm) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(profile.fullName)
-                                .vauTextStyle(.headline)
-                                .foregroundStyle(palette.primaryInk)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                                .allowsTightening(true)
-
-                            Text("\(profile.className)  ·  \(profile.major)")
+                        if !profile.major.isEmpty {
+                            Text(profile.major)
                                 .vauTextStyle(.footnote)
-                                .foregroundStyle(palette.secondaryInk)
+                                .foregroundStyle(palette.tertiaryInk)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(L10n.string("home.student_id_short", language: language).uppercased())
-                                .font(VAUType.code)
-                                .tracking(0.6)
-                                .foregroundStyle(palette.tertiaryInk)
-                                .lineLimit(1)
-
-                            Text(profile.trimmedStudentCode)
-                                .vauTextStyle(.codeLarge)
-                                .foregroundStyle(palette.primaryInk)
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(palette.secondaryInk)
+                        .frame(width: 34, height: 34)
+                        .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                        }
+                        .accessibilityHidden(true)
                 }
-                .padding(VAUSpacing.md)
-            }
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(palette.accentCopper.opacity(palette.isDark ? 0.85 : 0.72))
-                    .frame(height: 1.5)
-            }
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    palette.accentCopper.opacity(palette.isDark ? 0.30 : 0.22),
-                    lineWidth: VAURadius.hairline
-                )
             }
         }
         .buttonStyle(.obsidianPressable)
@@ -141,16 +101,19 @@ public struct StudentIDPassView: View {
     @State private var showCopiedState: Bool = false
 
     private let profile: StudentSummaryProfile
+    private let avatarData: Data?
     private let language: AppLanguage
     private let platformBridge: any PlatformBridge
 
     public init(
         profile: StudentSummaryProfile,
+        avatarData: Data? = nil,
         language: AppLanguage,
         platformBridge: any PlatformBridge,
         initiallyShowingQR: Bool = false
     ) {
         self.profile = profile
+        self.avatarData = avatarData
         self.language = language
         self.platformBridge = platformBridge
         self._isFlipped = State(initialValue: initiallyShowingQR)
@@ -220,12 +183,13 @@ public struct StudentIDPassView: View {
 
     @ViewBuilder
     private var passCardContainer: some View {
+        let shape = RoundedRectangle(cornerRadius: VAURadius.card + 4, style: .continuous)
         let cardContent = ZStack {
-            frontFace
+            frontFace(shape: shape)
                 .opacity(isFlipped ? 0 : 1)
                 .accessibilityHidden(isFlipped)
 
-            backFace
+            backFace(shape: shape)
                 .opacity(isFlipped ? 1 : 0)
                 .rotation3DEffect(
                     .degrees(reduceMotion ? 0 : 180),
@@ -244,148 +208,99 @@ public struct StudentIDPassView: View {
         )
 
         cardContent
-            .contentShape(BoardingPassNotchShape(cornerRadius: VAURadius.card + 6))
+            .contentShape(shape)
             .onTapGesture {
                 toggleFlip()
             }
     }
 
-    private var frontFace: some View {
-        let shape = BoardingPassNotchShape(cornerRadius: VAURadius.card + 6, notchRadius: 7, notchYFraction: 0.28)
-        return ZStack {
-            shape.fill(palette.surface)
+    private func frontFace(shape: RoundedRectangle) -> some View {
+        VStack(alignment: .leading, spacing: VAUSpacing.lg) {
+            HStack(alignment: .center, spacing: VAUSpacing.sm) {
+                VAUSchoolLogo(height: 28)
 
-            AerospaceCoordinateBackdrop(
-                inkColor: palette.primaryInk,
-                copperColor: palette.accentCopper,
-                isDark: palette.isDark,
-                dense: true
-            )
-            .clipShape(shape)
+                Spacer(minLength: VAUSpacing.xs)
 
-            VStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                HStack(alignment: .top, spacing: VAUSpacing.sm) {
-                    VAUCrestMark()
-                        .fill(palette.accentCopper)
-                        .frame(width: 30, height: 30)
-                        .padding(.top, 2)
-                        .accessibilityHidden(true)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.string("brand.ministry", language: language).uppercased())
-                            .font(VAUType.code)
-                            .tracking(0.8)
-                            .foregroundStyle(palette.accentCopper)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.80)
-
-                        Text(L10n.string("brand.school_name", language: language))
-                            .vauTextStyle(.footnoteMedium)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if let status = profile.academicStatus, !status.isEmpty {
-                        StatusPill(status, tone: .success, compact: true)
-                    }
+                if let status = profile.academicStatus, !status.isEmpty {
+                    StatusPill(status, tone: .success, compact: true)
                 }
+            }
 
-                PerforationRule(color: palette.hairline)
+            ObsidianDivider()
 
-                VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                    Text(L10n.string("home.electronic_student_card", language: language).uppercased())
-                        .font(VAUType.code)
-                        .tracking(0.9)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+            HStack(alignment: .center, spacing: VAUSpacing.md) {
+                StudentAvatarView(
+                    imageData: avatarData,
+                    fullName: profile.fullName,
+                    size: 62
+                )
 
+                VStack(alignment: .leading, spacing: 4) {
                     Text(profile.fullName)
-                        .font(.system(.title2, design: .default, weight: .bold))
-                        .tracking(-0.4)
+                        .font(.system(.title3, design: .default, weight: .bold))
                         .foregroundStyle(palette.primaryInk)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(profile.trimmedStudentCode)
-                        .vauTextStyle(.metricLarge)
-                        .foregroundStyle(palette.accentCopper)
+                        .vauTextStyle(.codeLarge)
+                        .foregroundStyle(palette.accentBlue)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-
-                VStack(spacing: VAUSpacing.sm) {
-                    HStack(alignment: .top, spacing: VAUSpacing.md) {
-                        passField(
-                            label: L10n.string("home.student_card_class", language: language),
-                            value: profile.className
-                        )
-                        if let dob = profile.dateOfBirth, !dob.isEmpty {
-                            passField(
-                                label: L10n.string("home.student_card_dob", language: language),
-                                value: dob,
-                                monospaced: true
-                            )
-                        }
-                    }
-
-                    passField(
-                        label: L10n.string("home.student_card_major", language: language),
-                        value: profile.major
-                    )
-                }
-
-                HStack(spacing: VAUSpacing.xs) {
-                    Text(profile.faculty)
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    Spacer(minLength: VAUSpacing.xs)
-
-                    HStack(spacing: 4) {
-                        Text("VAU · PASS")
-                            .font(VAUType.code)
-                            .tracking(0.8)
-                            .foregroundStyle(palette.tertiaryInk)
-                            .lineLimit(1)
-                        Image(systemName: "qrcode")
-                            .font(VAUType.subheadline)
-                            .foregroundStyle(palette.secondaryInk)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .padding(VAUSpacing.lg)
+
+            VStack(spacing: VAUSpacing.sm) {
+                HStack(alignment: .top, spacing: VAUSpacing.md) {
+                    passField(
+                        label: L10n.string("home.student_card_class", language: language),
+                        value: profile.className
+                    )
+                    if let dob = profile.dateOfBirth, !dob.isEmpty {
+                        passField(
+                            label: L10n.string("home.student_card_dob", language: language),
+                            value: dob,
+                            monospaced: true
+                        )
+                    }
+                }
+
+                passField(
+                    label: L10n.string("home.student_card_major", language: language),
+                    value: profile.major
+                )
+            }
+
+            HStack(spacing: VAUSpacing.xs) {
+                Text(profile.faculty)
+                    .vauTextStyle(.footnote)
+                    .foregroundStyle(palette.tertiaryInk)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: VAUSpacing.xs)
+
+                Image(systemName: "qrcode")
+                    .font(VAUType.subheadline)
+                    .foregroundStyle(palette.secondaryInk)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 364, alignment: .topLeading)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(palette.accentCopper.opacity(palette.isDark ? 0.88 : 0.74))
-                .frame(height: 1.5)
-        }
-        .clipShape(shape)
+        .padding(VAUSpacing.lg)
+        .frame(maxWidth: .infinity, minHeight: 356, alignment: .topLeading)
+        .background(palette.surface, in: shape)
         .overlay {
-            shape.strokeBorder(
-                palette.accentCopper.opacity(palette.isDark ? 0.34 : 0.24),
-                lineWidth: 1.0
-            )
+            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
     }
 
-    private var backFace: some View {
-        let shape = BoardingPassNotchShape(cornerRadius: VAURadius.card + 6, notchRadius: 7, notchYFraction: 0.28)
-        return VStack(spacing: VAUSpacing.md) {
+    private func backFace(shape: RoundedRectangle) -> some View {
+        VStack(spacing: VAUSpacing.md) {
             HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string("home.student_card_qr", language: language))
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.84)
 
                     Text(profile.fullName)
                         .vauTextStyle(.footnote)
@@ -397,12 +312,12 @@ public struct StudentIDPassView: View {
 
                 Text(profile.trimmedStudentCode)
                     .vauTextStyle(.codeLarge)
-                    .foregroundStyle(palette.accentCopper)
+                    .foregroundStyle(palette.accentBlue)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            PerforationRule(color: palette.hairline)
+            ObsidianDivider()
 
             ZStack {
                 RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
@@ -435,7 +350,7 @@ public struct StudentIDPassView: View {
             HStack(alignment: .top, spacing: VAUSpacing.xs) {
                 Image(systemName: "sun.max")
                     .font(VAUType.footnote)
-                    .foregroundStyle(palette.accentCopper)
+                    .foregroundStyle(palette.secondaryInk)
                     .padding(.top, 2)
                 Text(L10n.string("home.student_card_privacy_note", language: language))
                     .vauTextStyle(.footnote)
@@ -445,16 +360,10 @@ public struct StudentIDPassView: View {
             }
         }
         .padding(VAUSpacing.lg)
-        .frame(maxWidth: .infinity, minHeight: 364)
+        .frame(maxWidth: .infinity, minHeight: 356)
         .background(palette.surface, in: shape)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(palette.accentCopper.opacity(palette.isDark ? 0.88 : 0.74))
-                .frame(height: 1.5)
-        }
-        .clipShape(shape)
         .overlay {
-            shape.strokeBorder(palette.hairline, lineWidth: 1.0)
+            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
     }
 
@@ -545,166 +454,5 @@ public struct StudentIDPassView: View {
         #else
         return nil
         #endif
-    }
-}
-
-private struct PerforationRule: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            let y = size.height * 0.5
-            path.move(to: CGPoint(x: 0, y: y))
-            path.addLine(to: CGPoint(x: size.width, y: y))
-            context.stroke(
-                path,
-                with: .color(color),
-                style: StrokeStyle(lineWidth: 0.75, dash: [4, 4])
-            )
-        }
-        .frame(height: 1)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct AerospaceCoordinateBackdrop: View {
-    let inkColor: Color
-    let copperColor: Color
-    let isDark: Bool
-    let dense: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            guard size.width > 20, size.height > 20 else { return }
-            let gridOpacity = isDark ? 0.05 : 0.045
-            let accentOpacity = isDark ? 0.075 : 0.06
-            let step: CGFloat = dense ? 24 : 28
-
-            var grid = Path()
-            var x: CGFloat = step
-            while x < size.width {
-                grid.move(to: CGPoint(x: x, y: 0))
-                grid.addLine(to: CGPoint(x: x, y: size.height))
-                x += step
-            }
-            var y: CGFloat = step
-            while y < size.height {
-                grid.move(to: CGPoint(x: 0, y: y))
-                grid.addLine(to: CGPoint(x: size.width, y: y))
-                y += step
-            }
-            context.stroke(grid, with: .color(inkColor.opacity(gridOpacity)), lineWidth: 0.5)
-
-            // Etched aerospace runway ticks and coordinate arc anchored off the trailing edge.
-            let arcCenter = CGPoint(x: size.width * 0.92, y: size.height * 0.16)
-            for radius in [size.height * 0.42, size.height * 0.64] {
-                let circle = Path(
-                    ellipseIn: CGRect(
-                        x: arcCenter.x - radius,
-                        y: arcCenter.y - radius,
-                        width: radius * 2,
-                        height: radius * 2
-                    )
-                )
-                context.stroke(circle, with: .color(copperColor.opacity(accentOpacity)), lineWidth: 0.75)
-            }
-
-            var ticks = Path()
-            let tickY = size.height - 10
-            var tx: CGFloat = 16
-            while tx < size.width - 16 {
-                let tall = Int(tx / 8) % 4 == 0
-                ticks.move(to: CGPoint(x: tx, y: tickY))
-                ticks.addLine(to: CGPoint(x: tx, y: tickY - (tall ? 5 : 2.5)))
-                tx += 8
-            }
-            context.stroke(ticks, with: .color(inkColor.opacity(gridOpacity * 1.4)), lineWidth: 0.6)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-nonisolated private struct BoardingPassNotchShape: InsettableShape, Sendable {
-    let cornerRadius: CGFloat
-    var notchRadius: CGFloat = 7
-    var notchYFraction: CGFloat = 0.28
-    var insetAmount: CGFloat = 0
-
-    func inset(by amount: CGFloat) -> Self {
-        var copy = self
-        copy.insetAmount += amount
-        return copy
-    }
-
-    func path(in rawRect: CGRect) -> Path {
-        let rect = rawRect.insetBy(dx: insetAmount, dy: insetAmount)
-        guard rect.width > 1, rect.height > 1 else { return Path() }
-
-        let cr = min(cornerRadius, min(rect.width, rect.height) * 0.5)
-        let nr = min(notchRadius, rect.height * 0.12)
-        let notchY = min(
-            max(rect.minY + cr + nr + 6, rect.minY + rect.height * notchYFraction),
-            rect.maxY - cr - nr - 6
-        )
-
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + cr, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - cr, y: rect.minY))
-        path.addArc(
-            center: CGPoint(x: rect.maxX - cr, y: rect.minY + cr),
-            radius: cr,
-            startAngle: .degrees(-90),
-            endAngle: .degrees(0),
-            clockwise: false
-        )
-
-        // Right boarding-pass notch cutout.
-        path.addLine(to: CGPoint(x: rect.maxX, y: notchY - nr))
-        path.addArc(
-            center: CGPoint(x: rect.maxX, y: notchY),
-            radius: nr,
-            startAngle: .degrees(-90),
-            endAngle: .degrees(90),
-            clockwise: true
-        )
-
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cr))
-        path.addArc(
-            center: CGPoint(x: rect.maxX - cr, y: rect.maxY - cr),
-            radius: cr,
-            startAngle: .degrees(0),
-            endAngle: .degrees(90),
-            clockwise: false
-        )
-        path.addLine(to: CGPoint(x: rect.minX + cr, y: rect.maxY))
-        path.addArc(
-            center: CGPoint(x: rect.minX + cr, y: rect.maxY - cr),
-            radius: cr,
-            startAngle: .degrees(90),
-            endAngle: .degrees(180),
-            clockwise: false
-        )
-
-        // Left boarding-pass notch cutout.
-        path.addLine(to: CGPoint(x: rect.minX, y: notchY + nr))
-        path.addArc(
-            center: CGPoint(x: rect.minX, y: notchY),
-            radius: nr,
-            startAngle: .degrees(90),
-            endAngle: .degrees(-90),
-            clockwise: true
-        )
-
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + cr))
-        path.addArc(
-            center: CGPoint(x: rect.minX + cr, y: rect.minY + cr),
-            radius: cr,
-            startAngle: .degrees(180),
-            endAngle: .degrees(270),
-            clockwise: false
-        )
-        path.closeSubpath()
-        return path
     }
 }

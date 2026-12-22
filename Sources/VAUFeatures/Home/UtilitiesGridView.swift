@@ -110,12 +110,12 @@ public struct UtilitiesGridView: View {
                     }
 
                     HStack(spacing: 0) {
-                        commandCell(items[startIndex])
+                        utilityCell(items[startIndex])
 
                         ObsidianDivider(axis: .vertical)
 
                         if startIndex + 1 < items.count {
-                            commandCell(items[startIndex + 1])
+                            utilityCell(items[startIndex + 1])
                         } else {
                             Color.clear
                                 .frame(maxWidth: .infinity)
@@ -127,35 +127,24 @@ public struct UtilitiesGridView: View {
         }
     }
 
-    private func commandCell(_ item: UtilityItem) -> some View {
-        let iconTint = item.accentTone == .copper ? palette.accentCopper : palette.primaryInk
-
-        return Button {
+    private func utilityCell(_ item: UtilityItem) -> some View {
+        Button {
             onSelect(item.route)
         } label: {
             HStack(alignment: .center, spacing: VAUSpacing.xs) {
                 Image(systemName: item.systemImage)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(iconTint)
+                    .foregroundStyle(palette.secondaryInk)
                     .frame(width: 22, alignment: .center)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.string(item.titleKey, language: language))
-                        .vauTextStyle(.subheadline)
-                        .foregroundStyle(palette.primaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.80)
-                        .allowsTightening(true)
-
-                    Text(microHint(for: item))
-                        .vauTextStyle(.code)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                        .allowsTightening(true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(L10n.string(item.titleKey, language: language))
+                    .vauTextStyle(.subheadline)
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .allowsTightening(true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
@@ -163,33 +152,10 @@ public struct UtilitiesGridView: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, VAUSpacing.sm)
-            .padding(.vertical, 13)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.obsidianPressable)
-    }
-
-    private func microHint(for item: UtilityItem) -> String {
-        switch item.id {
-        case "grades":
-            return "GPA · 4.0"
-        case "attendance":
-            return language == .en ? "SESSIONS" : "CHUYÊN CẦN"
-        case "tuition":
-            return language == .en ? "EXTEND" : "GIA HẠN"
-        case "campus-map":
-            return "CS1 · CS2"
-        case "library":
-            return "PDF · ISBN"
-        case "news":
-            return language == .en ? "VAU FEED" : "THÔNG BÁO"
-        case "training-days":
-            return language == .en ? "CREDITS" : "RÈN LUYỆN"
-        case "portals":
-            return "VAU · 2026"
-        default:
-            return "VAU"
-        }
     }
 }
