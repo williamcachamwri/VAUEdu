@@ -197,7 +197,7 @@ public enum JWTDecoder: Sendable {
             if let text = raw as? String, let clean = trimmedNonEmpty(text) {
                 return clean
             }
-            if let number = raw as? NSNumber, !(raw is Bool) {
+            if let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
                 let text = number.stringValue
                 if !text.isEmpty {
                     return text

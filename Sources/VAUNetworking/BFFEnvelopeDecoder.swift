@@ -390,13 +390,19 @@ public enum BFFEnvelopeDecoder: Sendable {
 
 /// Shared multi-alias JSON extractors for live VAU endpoints mixing Vietnamese and English keys.
 enum JSONExtract {
+    // On Darwin, Foundation bridges NSNumber(0/1) to Bool, so `raw is Bool` falsely matches integers 0 and 1.
+    private static func isJSONBoolean(_ raw: Any) -> Bool {
+        guard let number = raw as? NSNumber else { return false }
+        return CFGetTypeID(number) == CFBooleanGetTypeID()
+    }
+
     static func string(_ dict: [String: Any], keys: [String]) -> String? {
         for key in keys {
-            guard let raw = dict[key], !(raw is NSNull) else { continue }
+            guard let raw = dict[key], !(raw is NSNull), !isJSONBoolean(raw) else { continue }
             if let text = raw as? String {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { return trimmed }
-            } else if let number = raw as? NSNumber, !(raw is Bool) {
+            } else if let number = raw as? NSNumber {
                 let text = number.stringValue
                 if !text.isEmpty { return text }
             }
@@ -406,7 +412,7 @@ enum JSONExtract {
 
     static func double(_ dict: [String: Any], keys: [String]) -> Double? {
         for key in keys {
-            guard let raw = dict[key], !(raw is NSNull), !(raw is Bool) else { continue }
+            guard let raw = dict[key], !(raw is NSNull), !isJSONBoolean(raw) else { continue }
             if let value = raw as? Double { return value }
             if let value = raw as? Int { return Double(value) }
             if let number = raw as? NSNumber { return number.doubleValue }
@@ -419,7 +425,7 @@ enum JSONExtract {
 
     static func int(_ dict: [String: Any], keys: [String]) -> Int? {
         for key in keys {
-            guard let raw = dict[key], !(raw is NSNull), !(raw is Bool) else { continue }
+            guard let raw = dict[key], !(raw is NSNull), !isJSONBoolean(raw) else { continue }
             if let value = raw as? Int { return value }
             if let value = raw as? Double, value.rounded() == value { return Int(value) }
             if let number = raw as? NSNumber { return number.intValue }
@@ -437,7 +443,7 @@ enum JSONExtract {
     static func bool(_ dict: [String: Any], keys: [String]) -> Bool? {
         for key in keys {
             guard let raw = dict[key], !(raw is NSNull) else { continue }
-            if let value = raw as? Bool { return value }
+            if isJSONBoolean(raw), let number = raw as? NSNumber { return number.boolValue }
             if let value = raw as? Int { return value != 0 }
             if let text = raw as? String, let parsed = FlexibleBool.parse(text) {
                 return parsed

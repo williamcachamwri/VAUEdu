@@ -53,4 +53,12 @@ struct BFFEnvelopeDecoderTests {
             _ = try BFFEnvelopeDecoder.decode(GradeSample.self, from: corrupt)
         }
     }
+
+    @Test func preservesNumericZeroAndOneDistinctFromBooleans() throws {
+        let numericEdge = Data(#"{"statusCode":200,"success":true,"data":{"gpa4":1,"credits":0,"passed":false,"examDate":"2026-12-22"}}"#.utf8)
+        let decoded = try BFFEnvelopeDecoder.decode(GradeSample.self, from: numericEdge)
+        #expect(decoded.gpa4.value == 1.0)
+        #expect(decoded.credits.value == 0)
+        #expect(decoded.passed.value == false)
+    }
 }
