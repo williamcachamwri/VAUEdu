@@ -4,6 +4,21 @@ import Testing
 
 @Suite("Landmark & Elevation Descriptors")
 struct LandmarkDescriptorTests {
+    @Test func sitePlansUseRouterCoordinatesAndDistinctRoofCodes() {
+        for campus in CampusID.allCases {
+            let graph = CampusCatalog.walkGraph(for: campus)
+            #expect(graph.segments.count == graph.edges.count)
+            for (segment, edge) in zip(graph.segments, graph.edges) {
+                #expect(segment.start == graph.position(for: edge.from))
+                #expect(segment.end == graph.position(for: edge.to))
+            }
+        }
+        let codes = CampusCatalog.buildings(in: .cs2).flatMap(\.labels).map(\.compactText)
+        #expect(codes.contains("F100"))
+        #expect(codes.contains("H"))
+        #expect(codes.contains("R1") && codes.contains("R2"))
+    }
+
     @Test func elevationConstantsMatchSourceGeometry() {
         #expect(MapElevationConstants.floorHeight == 7.0)
         #expect(MapElevationConstants.slabHeight == 6.7)

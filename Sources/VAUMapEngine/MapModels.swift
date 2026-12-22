@@ -371,6 +371,14 @@ public struct BuildingLabelSpec: Codable, Hashable, Sendable {
     public let position: MapPoint2D
     public let isProminent: Bool
 
+    public var compactText: String {
+        for prefix in ["TÒA NHÀ ", "HỘI TRƯỜNG ", "DÃY "] where text.hasPrefix(prefix) {
+            return String(text.dropFirst(prefix.count))
+        }
+        if text == "KHU ĐỂ XE" { return "P" }
+        return text.replacingOccurrences(of: "RADAR ", with: "R")
+    }
+
     public init(text: String, position: MapPoint2D, isProminent: Bool = false) {
         self.text = text
         self.position = position
