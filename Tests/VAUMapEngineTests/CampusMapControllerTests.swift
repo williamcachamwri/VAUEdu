@@ -5,6 +5,21 @@ import Testing
 @Suite("CampusMapController State & Floor Peel-Away")
 @MainActor
 struct CampusMapControllerTests {
+    @Test func floorPinsFollowCutawaysAndCampusChanges() {
+        let controller = CampusMapController()
+        #expect(controller.floorPlanRooms.isEmpty)
+        _ = controller.focusRoom("A303")
+        #expect(controller.floorPlanRooms.contains { $0.code == "A303" })
+        controller.setManualFloor(1)
+        #expect(controller.floorPlanRooms.contains { $0.code == "A101" })
+        #expect(controller.floorPlanRooms.allSatisfy { $0.floor == 1 && $0.position != nil && !$0.isSynthesized })
+        _ = controller.focusRoom("F100")
+        #expect(controller.floorPlanRooms.contains { $0.code == "F100" })
+        #expect(controller.floorPlanRooms.allSatisfy { $0.campus == .cs2 })
+        controller.clearSelection()
+        #expect(controller.floorPlanRooms.isEmpty)
+    }
+
     @Test func initialStateDefaultsToCS1ThreeDAndDefaultGates() {
         let controller = CampusMapController()
         #expect(controller.selectedCampus == .cs1)

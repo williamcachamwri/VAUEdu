@@ -84,6 +84,15 @@ public final class CampusMapController {
         return effectiveCutawayFloor(for: building)
     }
 
+    /// Only pin surveyed positions. A synthesized room still routes via its staircase.
+    public var floorPlanRooms: [CampusRoom] {
+        guard let floor = activeFloorLevel, let building = selectedBuilding else { return [] }
+        return currentRooms.filter { room in
+            room.buildingID == building.id && room.floor == floor && room.position != nil
+                && !room.isSynthesized && (room.id == selection?.id || categoryFilters.contains(room.category))
+        }
+    }
+
     public var highlightedStairID: String? {
         if let activeRoute {
             return activeRoute.targetStairID
