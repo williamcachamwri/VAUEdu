@@ -162,14 +162,17 @@ final class LibraryWebSessionBridge: NSObject, WKNavigationDelegate {
                 hasTriggeredKeycloakSignIn = true
                 await triggerNextAuthKeycloakSignIn(in: webView)
             } else if hasSubmittedKeycloakForm {
-                // Allow NextAuth callback cookie persistence a short beat before re-checking.
-                try? await Task.sleep(for: .milliseconds(350))
-                if let cookieHeader = await extractLibrarySessionCookieHeader(from: webView) {
-                    Self.logger.notice("Established production library.vau.edu.vn SSO session")
-                    finish(with: .success(cookieHeader))
-                } else {
-                    finish(with: .failure(AuthError.networkError("Không tạo được phiên đăng nhập Thư viện số")))
+                // WKHTTPCookieStore can lag slightly behind a 302 Set-Cookie from NextAuth callback.
+                for _ in 0..<4 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard continuation != nil else { return }
+                    if let cookieHeader = await extractLibrarySessionCookieHeader(from: webView) {
+                        Self.logger.notice("Established production library.vau.edu.vn SSO session")
+                        finish(with: .success(cookieHeader))
+                        return
+                    }
                 }
+                finish(with: .failure(AuthError.networkError("Không tạo được phiên đăng nhập Thư viện số")))
             }
             return
         }
@@ -181,44 +184,46 @@ final class LibraryWebSessionBridge: NSObject, WKNavigationDelegate {
 
     private func triggerNextAuthKeycloakSignIn(in webView: WKWebView) async {
         let callbackURL = environment.libraryWebBaseURL.absoluteString
-        guard let encodedCallback = try? JSONSerialization.data(withJSONObject: [callbackURL]),
-              let callbackJSON = String(data: encodedCallback, encoding: .utf8)
-        else {
-            finish(with: .failure(AuthError.ssoConfigurationError("Invalid library callback URL")))
-            return
+        let functionBody = """
+        const resp = await fetch('/api/auth/csrf', { credentials: 'include' });
+        if (!resp.ok) {
+            return 'csrf_http_' + resp.status;
         }
-
-        let script = """
-        (async () => {
-            try {
-                const resp = await fetch('/api/auth/csrf', { credentials: 'include' });
-                const data = await resp.json();
-                if (!data || !data.csrfToken) { return false; }
-                const form = document.createElement('form');
-                form.method = 'POST';
-                form.action = '/api/auth/signin/keycloak';
-                const fields = [
-                    ['csrfToken', data.csrfToken],
-                    ['callbackUrl', \(callbackJSON)[0]]
-                ];
-                for (const [name, value] of fields) {
-                    const input = document.createElement('input');
-                    input.type = 'hidden';
-                    input.name = name;
-                    input.value = value;
-                    form.appendChild(input);
-                }
-                document.body.appendChild(form);
-                form.submit();
-                return true;
-            } catch (e) {
-                return false;
-            }
-        })();
+        const data = await resp.json();
+        if (!data || !data.csrfToken) {
+            return 'missing_csrf_token';
+        }
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/api/auth/signin/keycloak';
+        const fields = [
+            ['csrfToken', data.csrfToken],
+            ['callbackUrl', callbackUrl]
+        ];
+        for (const [name, value] of fields) {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = value;
+            form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        setTimeout(() => { form.submit(); }, 0);
+        return 'submitted';
         """
 
         do {
-            _ = try await webView.evaluateJavaScript(script)
+            let result = try await webView.callAsyncJavaScript(
+                functionBody,
+                arguments: ["callbackUrl": callbackURL],
+                in: nil,
+                contentWorld: .page
+            ) as? String
+            if result != "submitted" {
+                let reason = result ?? "unknown"
+                Self.logger.warning("Library NextAuth CSRF trigger returned unexpected status: \(reason, privacy: .public)")
+                finish(with: .failure(AuthError.networkError("Không khởi tạo được phiên đăng nhập Thư viện số (\(reason))")))
+            }
         } catch {
             Self.logger.warning("Library NextAuth CSRF trigger failed: \(error.localizedDescription, privacy: .public)")
             finish(with: .failure(AuthError.networkError(error.localizedDescription)))
