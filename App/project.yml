@@ -1,0 +1,69 @@
+name: VAUEdu
+options:
+  bundleIdPrefix: com.vinhkhang
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  VAU:
+    path: ..
+
+targets:
+  VAUEdu:
+    type: application
+    platform: iOS
+    sources:
+      - path: "."
+        excludes:
+          - "project.yml"
+          - "LocalSecrets.xcconfig"
+          - "Info.plist"
+          - "*.xcodeproj"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vinhkhang.vau.edu
+        DEVELOPMENT_TEAM: RV2GXBQQP2
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "6.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        MARKETING_VERSION: "1.0.9"
+        CURRENT_PROJECT_VERSION: "31"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+    dependencies:
+      - package: VAU
+        product: VAUCore
+      - package: VAU
+        product: VAUCrypto
+      - package: VAU
+        product: VAUStorage
+      - package: VAU
+        product: VAUNetworking
+      - package: VAU
+        product: VAUMapEngine
+      - package: VAU
+        product: VAUDesignSystem
+      - package: VAU
+        product: VAUFeatures
+      - sdk: SceneKit.framework
+      - sdk: PDFKit.framework
+      - sdk: WebKit.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: UserNotifications.framework
+      - sdk: CoreImage.framework
+      - sdk: Security.framework
+
+schemes:
+  VAUEdu:
+    build:
+      targets:
+        VAUEdu: all
+    run:
+      config: Debug
