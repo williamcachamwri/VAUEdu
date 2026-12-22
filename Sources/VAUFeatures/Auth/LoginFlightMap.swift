@@ -7,7 +7,7 @@ struct LoginFlightMap: View {
 
     let departing: Bool
     let animateEntrance: Bool
-    let pull: CGFloat
+    let pull: Binding<CGFloat>
 
     var body: some View {
         GeometryReader { geometry in
@@ -41,13 +41,13 @@ private struct DepartureChart: View {
     let closeUp: MKMapRect
     let departing: Bool
     let animateEntrance: Bool
-    let pull: CGFloat
+    let pull: Binding<CGFloat>
 
     @State private var position: MapCameraPosition
     @State private var visibleRect: MKMapRect?
     @State private var following = false
 
-    init(overview: MKMapRect, closeUp: MKMapRect, departing: Bool, animateEntrance: Bool, pull: CGFloat) {
+    init(overview: MKMapRect, closeUp: MKMapRect, departing: Bool, animateEntrance: Bool, pull: Binding<CGFloat>) {
         self.overview = overview
         self.closeUp = closeUp
         self.departing = departing
@@ -74,7 +74,9 @@ private struct DepartureChart: View {
                 .allowsHitTesting(false)
             }
             .overlay {
-                FlightTrace(rect: visibleRect ?? overview, departing: departing, animateEntrance: animateEntrance, pull: pull)
+                // Only the overlay reads the camera and finger samples.
+                FlightTrace(rect: overview, visibleRect: $visibleRect, departing: departing,
+                            animateEntrance: animateEntrance, pull: pull)
             }
             .onChange(of: MapCameraPosition.rect(overview)) {
                 position = .rect(following ? closeUp : overview)
@@ -96,28 +98,31 @@ private struct DepartureChart: View {
 private struct FlightTrace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let rect: MKMapRect
+    @Binding var visibleRect: MKMapRect?
     let departing: Bool
     let animateEntrance: Bool
-    let pull: CGFloat
+    @Binding var pull: CGFloat
     @State private var progress: Double
     @State private var opacity = 1.0
 
-    init(rect: MKMapRect, departing: Bool, animateEntrance: Bool, pull: CGFloat) {
+    init(rect: MKMapRect, visibleRect: Binding<MKMapRect?> = .constant(nil),
+         departing: Bool, animateEntrance: Bool, pull: Binding<CGFloat>) {
         self.rect = rect
+        _visibleRect = visibleRect
         self.departing = departing
         self.animateEntrance = animateEntrance
-        self.pull = pull
+        _pull = pull
         _progress = State(initialValue: animateEntrance && !departing ? 0.04 : LoginFlightPath.ready)
     }
 
     var body: some View {
-        FlightDrawing(rect: rect, progress: reduceMotion ? LoginFlightPath.ready : progress)
+        FlightDrawing(rect: visibleRect ?? rect, progress: reduceMotion ? LoginFlightPath.ready : progress)
             .opacity(opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .onChange(of: pull) {
+            .onChange(of: abs(pull)) { _, amount in
                 guard !reduceMotion, !departing else { return }
-                progress = LoginFlightPath.ready + 0.24 * pull
+                progress = LoginFlightPath.ready + 0.24 * amount
             }
             .task(id: departing) {
                 guard !reduceMotion else {
@@ -153,13 +158,15 @@ private struct FlightDrawing: View, Animatable {
     var body: some View {
         Canvas { context, size in
             guard rect.width > 0, rect.height > 0 else { return }
-            func project(_ t: Double) -> CGPoint {
-                let point = LoginFlightPath.point(at: t)
+            func screenPoint(_ point: MKMapPoint) -> CGPoint {
                 return CGPoint(x: (point.x - rect.minX) / rect.width * size.width,
                                y: (point.y - rect.minY) / rect.height * size.height)
             }
-            let start = project(0)
-            let end = project(1)
+            func project(_ t: Double) -> CGPoint {
+                screenPoint(LoginFlightPath.point(at: t))
+            }
+            let start = screenPoint(LoginFlightPath.threshold)
+            let end = screenPoint(LoginFlightPath.campus)
             let plane = project(progress)
             let previous = project(progress - 0.002)
             let next = project(progress + 0.002)
@@ -171,9 +178,8 @@ private struct FlightDrawing: View, Animatable {
             var flown = Path()
             track.move(to: start)
             flown.move(to: start)
-            for index in 1...72 {
-                let t = Double(index) / 72
-                let p = project(t)
+            for (t, point) in LoginFlightPath.track.dropFirst() {
+                let p = screenPoint(point)
                 track.addLine(to: p)
                 if t < progress { flown.addLine(to: p) }
             }
@@ -194,27 +200,32 @@ private struct FlightDrawing: View, Animatable {
             let scale = 0.65 + 0.13 * lift
             if lift > 0 && touchdown < 1 {
                 // Sample the flown path along each engine, including through the bank.
-                for side: CGFloat in [-1, 1] {
-                    var wake = Path()
-                    var head = plane
-                    for step in 0...24 {
-                        let t = progress - Double(step) * 0.009
-                        let p = project(t)
-                        let q = project(t - 0.002)
-                        let angle = atan2(p.y - q.y, p.x - q.x)
-                        let offset = side * 10 * scale
-                        let trail = CGPoint(x: p.x - offset * sin(angle), y: p.y + offset * cos(angle))
-                        if step == 0 {
-                            wake.move(to: trail)
-                        } else {
-                            wake.addLine(to: trail)
-                        }
-                        head = trail
-                        if hypot(p.x - plane.x, p.y - plane.y) > 72 { break }
+                var left = Path()
+                var right = Path()
+                var leftEnd = plane
+                var rightEnd = plane
+                let offset = 10 * scale
+                for step in 0...24 {
+                    let t = progress - Double(step) * 0.009
+                    let p = project(t)
+                    let q = project(t - 0.002)
+                    let angle = atan2(p.y - q.y, p.x - q.x)
+                    let dx = offset * sin(angle)
+                    let dy = offset * cos(angle)
+                    leftEnd = CGPoint(x: p.x + dx, y: p.y - dy)
+                    rightEnd = CGPoint(x: p.x - dx, y: p.y + dy)
+                    if step == 0 {
+                        left.move(to: leftEnd)
+                        right.move(to: rightEnd)
+                    } else {
+                        left.addLine(to: leftEnd)
+                        right.addLine(to: rightEnd)
                     }
-                    let colors = Gradient(colors: [.white.opacity(0.82 * lift * (1 - touchdown)), .clear])
-                    context.stroke(wake, with: .linearGradient(colors, startPoint: plane, endPoint: head), lineWidth: 1.4)
+                    if hypot(p.x - plane.x, p.y - plane.y) > 72 { break }
                 }
+                let colors = Gradient(colors: [.white.opacity(0.82 * lift * (1 - touchdown)), .clear])
+                context.stroke(left, with: .linearGradient(colors, startPoint: plane, endPoint: leftEnd), lineWidth: 1.4)
+                context.stroke(right, with: .linearGradient(colors, startPoint: plane, endPoint: rightEnd), lineWidth: 1.4)
             }
 
             var aircraft = context
@@ -227,6 +238,16 @@ private struct FlightDrawing: View, Animatable {
         }
     }
 
+    private static let wing = Path { p in
+        p.move(to: .init(x: -0.25, y: -30))
+        p.addCurve(to: .init(x: 3, y: -19), control1: .init(x: 2, y: -30), control2: .init(x: 3, y: -24))
+        for (x, y) in [(3,-9),(28,6),(28,9),(3,2),(2,18),(10,24),(10,26),(1,24),(0,27),(-1,24)] {
+            p.addLine(to: .init(x: x, y: y))
+        }
+        p.closeSubpath()
+    }
+    private static let engine = Path(roundedRect: .init(x: 8, y: -9, width: 3.5, height: 9), cornerRadius: 1.6)
+
     private func drawJet(in context: GraphicsContext, lift: Double) {
         var aircraft = context
         aircraft.addFilter(.shadow(color: .black.opacity(0.82), radius: 2 + 3 * lift, x: 1, y: 2 + 6 * lift))
@@ -234,16 +255,8 @@ private struct FlightDrawing: View, Animatable {
             for side: CGFloat in [-1, 1] {
                 var half = layer
                 half.scaleBy(x: side, y: 1)
-                let wing = Path { p in
-                    p.move(to: .init(x: -0.25, y: -30))
-                    p.addCurve(to: .init(x: 3, y: -19), control1: .init(x: 2, y: -30), control2: .init(x: 3, y: -24))
-                    for (x, y) in [(3,-9),(28,6),(28,9),(3,2),(2,18),(10,24),(10,26),(1,24),(0,27),(-1,24)] {
-                        p.addLine(to: .init(x: x, y: y))
-                    }
-                    p.closeSubpath()
-                }
-                half.fill(wing, with: .color(.white))
-                half.fill(Path(roundedRect: .init(x: 8, y: -9, width: 3.5, height: 9), cornerRadius: 1.6), with: .color(.white))
+                half.fill(Self.wing, with: .color(.white))
+                half.fill(Self.engine, with: .color(.white))
             }
         }
     }

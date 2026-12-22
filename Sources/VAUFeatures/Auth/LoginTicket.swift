@@ -17,17 +17,18 @@ struct LoginTicket<Chart: View, Fields: View, Actions: View>: View {
     let detached: Bool
     let loading: String
     let submit: () -> Void
-    @ViewBuilder let chart: () -> Chart
-    @ViewBuilder let fields: () -> Fields
-    @ViewBuilder let actions: () -> Actions
+    // Build content once per parent update, outside the live pull transform.
+    @ViewBuilder let chart: Chart
+    @ViewBuilder let fields: Fields
+    @ViewBuilder let actions: Actions
 
     var body: some View {
         let progress = reduceMotion ? 0 : (detached ? direction : pull)
         let amount = abs(progress)
         VStack(spacing: 0) {
             VStack(spacing: 0) {
-                chart()
-                fields()
+                chart
+                fields
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
                     .padding(.bottom, 16)
@@ -41,7 +42,7 @@ struct LoginTicket<Chart: View, Fields: View, Actions: View>: View {
             }
             .rotation3DEffect(.degrees(-2.5 * amount), axis: (1, 0, 0), anchor: .top)
 
-            actions()
+            actions
                 .padding(20)
                 .background(palette.surface)
                 .modifier(TicketStubMotion(progress: progress, release: detached ? 1 : 0, width: width,

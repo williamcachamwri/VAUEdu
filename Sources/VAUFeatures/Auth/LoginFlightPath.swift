@@ -14,6 +14,12 @@ nonisolated struct LoginFlightPath {
     static let rotation = 0.32
     static let ready = 0.32
 
+    // The chart and the solid trail share precisely the same subdivision.
+    static let track = (0...72).map { index in
+        let t = Double(index) / 72
+        return (time: t, point: point(at: t))
+    }
+
     static func point(at progress: Double) -> MKMapPoint {
         let t = min(1, max(0, progress))
         let a = threshold

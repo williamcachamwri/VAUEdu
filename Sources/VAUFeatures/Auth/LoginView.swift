@@ -79,7 +79,7 @@ public struct LoginView: View {
                     LoginTicket(pull: $pull, detached: boarding, loading: sessionStore.localized("common.loading"),
                                 submit: submitCredentials) {
                         LoginFlightMap(departing: boarding, animateEntrance: animateEntrance,
-                                       pull: reduceMotion ? 0 : abs(pull))
+                                       pull: $pull)
                             .frame(height: chartHeight)
                             .frame(height: collapsed ? 0 : chartHeight, alignment: .bottom)
                             .clipped()

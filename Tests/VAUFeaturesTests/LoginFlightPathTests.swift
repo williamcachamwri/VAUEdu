@@ -18,6 +18,16 @@ struct LoginFlightPathTests {
         #expect(abs(arrival.coordinate.longitude - Campus1Catalog.longitude) < 0.000001)
     }
 
+    @Test func cachedTrackPreservesEveryOriginalSample() {
+        #expect(Flight.track.count == 73)
+        for (index, sample) in Flight.track.enumerated() {
+            let time = Double(index) / 72
+            #expect(sample.time == time)
+            let expected = Flight.point(at: time)
+            #expect(sample.point.x == expected.x && sample.point.y == expected.y)
+        }
+    }
+
     @Test func turnDoesNotSnapOrChangeSpeedAtLiftoff() {
         let t = Flight.rotation
         let before = Flight.point(at: t - 0.0001)
