@@ -47,61 +47,86 @@ public struct LoginView: View {
     @State private var signInFeedbackCount: Int = 0
 
     private let sessionStore: AppSessionStore
-
     private let animateEntrance: Bool
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public init(sessionStore: AppSessionStore, animateEntrance: Bool = true) {
-        self.animateEntrance = animateEntrance
         self._appeared = State(initialValue: !animateEntrance)
         self.sessionStore = sessionStore
+        self.animateEntrance = animateEntrance
     }
 
     public var body: some View {
         GeometryReader { proxy in
-            let height = min(172, max(76, proxy.size.height * 0.18))
+            let top = proxy.safeAreaInsets.top
+            let restingHeight = min(368, max(212, proxy.size.height - 446))
+            let height = focusedField == nil ? restingHeight : 70
+            let visible = appeared || reduceMotion
+            let boarding = (sessionStore.isAuthenticating || sessionStore.sessionState.isAuthenticated) && !reduceMotion
             ScrollView {
                 VStack(spacing: 0) {
                     HStack {
-                        VAUSchoolLogo(height: 29)
+                        VAUSchoolLogo(height: 29, appearance: .white)
                         Spacer()
                         OnboardingLanguagePill(language: sessionStore.language) { language in
                             Task { await sessionStore.setLanguage(language) }
                         }
+                        .environment(\.vauPalette, .obsidian)
                     }
-                    .padding(.horizontal, 22).padding(.top, 12)
+                    .padding(.horizontal, 24).padding(.top, 12)
                     .frame(maxWidth: 560)
-
-                    DepartureArtwork(departing: sessionStore.isAuthenticating, animateEntrance: animateEntrance)
-                        .frame(maxWidth: 480)
-                        .frame(height: focusedField == nil ? height : 12)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height, alignment: .top)
+                    .background(alignment: .top) {
+                        LoginFlightMap(
+                            topInset: top, departing: boarding, animateEntrance: animateEntrance
+                        )
+                        .frame(height: restingHeight + top)
                         .opacity(focusedField == nil ? 1 : 0)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: focusedField == nil)
+                        .background(alignment: .top) {
+                            Color.black.frame(height: height + top)
+                        }
+                        .offset(y: -top)
+                    }
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: focusedField == nil)
 
-                    VStack(spacing: 10) {
-                        brandHeader.padding(.bottom, 10)
+                    LoginTicket(detached: boarding) {
                         VStack(spacing: 10) {
+                            LoginRoute(destination: sessionStore.localized("brand.short_name"), departing: boarding)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(sessionStore.localized("auth.login.title"))
+                                .accessibilityHint(sessionStore.localized("auth.login.subtitle"))
+                                .accessibilityAddTraits(.isHeader)
                             credentialCard
                             optionsRow
+                            if let errorMessage = sessionStore.authErrorMessage {
+                                errorNotice(errorMessage)
+                            }
                         }
-                        .rotation3DEffect(.degrees(sessionStore.isAuthenticating && !reduceMotion ? -12 : 0),
-                                          axis: (1, 0, 0), anchor: .bottom, perspective: 0.5)
-                        .opacity(sessionStore.isAuthenticating ? 0.56 : 1)
                         .disabled(sessionStore.isAuthenticating)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: sessionStore.isAuthenticating)
-                        if let errorMessage = sessionStore.authErrorMessage {
-                            errorNotice(errorMessage)
-                        }
+                    } actions: {
                         primaryActions
-                        helpFooter
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 14)
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(palette.isDark ? 0.25 : 0.09), radius: 18, y: 6)
+                    .padding(.horizontal, 16)
                     .frame(maxWidth: 484)
-                    .offset(y: appeared || reduceMotion ? 0 : 32)
-                    .opacity(appeared || reduceMotion ? 1 : 0)
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.54), value: appeared)
+                    .offset(y: boarding ? 8 : 0)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.5), value: boarding)
+                    .offset(y: visible ? 0 : 148)
+                    .opacity(visible ? 1 : 0)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.85, bounce: 0.12).delay(0.14), value: visible)
+
+                    helpFooter
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: 484)
+                        .opacity(visible ? 1 : 0)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(0.52), value: visible)
                 }
                 .frame(maxWidth: .infinity)
             }
+            .scrollClipDisabled()
         }
         .background(palette.canvas.ignoresSafeArea())
         .scrollIndicators(.hidden)
@@ -125,26 +150,13 @@ public struct LoginView: View {
         .vauSensoryFeedback(trigger: signInFeedbackCount, style: .lightImpact)
     }
 
-    private var brandHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(sessionStore.localized("auth.login.title"))
-                .vauTextStyle(.display)
-                .foregroundStyle(palette.primaryInk)
-            Text(sessionStore.localized("auth.login.subtitle"))
-                .vauTextStyle(.subheadline)
-                .foregroundStyle(palette.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private var credentialCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 fieldIcon("person", for: .username)
                 usernameField
             }
-            .frame(minHeight: 60)
+            .frame(minHeight: 56)
             Divider().padding(.leading, 38)
             HStack(spacing: 14) {
                 fieldIcon("lock", for: .password)
@@ -161,12 +173,12 @@ public struct LoginView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(sessionStore.localized(isPasswordVisible ? "auth.login.hide" : "auth.login.show"))
             }
-            .frame(minHeight: 60)
+            .frame(minHeight: 56)
         }
         .padding(.leading, 18).padding(.trailing, 10)
-        .background(palette.surface, in: .rect(cornerRadius: 22))
+        .background(palette.canvas.opacity(0.66), in: .rect(cornerRadius: 16))
         .overlay {
-            RoundedRectangle(cornerRadius: 22)
+            RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(focusedField == nil ? palette.hairline : palette.accentBlue, lineWidth: 1)
         }
         .animation(reduceMotion ? nil : .snappy, value: focusedField)
@@ -247,7 +259,10 @@ public struct LoginView: View {
     }
 
     private var optionsRow: some View {
-        HStack(spacing: VAUSpacing.xs) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Toggle(isOn: $rememberMe) {
                 Text(sessionStore.localized("auth.login.remember_me"))
                     .vauTextStyle(.footnoteMedium)
@@ -259,7 +274,7 @@ public struct LoginView: View {
             .tint(palette.accentBlue)
             .toggleStyle(RememberAccountStyle())
 
-            Spacer(minLength: VAUSpacing.xs)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
             Button {
                 Task {
@@ -301,31 +316,34 @@ public struct LoginView: View {
 
     private var primaryActions: some View {
         VStack(spacing: VAUSpacing.sm) {
-            Button(action: submitCredentials) {
-                HStack(spacing: 10) {
-                    if sessionStore.isAuthenticating {
-                        if reduceMotion {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            DepartureIndicator()
-                        }
-                    } else {
-                        Image(systemName: "airplane.departure").font(.headline)
-                        Text(sessionStore.localized("auth.login.submit"))
-                            .font(.headline)
-                    }
+            HStack(spacing: 18) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    LoginBars().foregroundStyle(palette.primaryInk)
                 }
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .foregroundStyle(palette.onAccent)
-                .background(palette.accentBlue, in: Capsule())
-                .contentShape(Capsule())
+                Button(action: submitCredentials) {
+                    HStack(spacing: 9) {
+                        if sessionStore.isAuthenticating {
+                            ProgressView().controlSize(.small).tint(palette.surface)
+                            Text(sessionStore.localized("common.loading"))
+                        } else {
+                            Image(systemName: "airplane.departure")
+                            Text(sessionStore.localized("auth.login.submit"))
+                        }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(palette.surface)
+                    .background(palette.primaryInk, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(sessionStore.localized(sessionStore.isAuthenticating ? "common.loading" : "auth.login.submit"))
+                .disabled(sessionStore.isAuthenticating)
             }
-            .buttonStyle(.obsidianPressable)
-            .accessibilityLabel(sessionStore.localized("auth.login.submit"))
-            .disabled(sessionStore.isAuthenticating)
 
             if sessionStore.canUseBiometricSignIn {
                 Button {
+                    focusedField = nil
                     signInFeedbackCount += 1
                     Task {
                         await sessionStore.signInWithBiometrics()
@@ -383,33 +401,6 @@ public struct LoginView: View {
                 rememberMe: rememberMe
             )
         }
-    }
-}
-
-private struct DepartureIndicator: View {
-    @State private var airborne = false
-
-    var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().frame(height: 1.5)
-                    .scaleEffect(x: airborne ? 1 : 0, anchor: .leading)
-                    .opacity(airborne ? 0 : 0.8)
-                Image(systemName: "airplane")
-                    .font(.title3)
-                    .rotationEffect(.degrees(airborne ? -14 : 0))
-                    .offset(x: airborne ? proxy.size.width - 22 : 0, y: airborne ? -7 : 5)
-            }
-            .frame(maxHeight: .infinity)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false)) {
-                    airborne = true
-                }
-            }
-        }
-        .frame(height: 36)
-        .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
-        .accessibilityHidden(true)
     }
 }
 
