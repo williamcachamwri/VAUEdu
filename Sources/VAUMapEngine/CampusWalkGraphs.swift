@@ -63,6 +63,14 @@ public struct CampusWalkGraph: Sendable {
         self.adjacency = map
     }
 
+    /// Both renderers trace the same connections as the walking router.
+    public var segments: [MapLineSegment2D] {
+        edges.compactMap { edge in
+            guard let start = vertices[edge.from], let end = vertices[edge.to], start != end else { return nil }
+            return MapLineSegment2D(start: start, end: end)
+        }
+    }
+
     public func position(for nodeID: String) -> MapPoint2D? {
         vertices[nodeID]
     }
