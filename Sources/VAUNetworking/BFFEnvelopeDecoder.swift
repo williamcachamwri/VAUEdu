@@ -1,10 +1,29 @@
 import Foundation
 
-public enum BFFDecodeError: Error, Equatable, Sendable {
+public enum BFFDecodeError: Error, LocalizedError, Equatable, Sendable {
     case emptyPayload
     case serverRejected(statusCode: Int?, message: String)
     case missingDataField
     case decodingFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyPayload:
+            return "Empty response payload from server"
+        case let .serverRejected(statusCode, message):
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = trimmed.isEmpty ? "Request rejected by server" : trimmed
+            if let statusCode {
+                return "Server rejected request (HTTP \(statusCode)): \(detail)"
+            }
+            return "Server rejected request: \(detail)"
+        case .missingDataField:
+            return "Response payload is missing data"
+        case let .decodingFailed(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Failed to decode server response" : "Failed to decode server response: \(trimmed)"
+        }
+    }
 }
 
 public enum FlexibleDateParser: Sendable {

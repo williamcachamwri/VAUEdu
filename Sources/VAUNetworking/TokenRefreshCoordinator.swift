@@ -146,7 +146,8 @@ public struct AuthenticatedHTTPClient: Sendable {
     public func execute(_ request: HTTPRequest) async throws -> HTTPResponse {
         let response = try await executeRaw(request)
         guard response.isSuccess else {
-            throw HTTPError.httpStatus(code: response.statusCode, message: nil, body: response.body)
+            let message = HTTPClient.extractServerMessage(from: response.body)
+            throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
         }
         return response
     }

@@ -61,4 +61,37 @@ struct BFFEnvelopeDecoderTests {
         #expect(decoded.credits.value == 0)
         #expect(decoded.passed.value == false)
     }
+
+    @Test func providesReadableLocalizedErrorDescriptions() {
+        #expect(BFFDecodeError.emptyPayload.localizedDescription == "Empty response payload from server")
+        #expect(
+            BFFDecodeError.serverRejected(statusCode: 400, message: "Invalid code").localizedDescription
+                == "Server rejected request (HTTP 400): Invalid code"
+        )
+        #expect(
+            BFFDecodeError.serverRejected(statusCode: nil, message: "Rejected").localizedDescription
+                == "Server rejected request: Rejected"
+        )
+        #expect(BFFDecodeError.missingDataField.localizedDescription == "Response payload is missing data")
+        #expect(
+            BFFDecodeError.decodingFailed("Expected array").localizedDescription
+                == "Failed to decode server response: Expected array"
+        )
+    }
+
+    @Test func parsesLocalISOTimestampsWithFractionalSeconds() throws {
+        let date = try #require(FlexibleDateParser.parse("2026-07-16T16:34:42.08"))
+        let createdDate = try #require(FlexibleDateParser.parse("2026-07-16T16:34:42.127"))
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 7 * 3600)!
+
+        #expect(calendar.component(.year, from: date) == 2026)
+        #expect(calendar.component(.month, from: date) == 7)
+        #expect(calendar.component(.day, from: date) == 16)
+        #expect(calendar.component(.hour, from: date) == 16)
+        #expect(calendar.component(.minute, from: date) == 34)
+        #expect(calendar.component(.second, from: date) == 42)
+        #expect(calendar.component(.second, from: createdDate) == 42)
+    }
 }

@@ -130,13 +130,43 @@ public struct HTTPResponse: Equatable, Sendable {
     }
 }
 
-public enum HTTPError: Error, Equatable, Sendable {
+public enum HTTPError: Error, LocalizedError, Equatable, Sendable {
     case invalidURL(String)
     case redirectBlocked(statusCode: Int, location: String?)
     case transportError(String)
     case nonHTTPResponse
     case httpStatus(code: Int, message: String?, body: Data)
     case invalidResponse(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .invalidURL(raw):
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Invalid URL" : "Invalid URL: \(trimmed)"
+        case let .redirectBlocked(statusCode, location):
+            if let location, !location.isEmpty {
+                return "Blocked HTTP \(statusCode) redirect to \(location)"
+            }
+            return "Blocked HTTP \(statusCode) redirect"
+        case let .transportError(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Network error" : "Network error: \(trimmed)"
+        case .nonHTTPResponse:
+            return "Non-HTTP server response"
+        case let .httpStatus(code, message, _):
+            if let message {
+                let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return "HTTP \(code): \(trimmed)"
+                }
+            }
+            let reason = HTTPURLResponse.localizedString(forStatusCode: code).capitalized
+            return "HTTP \(code): \(reason)"
+        case let .invalidResponse(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Invalid server response" : "Invalid server response: \(trimmed)"
+        }
+    }
 }
 
 public protocol HTTPTransport: Sendable {
@@ -291,14 +321,14 @@ public struct HTTPClient: Sendable {
     public func execute(_ request: HTTPRequest) async throws -> HTTPResponse {
         let response = try await executeRaw(request)
         guard response.isSuccess else {
-            let message = extractServerMessage(from: response.body)
+            let message = Self.extractServerMessage(from: response.body)
             Self.logger.error("HTTP \(response.statusCode, privacy: .public) on \(request.method.rawValue, privacy: .public) \(request.url.path, privacy: .public)")
             throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
         }
         return response
     }
 
-    private func extractServerMessage(from body: Data) -> String? {
+    public static func extractServerMessage(from body: Data) -> String? {
         guard !body.isEmpty,
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
         else {
@@ -307,6 +337,13 @@ public struct HTTPClient: Sendable {
         for key in ["message", "error_description", "error", "title"] {
             if let text = json[key] as? String {
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return trimmed
+                }
+            } else if let nested = json[key] as? [String: Any],
+                      let nestedText = nested["message"] as? String
+            {
+                let trimmed = nestedText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
                     return trimmed
                 }
