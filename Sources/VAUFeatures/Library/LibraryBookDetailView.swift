@@ -72,9 +72,8 @@ public struct LibraryBookCoverView: View {
                 .fill(accentColor.opacity(palette.isDark ? 0.34 : 0.24))
                 .frame(width: spineWidth)
 
-            VAUCrestMark()
-                .fill(accentColor.opacity(palette.isDark ? 0.14 : 0.10))
-                .frame(width: size == .hero ? 56 : 26, height: size == .hero ? 56 : 26)
+            VAUSchoolLogo(height: size == .hero ? 22 : 12)
+                .opacity(palette.isDark ? 0.22 : 0.18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(size == .hero ? 14 : 6)
 

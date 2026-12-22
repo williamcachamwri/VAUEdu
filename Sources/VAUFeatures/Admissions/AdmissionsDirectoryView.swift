@@ -137,10 +137,7 @@ public struct AdmissionsDirectoryView: View {
         ObsidianCard(padding: VAUSpacing.lg) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 HStack(spacing: VAUSpacing.sm) {
-                    VAUCrestMark()
-                        .fill(palette.accentCopper)
-                        .frame(width: 28, height: 28)
-                        .accessibilityHidden(true)
+                    VAUSchoolLogo(height: 28)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(AdmissionCatalog.contact.schoolName)

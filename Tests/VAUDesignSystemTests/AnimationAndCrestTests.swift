@@ -62,28 +62,27 @@ struct AnimationAndCrestTests {
         #expect(VAUSkeletonBlock.opacity(isDimmed: false, reduceMotion: true) == VAUSkeletonBlock.restingOpacity)
     }
 
-    @Test(arguments: [18.0, 24.0, 48.0, 120.0])
-    func crestMarkProducesCenteredNonEmptyBoundsAcrossIconSizes(size: CGFloat) {
-        let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        let path = VAUCrestMark().path(in: rect)
-        let bounds = path.boundingRect
+    @Test func officialSchoolLogoResourcesExistForLightAndDarkThemes() throws {
+        let darkURL = try #require(VAUSchoolLogo.resourceURL(isDark: true))
+        let lightURL = try #require(VAUSchoolLogo.resourceURL(isDark: false))
 
-        #expect(!path.isEmpty)
-        #expect(bounds.width > size * 0.7)
-        #expect(bounds.height > size * 0.65)
-        #expect(rect.insetBy(dx: -0.01, dy: -0.01).contains(bounds))
-        #expect(abs(bounds.midX - rect.midX) < 0.01)
+        let darkData = try Data(contentsOf: darkURL)
+        let lightData = try Data(contentsOf: lightURL)
+        let pngMagic = Data([0x89, 0x50, 0x4E, 0x47])
+
+        #expect(darkData.starts(with: pngMagic))
+        #expect(lightData.starts(with: pngMagic))
+        #expect(darkURL != lightURL)
     }
 
-    @Test func crestMarkHandlesNonSquareAndEmptyRectsGracefully() {
-        let wideRect = CGRect(x: 10, y: 20, width: 120, height: 60)
-        let wideBounds = VAUCrestMark().path(in: wideRect).boundingRect
-        #expect(!wideBounds.isEmpty)
-        #expect(wideRect.insetBy(dx: -0.01, dy: -0.01).contains(wideBounds))
-        #expect(abs(wideBounds.midX - wideRect.midX) < 0.01)
+    @Test func studentAvatarDecodesBase64AndComputesInitials() {
+        let sample = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A])
+        let prefixed = "data:image/png;base64,\(sample.base64EncodedString())"
 
-        #expect(VAUCrestMark().path(in: .zero).isEmpty)
-        #expect(VAUCrestMark().path(in: CGRect(x: 0, y: 0, width: 0, height: 40)).isEmpty)
+        #expect(StudentAvatarView.decodeBase64(prefixed) == sample)
+        #expect(StudentAvatarView.decodeBase64("  ") == nil)
+        #expect(StudentAvatarView.initials(from: "Nguyễn Minh Khang") == "NK")
+        #expect(StudentAvatarView.initials(from: "Khang") == "K")
     }
 
     @Test func hapticStylesMapToSensoryFeedbackAndBannerFormatsRelativeTime() {

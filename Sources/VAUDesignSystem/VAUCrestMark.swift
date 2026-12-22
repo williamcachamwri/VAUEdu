@@ -1,44 +1,73 @@
+import Foundation
 import SwiftUI
 
-nonisolated public struct VAUCrestMark: Shape, Sendable {
-    public init() {}
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
-    public func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let side = min(rect.width, rect.height)
-        guard side > 0 else { return path }
+public struct VAUSchoolLogo: View {
+    public enum Appearance: Equatable, Hashable, Sendable {
+        case adaptive
+        case color
+        case white
+    }
 
-        let originX = rect.midX - side * 0.5
-        let originY = rect.midY - side * 0.5
+    @Environment(\.vauPalette) private var palette
+    private let height: CGFloat
+    private let appearance: Appearance
 
-        func point(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
-            CGPoint(x: originX + nx * side, y: originY + ny * side)
+    public init(height: CGFloat = 28, appearance: Appearance = .adaptive) {
+        self.height = height
+        self.appearance = appearance
+    }
+
+    private var usesWhiteAsset: Bool {
+        switch appearance {
+        case .adaptive:
+            palette.isDark
+        case .color:
+            false
+        case .white:
+            true
         }
+    }
 
-        // Left swept aerospace delta wing (left half of V monogram).
-        path.move(to: point(0.06, 0.24))
-        path.addLine(to: point(0.24, 0.31))
-        path.addLine(to: point(0.45, 0.66))
-        path.addLine(to: point(0.45, 0.88))
-        path.closeSubpath()
+    public var body: some View {
+        Group {
+            if let image = Self.loadImage(isDark: usesWhiteAsset) {
+                image
+                    .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
+                    .scaledToFit()
+            } else {
+                Text("VAU")
+                    .vauTextStyle(.headline)
+                    .foregroundStyle(usesWhiteAsset ? Color.white : palette.primaryInk)
+            }
+        }
+        .frame(height: height)
+        .accessibilityLabel("VAU - Vietnam Aerospace University")
+    }
 
-        // Right swept aerospace delta wing (mirrored across x = 0.5).
-        path.move(to: point(0.94, 0.24))
-        path.addLine(to: point(0.76, 0.31))
-        path.addLine(to: point(0.55, 0.66))
-        path.addLine(to: point(0.55, 0.88))
-        path.closeSubpath()
+    nonisolated public static func resourceURL(isDark: Bool) -> URL? {
+        let name = isDark ? "vau-logo-white" : "vau-logo-color"
+        return Bundle.module.url(forResource: name, withExtension: "png")
+    }
 
-        // Central rising delta fuselage spire (forms the inner A apex).
-        path.move(to: point(0.50, 0.10))
-        path.addLine(to: point(0.64, 0.42))
-        path.addLine(to: point(0.54, 0.36))
-        path.addLine(to: point(0.50, 0.54))
-        path.addLine(to: point(0.46, 0.36))
-        path.addLine(to: point(0.36, 0.42))
-        path.closeSubpath()
-
-        return path
+    private static func loadImage(isDark: Bool) -> Image? {
+        guard let url = resourceURL(isDark: isDark) else { return nil }
+        #if canImport(UIKit)
+        guard let uiImage = UIImage(contentsOfFile: url.path) else { return nil }
+        return Image(uiImage: uiImage)
+        #elseif canImport(AppKit)
+        guard let nsImage = NSImage(contentsOf: url) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        return nil
+        #endif
     }
 }
 
@@ -52,7 +81,6 @@ public struct VAUBrandLockup: View {
     private let title: String
     private let subtitle: String?
     private let presentation: Presentation
-    private let tint: Color?
 
     public init(
         title: String = "VAU",
@@ -63,28 +91,22 @@ public struct VAUBrandLockup: View {
         self.title = title
         self.subtitle = subtitle
         self.presentation = presentation
-        self.tint = tint
+        _ = tint
     }
 
     public var body: some View {
-        let markColor = tint ?? palette.accentCopper
-
         switch presentation {
         case .compact:
-            HStack(spacing: VAUSpacing.xs) {
-                VAUCrestMark()
-                    .fill(markColor)
-                    .frame(width: 22, height: 22)
-                    .accessibilityHidden(true)
+            HStack(spacing: VAUSpacing.sm) {
+                VAUSchoolLogo(height: 24)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .vauTextStyle(.headline)
-                        .foregroundStyle(palette.primaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-
-                    if let subtitle, !subtitle.isEmpty {
+                if let subtitle, !subtitle.isEmpty {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .vauTextStyle(.footnoteMedium)
+                            .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         Text(subtitle)
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
@@ -95,30 +117,13 @@ public struct VAUBrandLockup: View {
             }
         case .hero:
             VStack(spacing: VAUSpacing.sm) {
-                let badgeShape = RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
-                ZStack {
-                    badgeShape
-                        .fill(palette.elevatedSurface)
-                    badgeShape
-                        .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                    VAUCrestMark()
-                        .fill(markColor)
-                        .padding(14)
-                }
-                .frame(width: 68, height: 68)
-                .accessibilityHidden(true)
+                VAUSchoolLogo(height: 52)
 
-                VStack(spacing: VAUSpacing.xxs) {
-                    Text(title)
-                        .vauTextStyle(.display)
-                        .foregroundStyle(palette.primaryInk)
-
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .vauTextStyle(.subheadline)
-                            .foregroundStyle(palette.secondaryInk)
-                            .multilineTextAlignment(.center)
-                    }
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .vauTextStyle(.subheadline)
+                        .foregroundStyle(palette.secondaryInk)
+                        .multilineTextAlignment(.center)
                 }
             }
         }

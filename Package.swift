@@ -39,6 +39,9 @@ let package = Package(
         .target(
             name: "VAUDesignSystem",
             dependencies: ["VAUCore"],
+            resources: [
+                .process("Resources"),
+            ],
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
             ]
