@@ -11,6 +11,7 @@ public struct Campus2DVectorCanvas: View {
 
     @State private var committedScale: CGFloat = 1.0
     @State private var liveMagnification: CGFloat = 1.0
+    @State private var zoomAnchor: UnitPoint = .center
     @State private var committedOffset: CGSize = .zero
     @State private var liveDragOffset: CGSize = .zero
 
@@ -21,10 +22,12 @@ public struct Campus2DVectorCanvas: View {
     public var body: some View {
         let mapPalette: MapScenePalette = palette.isDark ? .obsidianDark : .daylight
         let campusInfo = controller.currentCampusInfo
+        let paths = CampusCatalog.walkGraph(for: campusInfo.id).segments
         let buildings = controller.currentBuildings
         let stairs = controller.currentStairs
         let gates = controller.currentGates
         let wcs = controller.currentWCs
+        let rooms = controller.floorPlanRooms
         let route = controller.activeRoute
         let selection = controller.selection
         let highlightedStairID = controller.highlightedStairID
@@ -33,13 +36,11 @@ public struct Campus2DVectorCanvas: View {
         let selectedBuildingID = controller.selectedBuilding?.id
 
         let totalScale = clampedScale(committedScale * liveMagnification)
-        let totalOffset = CGSize(
-            width: committedOffset.width + liveDragOffset.width,
-            height: committedOffset.height + liveDragOffset.height
-        )
-
         GeometryReader { proxy in
             let viewportSize = proxy.size
+            let zoomed = anchoredOffset(anchor: zoomAnchor, size: viewportSize, scale: totalScale)
+            let totalOffset = CGSize(width: zoomed.width + liveDragOffset.width,
+                                     height: zoomed.height + liveDragOffset.height)
             let transform = MapViewportTransform(
                 viewBox: campusInfo.viewBox,
                 canvasSize: viewportSize,
@@ -47,7 +48,7 @@ public struct Campus2DVectorCanvas: View {
                 offset: totalOffset
             )
 
-            TimelineView(.animation(paused: reduceMotion || route == nil)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || route == nil)) { timeline in
                 let dashPhase: CGFloat = reduceMotion
                     ? 0
                     : -CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 4.0)) * 22.0
@@ -59,6 +60,7 @@ public struct Campus2DVectorCanvas: View {
                         transform: transform,
                         mapPalette: mapPalette
                     )
+                    drawPaths(paths, context: &context, transform: transform)
                     drawGreenZonesAndTrees(
                         context: &context,
                         campusInfo: campusInfo,
@@ -93,6 +95,7 @@ public struct Campus2DVectorCanvas: View {
                         gates: gates,
                         stairs: stairs,
                         wcs: wcs,
+                        rooms: rooms,
                         selection: selection,
                         highlightedStairID: highlightedStairID,
                         categoryFilters: categoryFilters,
@@ -108,10 +111,14 @@ public struct Campus2DVectorCanvas: View {
                 .background(Self.color(fromHex: mapPalette.groundPlaneHex))
                 .contentShape(Rectangle())
                 .gesture(panGesture)
-                .simultaneousGesture(zoomGesture)
+                .simultaneousGesture(zoomGesture(in: viewportSize))
                 .onTapGesture { location in
                     handleTap(at: location, transform: transform)
                 }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                distanceScale(pointsPerMeter: transform.effectiveScale / MapElevationConstants.metersPerMapUnit)
+                    .padding(18).allowsHitTesting(false)
             }
         }
         .onChange(of: controller.selectedCampus) { _, _ in
@@ -133,13 +140,37 @@ public struct Campus2DVectorCanvas: View {
             }
     }
 
-    private var zoomGesture: some Gesture {
+    private func distanceScale(pointsPerMeter: CGFloat) -> some View {
+        let meters = [50, 20, 10, 5, 2, 1].first { CGFloat($0) * pointsPerMeter <= 90 } ?? 1
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("≈ \(meters) m").font(.caption2.monospacedDigit().weight(.semibold))
+            HStack(spacing: 0) {
+                Rectangle()
+                Rectangle().opacity(0.25)
+            }
+            .frame(width: CGFloat(meters) * pointsPerMeter, height: 3)
+        }
+        .foregroundStyle(palette.primaryInk)
+        .padding(6)
+        .background(palette.canvas.opacity(0.84), in: .rect(cornerRadius: 6))
+    }
+
+    private func anchoredOffset(anchor: UnitPoint, size: CGSize, scale: CGFloat) -> CGSize {
+        let ratio = scale / committedScale
+        return CGSize(width: committedOffset.width * ratio + (anchor.x - 0.5) * size.width * (1 - ratio),
+                      height: committedOffset.height * ratio + (anchor.y - 0.5) * size.height * (1 - ratio))
+    }
+
+    private func zoomGesture(in size: CGSize) -> some Gesture {
         MagnifyGesture()
             .onChanged { value in
+                zoomAnchor = value.startAnchor
                 liveMagnification = value.magnification
             }
             .onEnded { value in
-                committedScale = clampedScale(committedScale * value.magnification)
+                let scale = clampedScale(committedScale * value.magnification)
+                committedOffset = anchoredOffset(anchor: value.startAnchor, size: size, scale: scale)
+                committedScale = scale
                 liveMagnification = 1.0
             }
     }
@@ -159,7 +190,16 @@ public struct Campus2DVectorCanvas: View {
 
     private func handleTap(at screenPoint: CGPoint, transform: MapViewportTransform) {
         let mapPoint = transform.mapPoint(for: screenPoint)
-        let hitRadius = max(14.0, 22.0 / Double(transform.effectiveScale))
+        let hitRadius = 22.0 / Double(transform.effectiveScale)
+        let rooms = controller.activeFloorLevel == nil
+            ? controller.currentRooms.filter { $0.position != nil && controller.categoryFilters.contains($0.category) }
+            : controller.floorPlanRooms
+        if let room = rooms.min(by: {
+            ($0.position?.distance(to: mapPoint) ?? .infinity) < ($1.position?.distance(to: mapPoint) ?? .infinity)
+        }), let pos = room.position, pos.distance(to: mapPoint) <= hitRadius * (controller.activeFloorLevel == nil ? 0.55 : 1) {
+            controller.select(.room(room))
+            return
+        }
 
         if controller.categoryFilters.contains(.gate),
            let gate = controller.currentGates.min(by: { $0.position.distance(to: mapPoint) < $1.position.distance(to: mapPoint) }),
@@ -170,20 +210,9 @@ public struct Campus2DVectorCanvas: View {
 
         if controller.categoryFilters.contains(.stair),
            let stair = controller.currentStairs.min(by: { $0.position.distance(to: mapPoint) < $1.position.distance(to: mapPoint) }),
+           transform.showsDetails || stair.buildingID == controller.selectedBuilding?.id || stair.code == controller.highlightedStairID,
            stair.position.distance(to: mapPoint) <= hitRadius {
             controller.select(.stair(stair))
-            return
-        }
-
-        let positionedRooms = controller.currentRooms.filter {
-            $0.position != nil && controller.categoryFilters.contains($0.category)
-        }
-        if let room = positionedRooms.min(by: {
-            ($0.position?.distance(to: mapPoint) ?? .infinity) < ($1.position?.distance(to: mapPoint) ?? .infinity)
-        }),
-           let roomPos = room.position,
-           roomPos.distance(to: mapPoint) <= hitRadius * 0.9 {
-            controller.select(.room(room))
             return
         }
 
@@ -202,6 +231,8 @@ public struct Campus2DVectorCanvas: View {
         mapPalette: MapScenePalette
     ) {
         let boundaryPath = polygonPath(campusInfo.boundary, transform: transform)
+        context.stroke(boundaryPath, with: .color(palette.primaryInk.opacity(0.05)),
+                       style: StrokeStyle(lineWidth: 9, lineJoin: .round))
         context.fill(boundaryPath, with: .color(Self.color(fromHex: mapPalette.campusPadHex)))
         context.stroke(
             boundaryPath,
@@ -213,6 +244,20 @@ public struct Campus2DVectorCanvas: View {
             let roadPath = polygonPath(campusInfo.internalRoadPolygon, transform: transform)
             context.fill(roadPath, with: .color(Self.color(fromHex: mapPalette.roadHex)))
         }
+    }
+
+    private func drawPaths(_ segments: [MapLineSegment2D], context: inout GraphicsContext,
+                           transform: MapViewportTransform) {
+        var paths = Path()
+        for segment in segments {
+            paths.move(to: transform.screenPoint(for: segment.start))
+            paths.addLine(to: transform.screenPoint(for: segment.end))
+        }
+        let width = 8 * transform.effectiveScale
+        context.stroke(paths, with: .color(palette.primaryInk.opacity(0.14)),
+                       style: StrokeStyle(lineWidth: width + 1.4, lineCap: .round))
+        context.stroke(paths, with: .color(palette.isDark ? Self.color(fromHex: "#475767") : .white),
+                       style: StrokeStyle(lineWidth: width, lineCap: .round))
     }
 
     private func drawGreenZonesAndTrees(
@@ -227,6 +272,15 @@ public struct Campus2DVectorCanvas: View {
             let zonePath = polygonPath(zone.polygon, transform: transform)
             context.fill(zonePath, with: .color(greenColor.opacity(palette.isDark ? 0.55 : 0.72)))
 
+            context.drawLayer { lawn in
+                lawn.clip(to: zonePath)
+                let bounds = zonePath.boundingRect
+                let band = max(4, 12 * transform.effectiveScale)
+                for y in stride(from: bounds.minY, to: bounds.maxY, by: band * 2) {
+                    lawn.fill(Path(CGRect(x: bounds.minX, y: y, width: bounds.width, height: band)),
+                              with: .color(.white.opacity(0.085)))
+                }
+            }
             if zone.isCourt {
                 let courtPath = polygonPath(zone.courtBoundary, transform: transform)
                 context.stroke(courtPath, with: .color(Color.white.opacity(0.65)), lineWidth: 1.0)
@@ -243,15 +297,14 @@ public struct Campus2DVectorCanvas: View {
             let center = transform.screenPoint(for: tree.position)
             let radius = max(4.0, CGFloat(tree.radius * 0.42) * transform.effectiveScale)
             let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-            context.fill(
-                Path(ellipseIn: rect),
-                with: .color(greenColor.opacity(palette.isDark ? 0.34 : 0.38))
-            )
-            context.stroke(
-                Path(ellipseIn: rect),
-                with: .color(greenColor.opacity(0.55)),
-                lineWidth: 0.75
-            )
+            let canopy = Path(ellipseIn: rect)
+            context.fill(Path(ellipseIn: rect.offsetBy(dx: radius * 0.24, dy: radius * 0.35)),
+                         with: .color(.black.opacity(0.17)))
+            context.fill(canopy, with: .radialGradient(
+                Gradient(colors: [greenColor, palette.isDark ? Self.color(fromHex: "#204940") : Self.color(fromHex: "#43806c")]),
+                center: CGPoint(x: center.x - radius * 0.35, y: center.y - radius * 0.4),
+                startRadius: 0, endRadius: radius * 1.6))
+            context.stroke(canopy, with: .color(.white.opacity(0.4)), lineWidth: 0.65)
         }
     }
 
@@ -317,7 +370,25 @@ public struct Campus2DVectorCanvas: View {
                         baseFill
                     }
 
+                    let drop = min(8, CGFloat(block.floorCount + 1) * transform.effectiveScale)
+                    context.fill(path.applying(.init(translationX: drop * 0.5, y: drop)),
+                                 with: .color(.black.opacity(0.21)))
                     context.fill(path, with: .color(blockFill))
+                    context.drawLayer { roof in
+                        roof.clip(to: path)
+                        roof.stroke(path, with: .color(.white.opacity(0.33)), lineWidth: 5)
+                        if block.hasTerrace {
+                            let border = path.applying(.init(translationX: 0, y: 2))
+                            roof.stroke(border, with: .color(.black.opacity(0.14)), lineWidth: 1)
+                        }
+                        if transform.showsDetails && !block.isSkybridge {
+                            for column in block.columns + block.autoGeneratedColumnPositions() {
+                                let at = transform.screenPoint(for: column)
+                                roof.fill(Path(CGRect(x: at.x-1.4, y: at.y-1.4, width: 2.8, height: 2.8)),
+                                          with: .color(.white.opacity(0.6)))
+                            }
+                        }
+                    }
                     context.stroke(
                         path,
                         with: .color(isHighlightedBlock ? selectedStroke : wallStroke),
@@ -326,13 +397,21 @@ public struct Campus2DVectorCanvas: View {
                 }
             }
 
+            if isSelected && !controller.floorPlanRooms.isEmpty { continue }
             for label in building.labels {
                 let pos = transform.screenPoint(for: label.position)
+                let useFullName = transform.effectiveScale > 1.22
                 let resolved = context.resolve(
-                    Text(label.text)
-                        .font(.system(size: label.isProminent ? 10 : 9, weight: .bold))
+                    Text(useFullName ? label.text : label.compactText)
+                        .font(.system(size: useFullName ? 11 : 12, weight: .bold))
                         .foregroundStyle(isSelected ? Color.black : Color.white)
                 )
+                let size = resolved.measure(in: transform.canvasSize)
+                let bounds = CGRect(x: pos.x - size.width / 2 - 5, y: pos.y - size.height / 2 - 2,
+                                    width: size.width + 10, height: size.height + 4)
+                let plaque = Path(roundedRect: bounds, cornerRadius: 5)
+                context.fill(plaque, with: .color(isSelected ? selectedFill : Self.color(fromHex: "#142f49")))
+                context.stroke(plaque, with: .color(.white.opacity(0.64)), lineWidth: 0.7)
                 context.draw(resolved, at: pos, anchor: .center)
             }
         }
@@ -347,34 +426,38 @@ public struct Campus2DVectorCanvas: View {
         switch campus {
         case .cs1:
             let gate = LandmarkDescriptors.wingGate
-            var baseline = Path()
-            baseline.move(to: transform.screenPoint(for: gate.baselineStart))
-            baseline.addLine(to: transform.screenPoint(for: gate.baselineEnd))
-            context.stroke(
-                baseline,
-                with: .color(Self.color(fromHex: mapPalette.selectedGoldHex)),
-                style: StrokeStyle(lineWidth: 3.0, lineCap: .round)
-            )
-
+            let roof = gate.canopy
+            let canopy = polygonPath([
+                gate.point2D(alongRatio: roof.rootAlongRatio, normalOffset: roof.rootInnerOffset),
+                gate.point2D(alongRatio: roof.rootAlongRatio, normalOffset: roof.rootOuterOffset),
+                gate.point2D(alongRatio: roof.tipAlongRatio, normalOffset: roof.tipOffset)
+            ], transform: transform)
+            context.fill(canopy, with: .color(Self.color(fromHex: mapPalette.selectedGoldHex)))
+            context.stroke(canopy, with: .color(Self.color(fromHex: mapPalette.selectedWallHex)), lineWidth: 1)
         case .cs2:
             let yak = LandmarkDescriptors.yak40
-            let center = transform.screenPoint(for: yak.icon2DPosition)
-            let badgeRect = CGRect(x: center.x - 11, y: center.y - 11, width: 22, height: 22)
-            context.fill(
-                Path(ellipseIn: badgeRect),
-                with: .color(palette.surface.opacity(0.92))
-            )
-            context.stroke(
-                Path(ellipseIn: badgeRect),
-                with: .color(palette.accentCopper.opacity(0.75)),
-                lineWidth: 1.2
-            )
-            let planeIcon = context.resolve(
-                Text(Image(systemName: "airplane"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.accentCopper)
-            )
-            context.draw(planeIcon, at: center, anchor: .center)
+            let center = transform.screenPoint(for: yak.anchor2D)
+            context.drawLayer { plane in
+                plane.translateBy(x: center.x, y: center.y)
+                let scale = max(0.65, transform.effectiveScale * yak.scale)
+                plane.scaleBy(x: scale, y: scale)
+                for wing in [yak.mainWings, yak.horizontalStabilizers] {
+                    for side in [-1.0, 1.0] {
+                        var path = Path()
+                        path.addLines(wing.planformPolygon.map { CGPoint(x: wing.rootX + $0.x, y: side * $0.y) })
+                        path.closeSubpath()
+                        plane.fill(path, with: .color(.white))
+                        plane.stroke(path, with: .color(.gray), lineWidth: 0.55)
+                    }
+                }
+                let hull = Path(roundedRect: CGRect(x: -20, y: -3, width: 43, height: 6), cornerRadius: 3)
+                plane.fill(hull, with: .color(.white))
+                plane.stroke(hull, with: .color(Self.color(fromHex: "#266eb0")), lineWidth: 0.9)
+                for side in [-1.0, 1.0] {
+                    plane.fill(Path(roundedRect: CGRect(x: 12, y: side * 5 - 1.4, width: 7, height: 2.8),
+                                    cornerRadius: 1), with: .color(.white))
+                }
+            }
         }
     }
 
@@ -434,13 +517,14 @@ public struct Campus2DVectorCanvas: View {
         gates: [CampusGate],
         stairs: [CampusStaircase],
         wcs: [CampusWC],
+        rooms: [CampusRoom],
         selection: MapSelection?,
         highlightedStairID: String?,
         categoryFilters: Set<MapCategory>,
         transform: MapViewportTransform,
         mapPalette: MapScenePalette
     ) {
-        if categoryFilters.contains(.wc) {
+        if transform.showsDetails && categoryFilters.contains(.wc) {
             for wc in wcs {
                 let p = transform.screenPoint(for: wc.position)
                 let rect = CGRect(x: p.x - 8, y: p.y - 6, width: 16, height: 12)
@@ -466,6 +550,7 @@ public struct Campus2DVectorCanvas: View {
             for stair in stairs {
                 let p = transform.screenPoint(for: stair.position)
                 let isActive = highlightedStairID == stair.code
+                guard isActive || transform.showsDetails || selection?.buildingID == stair.buildingID else { continue }
                 let radius: CGFloat = isActive ? 10 : 8
                 let rect = CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)
                 let fillColor = isActive ? Self.color(fromHex: mapPalette.walkingRouteHex) : palette.surface
@@ -509,24 +594,22 @@ public struct Campus2DVectorCanvas: View {
             }
         }
 
-        if case let .room(room) = selection, let position = room.position {
+        // Draw the selected room last. Neighboring rooms become dots at low zoom.
+        for room in rooms.sorted(by: { $0.id != selection?.id && $1.id == selection?.id }) {
+            guard let position = room.position else { continue }
             let p = transform.screenPoint(for: position)
-            let pillRect = CGRect(x: p.x - 22, y: p.y - 18, width: 44, height: 18)
-            context.fill(
-                Path(roundedRect: pillRect, cornerRadius: 9),
-                with: .color(palette.accentBlue)
-            )
-            context.stroke(
-                Path(roundedRect: pillRect, cornerRadius: 9),
-                with: .color(Color.white),
-                lineWidth: 1.2
-            )
-            let label = context.resolve(
-                Text(room.code)
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.white)
-            )
-            context.draw(label, at: CGPoint(x: p.x, y: p.y - 9), anchor: .center)
+            let focused = room.id == selection?.id
+            let point = Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6))
+            context.fill(point, with: .color(Self.color(fromHex: "#123461")))
+            context.stroke(point, with: .color(.white), lineWidth: 1)
+            guard focused || transform.showsDetails else { continue }
+            let label = context.resolve(Text(room.code).font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white))
+            let width = label.measure(in: transform.canvasSize).width + 10
+            let plaque = Path(roundedRect: CGRect(x: p.x-width/2, y: p.y-22, width: width, height: 18), cornerRadius: 5)
+            context.fill(plaque, with: .color(Self.color(fromHex: focused ? "#0657ba" : "#143555")))
+            context.stroke(plaque, with: .color(.white), lineWidth: 1)
+            context.draw(label, at: CGPoint(x: p.x, y: p.y-13), anchor: .center)
         }
     }
 
@@ -536,12 +619,18 @@ public struct Campus2DVectorCanvas: View {
         transform: MapViewportTransform
     ) {
         for road in labels {
-            let p = transform.screenPoint(for: road.position)
+            var p = transform.screenPoint(for: road.position)
             let resolved = context.resolve(
-                Text(road.text)
+                Text(road.text.replacingOccurrences(of: "ĐƯỜNG ", with: ""))
                     .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(palette.secondaryInk.opacity(0.85))
             )
+            if road.id == "cs1-road-nvt" {
+                p.y += 24
+                p.x += 15
+            } else {
+                p.y -= 15
+            }
             context.drawLayer { layer in
                 layer.translateBy(x: p.x, y: p.y)
                 layer.rotate(by: .degrees(road.rotationDegrees))
@@ -576,6 +665,7 @@ private struct MapViewportTransform {
     let baseScale: CGFloat
     let effectiveScale: CGFloat
     let originOffset: CGPoint
+    var showsDetails: Bool { effectiveScale >= 0.92 }
 
     init(viewBox: MapViewBox, canvasSize: CGSize, scale: CGFloat, offset: CGSize) {
         self.viewBox = viewBox
