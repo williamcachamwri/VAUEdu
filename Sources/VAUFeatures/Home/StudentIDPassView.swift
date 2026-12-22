@@ -8,34 +8,6 @@ import UIKit
 import AppKit
 #endif
 
-public struct StudentIDCardPreview: View {
-    private let profile: StudentSummaryProfile
-    private let avatarData: Data?
-    private let language: AppLanguage
-    private let onTap: () -> Void
-
-    public init(
-        profile: StudentSummaryProfile,
-        avatarData: Data? = nil,
-        language: AppLanguage,
-        onTap: @escaping () -> Void
-    ) {
-        self.profile = profile
-        self.avatarData = avatarData
-        self.language = language
-        self.onTap = onTap
-    }
-
-    public var body: some View {
-        Button(action: onTap) {
-            CompactBoardingPass(profile: profile, avatarData: avatarData, language: language)
-                .contentShape(Rectangle())
-                .accessibilityHint(L10n.string("home.view_student_card", language: language))
-        }
-        .buttonStyle(.obsidianPressable)
-    }
-}
-
 public struct StudentIDPassView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

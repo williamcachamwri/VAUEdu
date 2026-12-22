@@ -5,7 +5,11 @@ import VAUDesignSystem
 public struct HomeView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isStudentPassPresented = false
+    private enum PassFace: Identifiable {
+        case front, qr
+        var id: Self { self }
+    }
+    @State private var presentedFace: PassFace?
     @State private var hasAppeared = false
     @Namespace private var passTransitionNamespace
 
@@ -105,9 +109,9 @@ public struct HomeView: View {
                 )
             }
         }
-        .sheet(isPresented: $isStudentPassPresented) {
+        .sheet(item: $presentedFace) { face in
             if let profile = resolvedSummaryProfile {
-                passSheetView(for: profile)
+                passSheetView(for: profile, face: face)
             }
         }
         #if os(iOS)
@@ -240,9 +244,11 @@ public struct HomeView: View {
         let preview = StudentIDCardPreview(
             profile: profile,
             avatarData: homeStore.avatarData,
-            language: sessionStore.language
+            language: sessionStore.language,
+            isPresented: presentedFace != nil,
+            onOpenQR: { presentedFace = .qr }
         ) {
-            isStudentPassPresented = true
+            presentedFace = .front
         }
 
         #if os(iOS)
@@ -253,12 +259,13 @@ public struct HomeView: View {
     }
 
     @ViewBuilder
-    private func passSheetView(for profile: StudentSummaryProfile) -> some View {
+    private func passSheetView(for profile: StudentSummaryProfile, face: PassFace) -> some View {
         let passView = StudentIDPassView(
             profile: profile,
             avatarData: homeStore.avatarData,
             language: sessionStore.language,
-            platformBridge: sessionStore.platformBridge
+            platformBridge: sessionStore.platformBridge,
+            initiallyShowingQR: face == .qr
         )
         #if os(iOS)
         if reduceMotion {

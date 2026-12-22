@@ -26,23 +26,6 @@ enum PassPrint {
     }
 }
 
-/// Cut the paper at the exact ends of the tear line, including when text grows.
-nonisolated struct TicketOutline: Shape {
-    var stub: CGFloat
-    var vertical: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path(roundedRect: rect, cornerRadius: 19, style: .continuous)
-        let edge = vertical ? rect.maxX - stub : rect.maxY - stub
-        for side in [CGFloat.zero, vertical ? rect.maxY : rect.maxX] {
-            let x = vertical ? edge : side
-            let y = vertical ? side : edge
-            path.addEllipse(in: CGRect(x: x - 8, y: y - 8, width: 16, height: 16))
-        }
-        return path
-    }
-}
-
 struct Perforation: View {
     var vertical: Bool
 
@@ -218,99 +201,98 @@ struct CompactBoardingPass: View {
     let profile: StudentSummaryProfile
     let avatarData: Data?
     let language: AppLanguage
-
-    private let stubWidth: CGFloat = 88
+    let progress: CGFloat
+    let onTap: () -> Void
 
     var body: some View {
-        let shortClass = PassPrint.shortClassCode(from: profile.className)
-
-        VStack(spacing: 0) {
-            // Unified full-width navy masthead across both ticket body and QR stub
-            HStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    VAUSchoolLogo(height: 19, appearance: .white)
-                    Spacer(minLength: 4)
-                    Text(L10n.string("home.view_student_card", language: language).uppercased())
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .tracking(1.1)
-                        .foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .padding(.horizontal, 13)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                PassCompassEmblem(diameter: 72, span: 44)
-                    .frame(width: stubWidth, height: 40)
-                    .clipped()
-                    .overlay(alignment: .leading) {
-                        Path { p in
-                            p.move(to: CGPoint(x: 0, y: 10))
-                            p.addLine(to: CGPoint(x: 0, y: 38))
-                        }
-                        .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        .frame(width: 1)
-                    }
-            }
-            .frame(height: 40)
-            .background(PassPrint.blue)
-
-            // Unified warm cream ticket stock split cleanly by perforation into info + QR stub
-            HStack(spacing: 0) {
-                HStack(spacing: 11) {
-                    PassPortrait(data: avatarData, name: profile.fullName, compact: true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(profile.fullName)
-                            .font(.headline)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(profile.trimmedStudentCode)
-                            .font(.system(.subheadline, design: .monospaced, weight: .semibold))
-                            .foregroundStyle(PassPrint.blue)
+        HStack(spacing: 0) {
+            Button(action: onTap) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        VAUSchoolLogo(height: 19, appearance: .white)
+                        Spacer(minLength: 4)
+                        Text(L10n.string("home.view_student_card", language: language).uppercased())
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .tracking(1.1)
+                            .foregroundStyle(.white.opacity(0.9))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.76)
+                            .minimumScaleFactor(0.8)
                     }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 13)
+                    .frame(height: 40)
+                    .background(PassPrint.blue)
 
-                VStack(spacing: 6) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(.white)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(PassPrint.navy.opacity(0.12), lineWidth: 0.7)
-                            }
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(PassPrint.navy)
+                    HStack(spacing: 11) {
+                        PassPortrait(data: avatarData, name: profile.fullName, compact: true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(profile.fullName)
+                                .font(.headline)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(profile.trimmedStudentCode)
+                                .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                .foregroundStyle(PassPrint.blue)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.76)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .frame(width: 42, height: 42)
-
-                    Text(shortClass ?? "QR")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(shortClass != nil ? PassPrint.blue : PassPrint.muted)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .padding(.horizontal, 6)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .background(PassPrint.paper)
                 }
-                .frame(width: stubWidth)
-                .frame(maxHeight: .infinity)
-                .background(PassPrint.stubPaper)
-                .overlay(alignment: .leading) { Perforation(vertical: true) }
+                .clipShape(StubEdge(stub: false, progress: progress))
+                .clipShape(.rect(topLeadingRadius: 19, bottomLeadingRadius: 19))
+                .contentShape(Rectangle())
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(.plain)
+            .accessibilityHint(L10n.string("home.view_student_card", language: language))
+
+            stub
+                .modifier(PaperFold(progress: progress))
+                .frame(width: StubPull.width)
+                .accessibilityHidden(true)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(PassPrint.navy)
-        .background(PassPrint.paper)
-        .clipShape(TicketOutline(stub: stubWidth, vertical: true), style: FillStyle(eoFill: true))
-        .clipped()
         .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
-        .accessibilityElement(children: .combine)
+    }
+
+    private var stub: some View {
+        let shortClass = PassPrint.shortClassCode(from: profile.className)
+        return VStack(spacing: 0) {
+            PassCompassEmblem(diameter: 72, span: 44)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(PassPrint.blue)
+                .clipped()
+
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(.white)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(PassPrint.navy.opacity(0.12), lineWidth: 0.7)
+                        }
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(PassPrint.navy)
+                }
+                .frame(width: 42, height: 42)
+
+                Text(shortClass ?? "QR")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(shortClass != nil ? PassPrint.blue : PassPrint.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 6)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(PassPrint.stubPaper)
+        }
     }
 }
 

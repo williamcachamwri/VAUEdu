@@ -20,6 +20,31 @@ struct TicketPullTests {
         #expect(TicketPull.releases(0.8, predicted: 0.8))
     }
 
+    @Test func homeStubIgnoresScrollingAndOutwardSwipes() {
+        #expect(!StubPull.startsTear(.init(width: -30, height: 90)))
+        #expect(!StubPull.startsTear(.init(width: -70, height: -90)))
+        #expect(!StubPull.startsTear(.init(width: 80, height: 0)))
+        #expect(!StubPull.startsTear(.init(width: -CGFloat.infinity, height: 0)))
+        #expect(!StubPull.startsTear(.init(width: -12, height: 10)))
+        #expect(StubPull.startsTear(.init(width: -14, height: -10)))
+        #expect(StubPull.startsTear(.init(width: -14, height: 10)))
+    }
+
+    @Test func acceptedTearTracksOnlyHorizontalDisplacement() {
+        #expect(StubPull.progress(x: -44) == 0.5)
+        #expect(StubPull.progress(x: -400) == 1)
+        #expect(StubPull.progress(x: 10) == 0)
+        #expect(StubPull.progress(x: -.infinity) == 0)
+    }
+
+    @Test func homeStubNeedsAnIntentionalPullOrFlick() {
+        func pull(_ x: CGFloat) -> CGFloat { StubPull.progress(x: x) }
+        #expect(!TicketPull.releases(pull(-15), predicted: pull(-120)))
+        #expect(!TicketPull.releases(pull(-40), predicted: pull(10)))
+        #expect(TicketPull.releases(pull(-40), predicted: pull(-120)))
+        #expect(TicketPull.releases(pull(-70), predicted: pull(-72)))
+    }
+
     @Test func extractsShortClassCodeForCompactBoardingPassStub() {
         #expect(PassPrint.shortClassCode(from: "26IT202 - Công nghệ thông tin") == "26IT202")
         #expect(PassPrint.shortClassCode(from: "26IT202 (Chính quy)") == "26IT202")
