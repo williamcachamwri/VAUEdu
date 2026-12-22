@@ -122,11 +122,11 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
     }
 
     func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
-        .cached(DemoFixtures.summaryProfile, cachedAt: staleTimestamp, note: "offline")
+        .cached(TestStudentFixtures.summaryProfile, cachedAt: staleTimestamp, note: "offline")
     }
 
     func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile> {
-        .cached(DemoFixtures.fullProfile, cachedAt: staleTimestamp, note: "offline")
+        .cached(TestStudentFixtures.fullProfile, cachedAt: staleTimestamp, note: "offline")
     }
 
     func fetchAvatarData() async throws -> Data? { nil }
@@ -139,7 +139,7 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
     }
 
     func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]> {
-        .fresh(DemoFixtures.semesters, at: referenceDate)
+        .fresh(TestStudentFixtures.semesters, at: referenceDate)
     }
 
     func fetchWeeklySchedule(
@@ -147,25 +147,25 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
         isMonthly: Bool,
         language: AppLanguage
     ) async throws -> CacheEnvelope<[ScheduleEntry]> {
-        let lessons = DemoFixtures.scheduleEntries(around: referenceDate).filter { !$0.kind.isExam }
+        let lessons = TestStudentFixtures.scheduleEntries(around: referenceDate).filter { !$0.kind.isExam }
         return .cached(lessons, cachedAt: staleTimestamp, note: "offline")
     }
 
     func fetchSemesterSchedule(semesterID: Int) async throws -> CacheEnvelope<[ScheduleEntry]> {
-        let lessons = DemoFixtures.scheduleEntries(around: referenceDate).filter { !$0.kind.isExam }
+        let lessons = TestStudentFixtures.scheduleEntries(around: referenceDate).filter { !$0.kind.isExam }
         return .fresh(lessons, at: referenceDate)
     }
 
     func fetchExamSchedule() async throws -> CacheEnvelope<[ScheduleEntry]> {
-        .fresh(DemoFixtures.examEntries(around: referenceDate), at: referenceDate)
+        .fresh(TestStudentFixtures.examEntries(around: referenceDate), at: referenceDate)
     }
 
     func fetchAcademicTranscript() async throws -> CacheEnvelope<AcademicTranscript> {
-        .fresh(DemoFixtures.transcript, at: referenceDate)
+        .fresh(TestStudentFixtures.transcript, at: referenceDate)
     }
 
     func fetchAttendanceHistory() async throws -> CacheEnvelope<AttendanceHistory> {
-        .fresh(DemoFixtures.attendanceHistory(around: referenceDate), at: referenceDate)
+        .fresh(TestStudentFixtures.attendanceHistory(around: referenceDate), at: referenceDate)
     }
 
     func fetchAttendanceAuditLog(recordID: String) async throws -> [AttendanceAuditEntry] { [] }
@@ -175,7 +175,7 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
     }
 
     func fetchTuitionOverview(studentCode: String, semesterID: Int) async throws -> CacheEnvelope<TuitionOverview> {
-        .fresh(DemoFixtures.tuitionOverview(around: referenceDate), at: referenceDate)
+        .fresh(TestStudentFixtures.tuitionOverview(around: referenceDate), at: referenceDate)
     }
 
     func updateTuitionExtensions(
@@ -185,7 +185,7 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
         TuitionExtensionUpdateResult(totalItems: items.count, updatedCount: items.count, message: "OK", errors: [])
     }
 
-    func fetchNewsCategories() async throws -> [NewsCategory] { DemoFixtures.newsCategories }
+    func fetchNewsCategories() async throws -> [NewsCategory] { TestStudentFixtures.newsCategories }
 
     func fetchNewsPage(
         pageNumber: Int,
@@ -193,17 +193,17 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
         categoryID: String?,
         search: String?
     ) async throws -> CacheEnvelope<NewsPage> {
-        let items = Array(DemoFixtures.newsSummaries(around: referenceDate).prefix(pageSize))
+        let items = Array(TestStudentFixtures.newsSummaries(around: referenceDate).prefix(pageSize))
         let page = NewsPage(items: items, pageNumber: pageNumber, pageSize: pageSize, totalItems: items.count, totalPages: 1)
         return .cached(page, cachedAt: staleTimestamp, note: "offline")
     }
 
     func fetchNewsDetail(articleID: String) async throws -> CacheEnvelope<NewsArticleDetail> {
-        .fresh(DemoFixtures.newsArticles(around: referenceDate)[0], at: referenceDate)
+        .fresh(TestStudentFixtures.newsArticles(around: referenceDate)[0], at: referenceDate)
     }
 
     func fetchLibraryBooks(page: Int, pageSize: Int, search: String?) async throws -> CacheEnvelope<LibraryPage> {
-        let pageData = LibraryPage(items: DemoFixtures.libraryBooks, page: page, pageSize: pageSize, totalCount: DemoFixtures.libraryBooks.count, totalPages: 1)
+        let pageData = LibraryPage(items: TestStudentFixtures.libraryBooks, page: page, pageSize: pageSize, totalCount: TestStudentFixtures.libraryBooks.count, totalPages: 1)
         return .fresh(pageData, at: referenceDate)
     }
 
@@ -227,7 +227,7 @@ private struct PartialFailureRepository: StudentDataRepository {
         case unavailable
     }
 
-    let base: DemoStudentRepository
+    let base: StubStudentRepository
     var failProfile: Bool = false
     var failSemesters: Bool = false
     var failLessons: Bool = false
@@ -380,10 +380,15 @@ private func makeFixedDate(
 @MainActor
 @Suite("AppSessionStore, AppRouter, HomeStore, and ScheduleStore")
 struct HomeScheduleTests {
-    @Test func bootstrapRoutesToOnboardingThenDemoAndSwitchBack() async {
+    @Test func bootstrapRoutesToOnboardingThenLoginAndClearsLegacyDemoFlag() async {
         let bridge = MockPlatformBridge()
         let vault = SessionVault(backend: MemoryKeychainBackend())
-        let prefs = makeIsolatedPreferencesStore()
+        let suiteName = "vau.tests.legacy-demo.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.set(true, forKey: "vau.pref.demo_mode")
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let prefs = UserPreferencesStore(suiteName: suiteName)
         let cache = makeIsolatedCacheStore()
 
         let store = AppSessionStore(
@@ -395,17 +400,9 @@ struct HomeScheduleTests {
 
         await store.bootstrap()
         #expect(store.sessionState == .onboarding)
+        #expect(defaults.object(forKey: "vau.pref.demo_mode") == nil)
 
         await store.completeOnboarding()
-        #expect(store.sessionState == .unauthenticated(lastUsername: nil, biometricAvailable: false))
-
-        await store.enterDemoMode()
-        #expect(store.sessionState == .authenticated(DemoFixtures.sessionContext))
-        #expect(store.isDemoMode)
-        #expect(store.unreadNoticeCount > 0)
-
-        await store.switchMode(demo: false)
-        #expect(!store.isDemoMode)
         #expect(store.sessionState == .unauthenticated(lastUsername: nil, biometricAvailable: false))
     }
 
@@ -483,7 +480,7 @@ struct HomeScheduleTests {
         await store.signInWithCredentials(username: "2254810128", password: "secret-password", rememberMe: true)
 
         let context = try #require(store.sessionState.context)
-        #expect(!context.mode.isDemo)
+        #expect(context.mode.tokens != nil)
         #expect(context.identity.studentCode == "2254810128")
         #expect(!context.profileConfirmed)
         #expect(store.isProfileConfirmationPresented)
@@ -580,7 +577,7 @@ struct HomeScheduleTests {
             preferencesStore: prefs,
             cacheStore: makeIsolatedCacheStore(),
             httpClient: HTTPClient(transport: transport),
-            liveRepositoryFactory: { _, _, _ in DemoStudentRepository() }
+            liveRepositoryFactory: { _, _, _ in StubStudentRepository() }
         )
 
         await store.bootstrap()
@@ -632,7 +629,7 @@ struct HomeScheduleTests {
     @Test func homeStoreEvaluatesLiveCountdownAndSurfacesStaleBanner() async {
         let calendar = ScheduleStore.academicCalendar
         let referenceMorning = makeFixedDate(year: 2026, month: 12, day: 22, hour: 7, minute: 45, calendar: calendar)
-        let repo = DemoStudentRepository(referenceDate: referenceMorning, calendar: calendar)
+        let repo = StubStudentRepository(referenceDate: referenceMorning, calendar: calendar)
         let homeStore = HomeStore(calendar: calendar)
 
         await homeStore.load(
@@ -642,7 +639,7 @@ struct HomeScheduleTests {
             now: referenceMorning
         )
 
-        #expect(homeStore.summaryProfile?.studentCode == DemoFixtures.studentCode)
+        #expect(homeStore.summaryProfile?.studentCode == TestStudentFixtures.studentCode)
         #expect(homeStore.latestNotices.count == 3)
         #expect(homeStore.staleCachedAt == nil)
 
@@ -689,7 +686,7 @@ struct HomeScheduleTests {
         )
         let ongoingProgress = LiveClassCountdownCard.progressFraction(
             for: LiveClassStatus.evaluate(
-                entries: DemoFixtures.scheduleEntries(around: referenceMorning),
+                entries: TestStudentFixtures.scheduleEntries(around: referenceMorning),
                 at: referenceMorning,
                 schedule: .defaultVAU,
                 calendar: calendar
@@ -706,7 +703,7 @@ struct HomeScheduleTests {
     @Test func scheduleStoreWeekMonthSelectionAndSmartReminderSync() async {
         let calendar = ScheduleStore.academicCalendar
         let reference = makeFixedDate(year: 2026, month: 12, day: 22, hour: 6, minute: 0, calendar: calendar)
-        let repo = DemoStudentRepository(referenceDate: reference, calendar: calendar)
+        let repo = StubStudentRepository(referenceDate: reference, calendar: calendar)
         let bridge = MockPlatformBridge()
         let scheduleStore = ScheduleStore(referenceDate: reference, calendar: calendar)
 
@@ -720,7 +717,7 @@ struct HomeScheduleTests {
             now: reference
         )
 
-        #expect(scheduleStore.semesters.count == DemoFixtures.semesters.count)
+        #expect(scheduleStore.semesters.count == TestStudentFixtures.semesters.count)
         #expect(scheduleStore.selectedSemester?.isActive == true)
         #expect(scheduleStore.entries(on: reference).count == 2)
 
@@ -792,14 +789,14 @@ struct HomeScheduleTests {
     @Test func homeAndScheduleStoresKeepSuccessfulDataWhenSiblingCallsFail() async {
         let calendar = ScheduleStore.academicCalendar
         let reference = makeFixedDate(year: 2026, month: 12, day: 22, hour: 7, minute: 45, calendar: calendar)
-        let base = DemoStudentRepository(referenceDate: reference, calendar: calendar)
+        let base = StubStudentRepository(referenceDate: reference, calendar: calendar)
 
         let homeStore = HomeStore(calendar: calendar)
         let partialHomeRepo = PartialFailureRepository(base: base, failExams: true, failNews: true)
         await homeStore.load(repository: partialHomeRepo, language: .vi, now: reference)
 
         #expect(homeStore.errorMessage == nil)
-        #expect(homeStore.summaryProfile?.studentCode == DemoFixtures.studentCode)
+        #expect(homeStore.summaryProfile?.studentCode == TestStudentFixtures.studentCode)
         #expect(!homeStore.scheduleEntries.isEmpty)
         #expect(homeStore.scheduleEntries.allSatisfy { !$0.kind.isExam })
 
@@ -808,7 +805,7 @@ struct HomeScheduleTests {
         await homeStore.load(repository: examsOnlyRepo, language: .vi, now: reference, isRefresh: true)
 
         #expect(homeStore.errorMessage == nil)
-        #expect(homeStore.summaryProfile?.studentCode == DemoFixtures.studentCode)
+        #expect(homeStore.summaryProfile?.studentCode == TestStudentFixtures.studentCode)
         #expect(homeStore.scheduleEntries.contains { !$0.kind.isExam })
         #expect(homeStore.scheduleEntries.contains { $0.kind.isExam })
         #expect(homeStore.latestNotices.count == 3)

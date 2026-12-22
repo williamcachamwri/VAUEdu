@@ -9,11 +9,11 @@ import VAUNetworking
 import VAUStorage
 
 private actor LibraryTelemetrySpyRepository: StudentDataRepository {
-    private let base: DemoStudentRepository
+    private let base: StubStudentRepository
     private(set) var startedBookIDs: [String] = []
     private(set) var endedSessions: [(bookID: String, sessionID: String, durationSeconds: Int)] = []
 
-    init(base: DemoStudentRepository = DemoStudentRepository()) {
+    init(base: StubStudentRepository = StubStudentRepository()) {
         self.base = base
     }
 
@@ -261,23 +261,23 @@ struct LibraryMapProfileTests {
         let suiteName = "vau.test.library.catalog.\(UUID().uuidString)"
         defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
 
-        let repo = DemoStudentRepository()
+        let repo = StubStudentRepository()
         let progressStore = ReadingProgressStore(suiteName: suiteName)
         let store = LibraryStore(
             repository: repo,
             progressStore: progressStore,
-            accountID: DemoFixtures.identity.accountID,
+            accountID: TestStudentFixtures.identity.accountID,
             pageSize: 4
         )
 
         await store.loadInitial()
         #expect(store.catalogState == .loaded)
         #expect(store.books.count == 4)
-        #expect(store.totalCount == DemoFixtures.libraryBooks.count)
+        #expect(store.totalCount == TestStudentFixtures.libraryBooks.count)
         #expect(store.hasNextPage)
 
         await store.loadNextPage()
-        #expect(store.books.count == DemoFixtures.libraryBooks.count)
+        #expect(store.books.count == TestStudentFixtures.libraryBooks.count)
         #expect(!store.hasNextPage)
 
         await store.search("Swift")
@@ -300,7 +300,7 @@ struct LibraryMapProfileTests {
         let spyRepo = LibraryTelemetrySpyRepository()
         let progressStore = ReadingProgressStore(suiteName: suiteName)
         let clock = MutableTestClock(Date(timeIntervalSince1970: 1_780_000_000))
-        let accountID = DemoFixtures.identity.accountID
+        let accountID = TestStudentFixtures.identity.accountID
 
         let store = LibraryStore(
             repository: spyRepo,
@@ -309,7 +309,7 @@ struct LibraryMapProfileTests {
             clock: { clock.now() }
         )
 
-        let targetBook = try #require(DemoFixtures.libraryBooks.first)
+        let targetBook = try #require(TestStudentFixtures.libraryBooks.first)
         await store.toggleSave(targetBook)
         #expect(store.isBookSaved(targetBook.id))
         #expect(store.savedBooks.map(\.id) == [targetBook.id])
@@ -429,7 +429,7 @@ struct LibraryMapProfileTests {
         var capturedLanguage: AppLanguage?
 
         let store = ProfileStore(
-            repository: DemoStudentRepository(),
+            repository: StubStudentRepository(),
             preferencesStore: UserPreferencesStore(suiteName: suiteName),
             cacheStore: cacheStore,
             platformBridge: bridge,
@@ -439,7 +439,7 @@ struct LibraryMapProfileTests {
 
         await store.load()
         let full = try #require(store.fullProfile)
-        #expect(full.basic.studentID == DemoFixtures.studentCode)
+        #expect(full.basic.studentID == TestStudentFixtures.studentCode)
         #expect(!full.identityCard.identityNumber.isEmpty)
         #expect(!full.academic.major.isEmpty)
         #expect(full.advisor.academicAdvisorName != nil)
@@ -468,7 +468,7 @@ struct LibraryMapProfileTests {
         #expect(store.preferences.fallbackBellSchedule.slot(for: 1)?.startText == "07:15")
 
         let reloaded = ProfileStore(
-            repository: DemoStudentRepository(),
+            repository: StubStudentRepository(),
             preferencesStore: UserPreferencesStore(suiteName: suiteName)
         )
         await reloaded.load()
@@ -491,7 +491,7 @@ struct LibraryMapProfileTests {
     @Test func admissionOnboardingLauncherValidatesKeyAndEncryptsStudentCode() async throws {
         let missingKeyBridge = TestPlatformBridge(storedAdmissionKey: nil)
         let missingResult = await AdmissionOnboardingLauncher.prepareLaunch(
-            studentCode: DemoFixtures.studentCode,
+            studentCode: TestStudentFixtures.studentCode,
             platformBridge: missingKeyBridge
         )
         #expect(missingResult == .missingEncryptionKey)
@@ -499,9 +499,9 @@ struct LibraryMapProfileTests {
         let rawKey = Data((0..<32).map { UInt8($0 + 1) }).base64EncodedString()
         let configuredBridge = TestPlatformBridge(storedAdmissionKey: rawKey)
         let readyResult = await AdmissionOnboardingLauncher.prepareLaunch(
-            studentCode: " \(DemoFixtures.studentCode) ",
+            studentCode: " \(TestStudentFixtures.studentCode) ",
             platformBridge: configuredBridge,
-            repository: DemoStudentRepository()
+            repository: StubStudentRepository()
         )
 
         guard case let .ready(encryptedCode, url) = readyResult else {
@@ -510,7 +510,7 @@ struct LibraryMapProfileTests {
         }
 
         let decrypted = try AdmissionEncryptor.decrypt(token: encryptedCode, base64Key: rawKey)
-        #expect(decrypted == DemoFixtures.studentCode)
+        #expect(decrypted == TestStudentFixtures.studentCode)
         #expect(url.absoluteString.contains("?code=\(encryptedCode)"))
 
         let portalState = ExternalPortalState(initialURL: url)

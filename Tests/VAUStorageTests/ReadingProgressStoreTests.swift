@@ -17,8 +17,18 @@ struct ReadingProgressStoreTests {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
 
         let store = ReadingProgressStore(suiteName: suite)
-        let bookA = DemoFixtures.libraryBooks[0]
-        let bookB = DemoFixtures.libraryBooks[1]
+        let bookA = LibraryBook(
+            id: "test-book-1",
+            title: "Aerodynamics Fundamentals",
+            author: "Test Author A",
+            pageCount: 120
+        )
+        let bookB = LibraryBook(
+            id: "test-book-2",
+            title: "Avionics Systems",
+            author: "Test Author B",
+            pageCount: 96
+        )
         let t1 = Date(timeIntervalSince1970: 1_760_000_100)
         let t2 = Date(timeIntervalSince1970: 1_760_000_200)
 

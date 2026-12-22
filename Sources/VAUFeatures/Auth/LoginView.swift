@@ -91,7 +91,6 @@ public struct LoginView: View {
                             errorNotice(errorMessage)
                         }
                         primaryActions
-                        demoEntryButton
                         helpFooter
                     }
                     .padding(.horizontal, 24)
@@ -352,25 +351,6 @@ public struct LoginView: View {
         }
     }
 
-    private var demoEntryButton: some View {
-        Button {
-            signInFeedbackCount += 1
-            Task {
-                await sessionStore.enterDemoMode()
-            }
-        } label: {
-            Text(sessionStore.localized("auth.login.demo_mode"))
-                .vauTextStyle(.subheadline)
-                .foregroundStyle(palette.secondaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.84)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, VAUSpacing.xs)
-        }
-        .buttonStyle(.obsidianPressable)
-        .disabled(sessionStore.isAuthenticating)
-    }
-
     private var helpFooter: some View {
         HStack(spacing: VAUSpacing.xxs) {
             ForEach(HelpTopic.allCases) { topic in
@@ -530,13 +510,6 @@ public struct LoginHelpSheet: View {
                     text: language == .vi
                         ? "Sau lần đăng nhập đầu tiên, bật Face ID trong tab Cá nhân để mở khóa nhanh."
                         : "After signing in once, enable Face ID in the Personal tab for quick biometric unlock."
-                )
-                ObsidianDivider()
-                guideStep(
-                    index: "3",
-                    text: language == .vi
-                        ? "Chọn Chế độ Demo nếu bạn muốn xem trước toàn bộ lịch học, bảng điểm và bản đồ 3D mà không cần kết nối."
-                        : "Use Demo Mode to explore timetables, grades, and the 3D campus map offline without credentials."
                 )
             }
         }

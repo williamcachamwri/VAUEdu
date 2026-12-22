@@ -16,7 +16,7 @@ struct ScheduleProvider: TimelineProvider {
                                    startTimeText: "08:00", endTimeText: "10:30")
         return ScheduleEntrySnapshot(date: Calendar.current.startOfDay(for: now),
                                      agenda: WidgetAgenda(entries: [sample], bells: .defaultVAU,
-                                                          language: .vi, demo: true, date: now))
+                                                          language: .vi, date: now))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ScheduleEntrySnapshot) -> Void) {
@@ -101,7 +101,6 @@ struct AgendaFace: View {
             HStack(spacing: 5) {
                 Image(systemName: item.isExam ? "pencil" : active ? "waveform" : "airplane.departure")
                 Text(item.isExam ? (vi ? "Thi" : "Exam") : label)
-                if entry.agenda?.demo == true { Text("· Demo") }
                 Spacer(minLength: 2)
                 Text(item.start, format: .dateTime.day(.twoDigits).month(.twoDigits))
                     .monospacedDigit()
@@ -244,7 +243,7 @@ struct AgendaFace: View {
         let current = entry.agenda.map { entry.date < $0.expiresAt } ?? false
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(entry.agenda?.demo == true ? "VAU · Demo" : "VAU")
+                Text("VAU")
                     .font(.caption.bold().monospaced()).tracking(1)
                 Spacer()
                 Image(systemName: current ? "calendar.badge.checkmark" : "arrow.clockwise")

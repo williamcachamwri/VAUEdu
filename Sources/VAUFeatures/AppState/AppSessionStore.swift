@@ -38,7 +38,6 @@ public final class AppSessionStore {
 
     private let httpClient: HTTPClient
     private let oidcEndpoints: OIDCEndpoints
-    private let demoRepositoryFactory: @Sendable () -> any StudentDataRepository
     private let liveRepositoryFactory: @Sendable (
         AuthenticatedHTTPClient,
         HTTPClient,
@@ -52,10 +51,6 @@ public final class AppSessionStore {
 
     public var language: AppLanguage {
         preferences.language
-    }
-
-    public var isDemoMode: Bool {
-        sessionState.context?.mode.isDemo ?? false
     }
 
     public var currentIdentity: StudentIdentity? {
@@ -73,9 +68,6 @@ public final class AppSessionStore {
         preferencesStore: UserPreferencesStore = UserPreferencesStore(),
         cacheStore: LocalCacheStore = LocalCacheStore(),
         httpClient: HTTPClient = HTTPClient(),
-        demoRepositoryFactory: @escaping @Sendable () -> any StudentDataRepository = {
-            DemoStudentRepository()
-        },
         liveRepositoryFactory: (@Sendable (
             AuthenticatedHTTPClient,
             HTTPClient,
@@ -89,7 +81,6 @@ public final class AppSessionStore {
         self.cacheStore = cacheStore
         self.httpClient = httpClient
         self.oidcEndpoints = OIDCEndpoints(environment: environment, client: httpClient)
-        self.demoRepositoryFactory = demoRepositoryFactory
         self.liveRepositoryFactory = liveRepositoryFactory ?? { authClient, publicClient, cache in
             LiveStudentRepository(
                 environment: environment,
@@ -101,7 +92,7 @@ public final class AppSessionStore {
                 }
             )
         }
-        self.activeRepository = demoRepositoryFactory()
+        self.activeRepository = UnauthenticatedStudentRepository()
     }
 
     public func bootstrap() async {
@@ -124,11 +115,6 @@ public final class AppSessionStore {
             return
         }
         isSecurityNoticePresented = !report.isClean
-
-        if preferences.isDemoModeEnabled {
-            await activateDemoSession(persistPreference: false)
-            return
-        }
 
         if let storedTokens = try? sessionVault.loadTokens() {
             await restoreLiveSession(from: storedTokens)
@@ -215,9 +201,7 @@ public final class AppSessionStore {
                 try? sessionVault.lockActiveRefreshTokenForBiometrics()
             }
 
-            await preferencesStore.setDemoModeEnabled(false)
             await preferencesStore.setOnboardingCompleted(true)
-            preferences.isDemoModeEnabled = false
             preferences.hasCompletedOnboarding = true
 
             await activateLiveSession(tokens: result.tokens, identity: result.identity)
@@ -284,46 +268,13 @@ public final class AppSessionStore {
                 try? sessionVault.biometricVault.saveOfflineToken(rotatedRefresh)
             }
 
-            await preferencesStore.setDemoModeEnabled(false)
             await preferencesStore.setOnboardingCompleted(true)
-            preferences.isDemoModeEnabled = false
             preferences.hasCompletedOnboarding = true
 
             await activateLiveSession(tokens: refreshed, identity: identity)
         } catch {
             Self.logger.error("Biometric sign-in failed: \(String(describing: error), privacy: .public)")
             authErrorMessage = localizedAuthError(error)
-        }
-    }
-
-    public func enterDemoMode() async {
-        authErrorMessage = nil
-        await activateDemoSession(persistPreference: true)
-    }
-
-    public func switchMode(demo: Bool) async {
-        authErrorMessage = nil
-        if demo {
-            await activateDemoSession(persistPreference: true)
-            return
-        }
-
-        await preferencesStore.setDemoModeEnabled(false)
-        preferences.isDemoModeEnabled = false
-        isProfileConfirmationPresented = false
-        profileConfirmationURL = nil
-
-        if let storedTokens = try? sessionVault.loadTokens() {
-            await restoreLiveSession(from: storedTokens)
-        } else {
-            refreshCoordinator = nil
-            activeRepository = demoRepositoryFactory()
-            unreadNoticeCount = 0
-            sessionGeneration += 1
-            sessionState = .unauthenticated(
-                lastUsername: rememberedUsername,
-                biometricAvailable: canUseBiometricSignIn
-            )
         }
     }
 
@@ -516,13 +467,11 @@ public final class AppSessionStore {
         await platformBridge.clearLibraryWebSession()
         await platformBridge.clearAllPortalWebSessions()
         await platformBridge.cancelAllStudyReminders()
-        await preferencesStore.setDemoModeEnabled(false)
 
-        preferences.isDemoModeEnabled = false
         biometricEnabled = false
         unreadNoticeCount = 0
         refreshCoordinator = nil
-        activeRepository = demoRepositoryFactory()
+        activeRepository = UnauthenticatedStudentRepository()
         sessionGeneration += 1
         if !rememberMe {
             rememberedUsername = nil
@@ -562,22 +511,6 @@ public final class AppSessionStore {
             }
         }
         return localized("auth.errors.login_failed")
-    }
-
-    private func activateDemoSession(persistPreference: Bool) async {
-        if persistPreference {
-            await preferencesStore.setDemoModeEnabled(true)
-            await preferencesStore.setOnboardingCompleted(true)
-            preferences.isDemoModeEnabled = true
-            preferences.hasCompletedOnboarding = true
-        }
-        refreshCoordinator = nil
-        activeRepository = demoRepositoryFactory()
-        isProfileConfirmationPresented = false
-        profileConfirmationURL = nil
-        sessionGeneration += 1
-        sessionState = .authenticated(DemoFixtures.sessionContext)
-        await refreshUnreadNoticeCount()
     }
 
     private func restoreLiveSession(from storedTokens: TokenBundle) async {
@@ -703,12 +636,12 @@ public final class AppSessionStore {
     }
 
     private func handleSessionExpired(reason: String) {
-        guard case let .authenticated(context) = sessionState, !context.mode.isDemo else {
+        guard case .authenticated = sessionState else {
             return
         }
         try? sessionVault.deleteTokens()
         refreshCoordinator = nil
-        activeRepository = demoRepositoryFactory()
+        activeRepository = UnauthenticatedStudentRepository()
         isProfileConfirmationPresented = false
         sessionGeneration += 1
         let message = reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

@@ -60,12 +60,6 @@ public struct TokenBundle: Codable, Hashable, Sendable {
 
 public enum SessionMode: Codable, Hashable, Sendable {
     case live(TokenBundle)
-    case demo
-
-    public var isDemo: Bool {
-        if case .demo = self { return true }
-        return false
-    }
 
     public var tokens: TokenBundle? {
         if case let .live(bundle) = self { return bundle }

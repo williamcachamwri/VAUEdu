@@ -122,7 +122,7 @@ public struct ScheduleRootView: View {
     }
 
     private var reloadIdentity: String {
-        "\(sessionStore.isDemoMode)-\(sessionStore.language.rawValue)-\(sessionStore.currentIdentity?.accountID ?? "")"
+        "\(sessionStore.sessionGeneration)-\(sessionStore.language.rawValue)-\(sessionStore.currentIdentity?.accountID ?? "")"
     }
 
     private var modeAndSemesterControls: some View {

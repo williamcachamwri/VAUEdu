@@ -61,8 +61,8 @@ private actor TestPlatformBridge: PlatformBridge {
 @Suite("GradesStore and What-If Projections")
 @MainActor
 struct GradesStoreTests {
-    @Test func loadsDemoTranscriptAndComputesWhatIfProjection() async throws {
-        let repository = DemoStudentRepository()
+    @Test func loadsTranscriptAndComputesWhatIfProjection() async throws {
+        let repository = StubStudentRepository()
         let store = GradesStore(repository: repository)
 
         await store.load()
@@ -100,7 +100,7 @@ struct GradesStoreTests {
     }
 
     @Test func passingRetakeReplacesGradePointsWithoutInflatingCredits() async throws {
-        let repository = DemoStudentRepository()
+        let repository = StubStudentRepository()
         let store = GradesStore(repository: repository)
         await store.load()
 
@@ -114,7 +114,7 @@ struct GradesStoreTests {
         #expect(retake.previousGrade == lowest.parsedLetterGrade)
 
         let projected = try #require(store.projectedGPA)
-        #expect(projected.projectedCredits == DemoFixtures.transcript.overview.cumulativeCredits)
+        #expect(projected.projectedCredits == TestStudentFixtures.transcript.overview.cumulativeCredits)
         #expect(projected.addedCredits == 0)
         #expect(projected.deltaGPA4 > 0)
 
@@ -138,7 +138,7 @@ struct AttendanceStoreTests {
 
     @Test func groupsTemporalSectionsAndFiltersBySubject() async throws {
         let (refDate, calendar) = Self.makeReferenceDate()
-        let repository = DemoStudentRepository(referenceDate: refDate, calendar: calendar)
+        let repository = StubStudentRepository(referenceDate: refDate, calendar: calendar)
         let store = AttendanceStore(
             repository: repository,
             calendar: calendar,
@@ -170,7 +170,7 @@ struct AttendanceStoreTests {
 
     @Test func validatesAndSubmitsAttendanceComplaintsAndLoadsAuditLog() async throws {
         let (refDate, calendar) = Self.makeReferenceDate()
-        let repository = DemoStudentRepository(referenceDate: refDate, calendar: calendar)
+        let repository = StubStudentRepository(referenceDate: refDate, calendar: calendar)
         let store = AttendanceStore(
             repository: repository,
             calendar: calendar,
@@ -212,16 +212,16 @@ struct AttendanceStoreTests {
 @Suite("TuitionStore Overview and Extension Updates")
 @MainActor
 struct TuitionStoreTests {
-    @Test func loadsOverviewAndRoundTripsExtensionUpdateAgainstDemoRepository() async throws {
+    @Test func loadsOverviewAndRoundTripsExtensionUpdateAgainstStubRepository() async throws {
         let refDate = Date(timeIntervalSince1970: 1_798_000_000)
-        let repository = DemoStudentRepository(referenceDate: refDate)
+        let repository = StubStudentRepository(referenceDate: refDate)
         let store = TuitionStore(repository: repository, nowProvider: { refDate })
 
         await store.load()
 
         #expect(store.loadState == .loaded)
         #expect(store.selectedSemesterID == 20261)
-        #expect(store.resolvedStudentCode == DemoFixtures.studentCode)
+        #expect(store.resolvedStudentCode == TestStudentFixtures.studentCode)
         #expect(store.paidCount == 3)
         #expect(store.unpaidCount == 3)
         #expect(store.extendedCount == 1)
@@ -273,7 +273,7 @@ struct NewsStoreTests {
         await preferences.resetAll()
 
         let refDate = Date(timeIntervalSince1970: 1_798_000_000)
-        let repository = DemoStudentRepository(referenceDate: refDate)
+        let repository = StubStudentRepository(referenceDate: refDate)
         let store = NewsStore(
             repository: repository,
             preferences: preferences,
@@ -341,7 +341,7 @@ struct NewsStoreTests {
         let refDate = Date(timeIntervalSince1970: 1_798_000_000)
         let sampleReminder = LocalStudyReminder(
             id: "rem-1",
-            scheduleEntryID: "demo-exam-f100",
+            scheduleEntryID: "test-exam-f100",
             subjectName: "Kiến trúc hệ thống hàng không",
             roomCode: "F100",
             classStartDate: refDate.addingTimeInterval(3600),
@@ -350,7 +350,7 @@ struct NewsStoreTests {
             isExam: true
         )
         let bridge = TestPlatformBridge(reminders: [sampleReminder])
-        let repository = DemoStudentRepository(referenceDate: refDate)
+        let repository = StubStudentRepository(referenceDate: refDate)
         let store = NewsStore(
             repository: repository,
             preferences: preferences,

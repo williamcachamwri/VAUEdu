@@ -1,24 +1,19 @@
 import Foundation
+import VAUCore
 
-public enum DemoFixtures: Sendable {
-    public static let studentCode = "2254810128"
+enum TestStudentFixtures: Sendable {
+    static let studentCode = "2254810128"
 
-    public static let identity = StudentIdentity(
-        accountID: "demo-student-2254810128",
+    static let identity = StudentIdentity(
+        accountID: "test-student-2254810128",
         studentCode: studentCode,
         fullName: "Nguyễn Minh Khang",
         email: "2254810128@vau.edu.vn",
         role: .student,
-        sessionID: "demo-session-vau"
+        sessionID: "test-session-vau"
     )
 
-    public static let sessionContext = SessionContext(
-        mode: .demo,
-        identity: identity,
-        profileConfirmed: true
-    )
-
-    public static let summaryProfile = StudentSummaryProfile(
+    static let summaryProfile = StudentSummaryProfile(
         studentCode: studentCode,
         fullName: "Nguyễn Minh Khang",
         className: "22ĐHTH01",
@@ -28,7 +23,7 @@ public enum DemoFixtures: Sendable {
         academicStatus: "Đang học"
     )
 
-    public static let fullProfile = StudentFullProfile(
+    static let fullProfile = StudentFullProfile(
         summary: summaryProfile,
         basic: BasicInfo(
             studentID: studentCode,
@@ -124,14 +119,14 @@ public enum DemoFixtures: Sendable {
         ]
     )
 
-    public static let semesters: [SemesterInfo] = [
+    static let semesters: [SemesterInfo] = [
         SemesterInfo(id: 20261, name: "Học kỳ 1 (2026 - 2027)", academicYear: "2026 - 2027", isActive: true),
         SemesterInfo(id: 20252, name: "Học kỳ 2 (2025 - 2026)", academicYear: "2025 - 2026", isActive: false),
         SemesterInfo(id: 20251, name: "Học kỳ 1 (2025 - 2026)", academicYear: "2025 - 2026", isActive: false),
         SemesterInfo(id: 20242, name: "Học kỳ 2 (2024 - 2025)", academicYear: "2024 - 2025", isActive: false),
     ]
 
-    public static func scheduleEntries(
+    static func scheduleEntries(
         around referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> [ScheduleEntry] {
@@ -142,7 +137,7 @@ public enum DemoFixtures: Sendable {
 
         let lessons: [ScheduleEntry] = [
             ScheduleEntry(
-                id: "demo-today-morning",
+                id: "test-today-morning",
                 kind: .lesson,
                 courseCode: "010100420101",
                 subjectName: "Kiến trúc hệ thống hàng không",
@@ -156,7 +151,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 1"
             ),
             ScheduleEntry(
-                id: "demo-today-afternoon",
+                id: "test-today-afternoon",
                 kind: .lesson,
                 courseCode: "010100420502",
                 subjectName: "Phát triển ứng dụng iOS nâng cao",
@@ -170,7 +165,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 2"
             ),
             ScheduleEntry(
-                id: "demo-day1-lab",
+                id: "test-day1-lab",
                 kind: .lesson,
                 courseCode: "010100420901",
                 subjectName: "Thực hành An toàn thông tin",
@@ -184,7 +179,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 1"
             ),
             ScheduleEntry(
-                id: "demo-day2-lecture",
+                id: "test-day2-lecture",
                 kind: .lesson,
                 courseCode: "010100421201",
                 subjectName: "Học máy ứng dụng trong không lưu",
@@ -198,7 +193,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 1"
             ),
             ScheduleEntry(
-                id: "demo-day3-lab",
+                id: "test-day3-lab",
                 kind: .lesson,
                 courseCode: "010100421402",
                 subjectName: "Cơ sở dữ liệu phân tán",
@@ -212,7 +207,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 1"
             ),
             ScheduleEntry(
-                id: "demo-prev-day",
+                id: "test-prev-day",
                 kind: .lesson,
                 courseCode: "010100420301",
                 subjectName: "Quản trị dự án phần mềm",
@@ -226,7 +221,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 2"
             ),
             ScheduleEntry(
-                id: "demo-next-week",
+                id: "test-next-week",
                 kind: .lesson,
                 courseCode: "010100420101",
                 subjectName: "Kiến trúc hệ thống hàng không",
@@ -244,7 +239,7 @@ public enum DemoFixtures: Sendable {
         return lessons + examEntries(around: referenceDate, calendar: calendar)
     }
 
-    public static func examEntries(
+    static func examEntries(
         around referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> [ScheduleEntry] {
@@ -255,7 +250,7 @@ public enum DemoFixtures: Sendable {
 
         return [
             ScheduleEntry(
-                id: "demo-exam-g506",
+                id: "test-exam-g506",
                 kind: .exam(
                     ExamMetadata(
                         formatTitle: "Trắc nghiệm máy tính",
@@ -277,7 +272,7 @@ public enum DemoFixtures: Sendable {
                 campusName: "Cơ sở 2"
             ),
             ScheduleEntry(
-                id: "demo-exam-f100",
+                id: "test-exam-f100",
                 kind: .exam(
                     ExamMetadata(
                         formatTitle: "Tự luận tập trung",
@@ -301,7 +296,7 @@ public enum DemoFixtures: Sendable {
         ]
     }
 
-    public static let transcript = AcademicTranscript(
+    static let transcript = AcademicTranscript(
         overview: AcademicOverview(
             cumulativeGPA4: 3.46,
             cumulativeGPA10: 8.38,
@@ -629,7 +624,7 @@ public enum DemoFixtures: Sendable {
         ]
     )
 
-    public static func attendanceHistory(
+    static func attendanceHistory(
         around referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> AttendanceHistory {
@@ -767,7 +762,7 @@ public enum DemoFixtures: Sendable {
         return AttendanceHistory(stats: stats, records: records)
     }
 
-    public static func tuitionOverview(around referenceDate: Date = Date()) -> TuitionOverview {
+    static func tuitionOverview(around referenceDate: Date = Date()) -> TuitionOverview {
         let day: TimeInterval = 86_400
         let sections: [TuitionSectionItem] = [
             TuitionSectionItem(
@@ -839,9 +834,9 @@ public enum DemoFixtures: Sendable {
         )
     }
 
-    public static let newsCategories: [NewsCategory] = NewsCategory.allStandard
+    static let newsCategories: [NewsCategory] = NewsCategory.allStandard
 
-    public static func newsArticles(around referenceDate: Date = Date()) -> [NewsArticleDetail] {
+    static func newsArticles(around referenceDate: Date = Date()) -> [NewsArticleDetail] {
         let day: TimeInterval = 86_400
         let summaryPool: [(id: String, title: String, cat: NewsCategory, offsetDays: Double, body: String, attachment: NewsAttachment?)] = [
             (
@@ -969,7 +964,7 @@ public enum DemoFixtures: Sendable {
         }
     }
 
-    public static func newsSummaries(around referenceDate: Date = Date()) -> [NewsArticleSummary] {
+    static func newsSummaries(around referenceDate: Date = Date()) -> [NewsArticleSummary] {
         newsArticles(around: referenceDate).map { detail in
             NewsArticleSummary(
                 id: detail.id,
@@ -984,7 +979,7 @@ public enum DemoFixtures: Sendable {
         }
     }
 
-    public static let libraryBooks: [LibraryBook] = [
+    static let libraryBooks: [LibraryBook] = [
         LibraryBook(
             id: "lib-book-1",
             title: "Giáo trình Khí động lực học và Nguyên lý bay",
@@ -1083,7 +1078,7 @@ public enum DemoFixtures: Sendable {
         ),
     ]
 
-    public static func libraryTOC(for bookID: String) -> [LibraryTOCItem] {
+    static func libraryTOC(for bookID: String) -> [LibraryTOCItem] {
         let book = libraryBooks.first { $0.id == bookID }
         let total = max(6, book?.pageCount ?? 10)
         return [
@@ -1094,7 +1089,7 @@ public enum DemoFixtures: Sendable {
         ]
     }
 
-    public static func studyReminders(
+    static func studyReminders(
         around referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) -> [LocalStudyReminder] {

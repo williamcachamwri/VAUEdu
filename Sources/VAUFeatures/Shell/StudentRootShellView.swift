@@ -163,7 +163,7 @@ public struct StudentRootShellView<
     private func publish(_ entries: [ScheduleEntry], at date: Date) {
         guard sessionStore.sessionState.isAuthenticated else { return }
         updateWidget(WidgetAgenda(entries: entries, bells: sessionStore.preferences.fallbackBellSchedule,
-                                  language: sessionStore.language, demo: sessionStore.isDemoMode, date: date))
+                                  language: sessionStore.language, date: date))
     }
 
     private func updateWidget(_ agenda: WidgetAgenda?) {
@@ -205,11 +205,6 @@ public struct StudentRootShellView<
                     Task {
                         await sessionStore.completeOnboarding()
                     }
-                },
-                onEnterDemo: {
-                    Task {
-                        await sessionStore.enterDemoMode()
-                    }
                 }
             )
 
@@ -224,11 +219,6 @@ public struct StudentRootShellView<
                 onSignOut: {
                     Task {
                         await sessionStore.signOut()
-                    }
-                },
-                onEnterDemo: {
-                    Task {
-                        await sessionStore.enterDemoMode()
                     }
                 }
             )

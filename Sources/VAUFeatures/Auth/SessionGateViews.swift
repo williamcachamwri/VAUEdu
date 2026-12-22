@@ -76,18 +76,15 @@ public struct UnsupportedRoleView: View {
     private let roleName: String
     private let language: AppLanguage
     private let onSignOut: () -> Void
-    private let onEnterDemo: (() -> Void)?
 
     public init(
         roleName: String,
         language: AppLanguage,
-        onSignOut: @escaping () -> Void,
-        onEnterDemo: (() -> Void)? = nil
+        onSignOut: @escaping () -> Void
     ) {
         self.roleName = roleName
         self.language = language
         self.onSignOut = onSignOut
-        self.onEnterDemo = onEnterDemo
     }
 
     public var body: some View {
@@ -128,19 +125,6 @@ public struct UnsupportedRoleView: View {
                                 )
                         }
                         .buttonStyle(.obsidianPressable)
-
-                        if let onEnterDemo {
-                            Button(action: onEnterDemo) {
-                                Text(L10n.string("auth.login.demo_mode", language: language))
-                                    .vauTextStyle(.footnoteMedium)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.82)
-                                    .foregroundStyle(palette.secondaryInk)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, VAUSpacing.xs)
-                            }
-                            .buttonStyle(.obsidianPressable)
-                        }
                     }
                     .padding(.top, VAUSpacing.xs)
                 }

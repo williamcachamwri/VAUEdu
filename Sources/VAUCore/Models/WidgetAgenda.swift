@@ -15,12 +15,10 @@ public struct WidgetAgenda: Codable, Equatable, Sendable {
     public let language: AppLanguage
     public let expiresAt: Date
     public let classes: [Class]
-    public let demo: Bool
 
     public init(entries: [ScheduleEntry], bells: PeriodClockSchedule, language: AppLanguage,
-                demo: Bool, date: Date, calendar: Calendar = .current) {
+                date: Date, calendar: Calendar = .current) {
         self.language = language
-        self.demo = demo
         var week = calendar
         week.firstWeekday = 2
         let cutoff = week.dateInterval(of: .weekOfYear, for: date)?.end ?? date

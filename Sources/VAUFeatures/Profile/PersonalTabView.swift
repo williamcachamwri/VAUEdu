@@ -94,8 +94,8 @@ public struct PersonalTabView: View {
                 VAUSchoolLogo(height: 26)
                 Spacer()
                 StatusPill(
-                    L10n.string(store.isDemoMode ? "common.demo_badge" : "common.live_badge", language: language),
-                    tone: store.isDemoMode ? .copper : .success, compact: true
+                    L10n.string("common.live_badge", language: language),
+                    tone: .success, compact: true
                 )
             }
             HStack(spacing: 14) {
@@ -301,41 +301,6 @@ public struct PersonalTabView: View {
                     ) {
                         BellScheduleEditorView(store: store)
                     }
-
-                    ObsidianDivider(inset: VAUSpacing.md)
-
-                    Button {
-                        preferenceHapticTick += 1
-                        Task { await store.switchDemoMode(!store.isDemoMode) }
-                    } label: {
-                        HStack(spacing: VAUSpacing.sm) {
-                            iconBadge(
-                                symbol: store.isDemoMode ? "antenna.radiowaves.left.and.right" : "sparkles.rectangle.stack",
-                                tint: palette.accentCopper
-                            )
-                            Text(
-                                L10n.string(
-                                    store.isDemoMode ? "personal.switch_to_live" : "personal.switch_to_demo",
-                                    language: language
-                                )
-                            )
-                            .vauTextStyle(.subheadline)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
-                            .allowsTightening(true)
-
-                            Spacer()
-
-                            Image(systemName: "arrow.left.arrow.right")
-                                .font(VAUType.footnote)
-                                .foregroundStyle(palette.accentCopper)
-                        }
-                        .padding(.horizontal, VAUSpacing.md)
-                        .padding(.vertical, VAUSpacing.sm)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
                 }
             }
         }

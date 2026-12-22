@@ -28,10 +28,7 @@ struct VAUEduApp: App {
                 platformBridge: platformBridge,
                 sessionVault: sessionVault,
                 preferencesStore: preferencesStore,
-                cacheStore: cacheStore,
-                demoRepositoryFactory: {
-                    IOSDemoStudentRepository()
-                }
+                cacheStore: cacheStore
             )
         )
         self._router = State(initialValue: AppRouter())

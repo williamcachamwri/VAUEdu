@@ -1,7 +1,8 @@
 import Foundation
 import VAUCore
+import VAUNetworking
 
-public actor DemoStudentRepository: StudentDataRepository {
+actor StubStudentRepository: StudentDataRepository {
     private let referenceDate: Date
     private let calendar: Calendar
     private var attendanceState: AttendanceHistory
@@ -10,75 +11,75 @@ public actor DemoStudentRepository: StudentDataRepository {
     private let newsDetails: [NewsArticleDetail]
     private let profileConfirmed: Bool
 
-    public init(
+    init(
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
         profileConfirmed: Bool = true
     ) {
         self.referenceDate = referenceDate
         self.calendar = calendar
-        self.attendanceState = DemoFixtures.attendanceHistory(around: referenceDate, calendar: calendar)
-        self.tuitionState = DemoFixtures.tuitionOverview(around: referenceDate)
-        self.newsDetails = DemoFixtures.newsArticles(around: referenceDate)
+        self.attendanceState = TestStudentFixtures.attendanceHistory(around: referenceDate, calendar: calendar)
+        self.tuitionState = TestStudentFixtures.tuitionOverview(around: referenceDate)
+        self.newsDetails = TestStudentFixtures.newsArticles(around: referenceDate)
         self.profileConfirmed = profileConfirmed
     }
 
-    public func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
-        .fresh(DemoFixtures.summaryProfile, at: referenceDate)
+    func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
+        .fresh(TestStudentFixtures.summaryProfile, at: referenceDate)
     }
 
-    public func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile> {
-        .fresh(DemoFixtures.fullProfile, at: referenceDate)
+    func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile> {
+        .fresh(TestStudentFixtures.fullProfile, at: referenceDate)
     }
 
-    public func fetchAvatarData() async throws -> Data? {
+    func fetchAvatarData() async throws -> Data? {
         nil
     }
 
-    public func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus {
+    func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus {
         ProfileConfirmationStatus(
             isConfirmed: profileConfirmed,
             confirmationURL: AppEnvironment.production.personalProfileWebURL
         )
     }
 
-    public func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]> {
-        .fresh(DemoFixtures.semesters, at: referenceDate)
+    func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]> {
+        .fresh(TestStudentFixtures.semesters, at: referenceDate)
     }
 
-    public func fetchWeeklySchedule(
+    func fetchWeeklySchedule(
         date: Date,
         isMonthly: Bool,
         language: AppLanguage
     ) async throws -> CacheEnvelope<[ScheduleEntry]> {
-        let lessons = DemoFixtures.scheduleEntries(around: referenceDate, calendar: calendar)
+        let lessons = TestStudentFixtures.scheduleEntries(around: referenceDate, calendar: calendar)
             .filter { !$0.kind.isExam }
         return .fresh(lessons, at: referenceDate)
     }
 
-    public func fetchSemesterSchedule(semesterID: Int) async throws -> CacheEnvelope<[ScheduleEntry]> {
-        let lessons = DemoFixtures.scheduleEntries(around: referenceDate, calendar: calendar)
+    func fetchSemesterSchedule(semesterID: Int) async throws -> CacheEnvelope<[ScheduleEntry]> {
+        let lessons = TestStudentFixtures.scheduleEntries(around: referenceDate, calendar: calendar)
             .filter { !$0.kind.isExam }
         return .fresh(lessons, at: referenceDate)
     }
 
-    public func fetchExamSchedule() async throws -> CacheEnvelope<[ScheduleEntry]> {
-        .fresh(DemoFixtures.examEntries(around: referenceDate, calendar: calendar), at: referenceDate)
+    func fetchExamSchedule() async throws -> CacheEnvelope<[ScheduleEntry]> {
+        .fresh(TestStudentFixtures.examEntries(around: referenceDate, calendar: calendar), at: referenceDate)
     }
 
-    public func fetchAcademicTranscript() async throws -> CacheEnvelope<AcademicTranscript> {
-        .fresh(DemoFixtures.transcript, at: referenceDate)
+    func fetchAcademicTranscript() async throws -> CacheEnvelope<AcademicTranscript> {
+        .fresh(TestStudentFixtures.transcript, at: referenceDate)
     }
 
-    public func fetchAttendanceHistory() async throws -> CacheEnvelope<AttendanceHistory> {
+    func fetchAttendanceHistory() async throws -> CacheEnvelope<AttendanceHistory> {
         .fresh(attendanceState, at: referenceDate)
     }
 
-    public func fetchAttendanceAuditLog(recordID: String) async throws -> [AttendanceAuditEntry] {
+    func fetchAttendanceAuditLog(recordID: String) async throws -> [AttendanceAuditEntry] {
         attendanceState.records.first { $0.id == recordID }?.auditLog ?? []
     }
 
-    public func submitAttendanceComplaint(
+    func submitAttendanceComplaint(
         recordID: String,
         content: String
     ) async throws -> AttendanceComplaint {
@@ -91,7 +92,7 @@ public actor DemoStudentRepository: StudentDataRepository {
         }
 
         let complaint = AttendanceComplaint(
-            id: "demo-cmp-\(UUID().uuidString.prefix(8))",
+            id: "stub-cmp-\(UUID().uuidString.prefix(8))",
             recordID: trimmedID,
             content: validated,
             status: .pending,
@@ -119,14 +120,14 @@ public actor DemoStudentRepository: StudentDataRepository {
         return complaint
     }
 
-    public func fetchTuitionOverview(
+    func fetchTuitionOverview(
         studentCode: String,
         semesterID: Int
     ) async throws -> CacheEnvelope<TuitionOverview> {
         .fresh(tuitionState, at: referenceDate)
     }
 
-    public func updateTuitionExtensions(
+    func updateTuitionExtensions(
         studentCode: String,
         items: [TuitionExtensionUpdateItem]
     ) async throws -> TuitionExtensionUpdateResult {
@@ -184,17 +185,17 @@ public actor DemoStudentRepository: StudentDataRepository {
         )
     }
 
-    public func fetchNewsCategories() async throws -> [NewsCategory] {
-        DemoFixtures.newsCategories
+    func fetchNewsCategories() async throws -> [NewsCategory] {
+        TestStudentFixtures.newsCategories
     }
 
-    public func fetchNewsPage(
+    func fetchNewsPage(
         pageNumber: Int,
         pageSize: Int,
         categoryID: String?,
         search: String?
     ) async throws -> CacheEnvelope<NewsPage> {
-        let summaries = DemoFixtures.newsSummaries(around: referenceDate)
+        let summaries = TestStudentFixtures.newsSummaries(around: referenceDate)
         let filtered = summaries.filter { article in
             if let categoryID, !categoryID.isEmpty, article.categoryID != categoryID {
                 return false
@@ -227,19 +228,19 @@ public actor DemoStudentRepository: StudentDataRepository {
         return .fresh(page, at: referenceDate)
     }
 
-    public func fetchNewsDetail(articleID: String) async throws -> CacheEnvelope<NewsArticleDetail> {
+    func fetchNewsDetail(articleID: String) async throws -> CacheEnvelope<NewsArticleDetail> {
         guard let detail = newsDetails.first(where: { $0.id == articleID }) else {
             throw HTTPError.httpStatus(code: 404, message: "Article not found", body: Data())
         }
         return .fresh(detail, at: referenceDate)
     }
 
-    public func fetchLibraryBooks(
+    func fetchLibraryBooks(
         page: Int,
         pageSize: Int,
         search: String?
     ) async throws -> CacheEnvelope<LibraryPage> {
-        let filtered = DemoFixtures.libraryBooks.filter { book in
+        let filtered = TestStudentFixtures.libraryBooks.filter { book in
             guard let query = search?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty else {
                 return true
             }
@@ -268,16 +269,16 @@ public actor DemoStudentRepository: StudentDataRepository {
         return .fresh(result, at: referenceDate)
     }
 
-    public func fetchLibraryTOC(
+    func fetchLibraryTOC(
         bookID: String
     ) async throws -> (source: LibraryTOCSource, items: [LibraryTOCItem]) {
-        (.manual, DemoFixtures.libraryTOC(for: bookID))
+        (.manual, TestStudentFixtures.libraryTOC(for: bookID))
     }
 
-    public func startLibraryReadSession(bookID: String) async throws -> LibraryReadSession {
+    func startLibraryReadSession(bookID: String) async throws -> LibraryReadSession {
         let session = LibraryReadSession(
             bookID: bookID,
-            sessionID: "demo-read-\(UUID().uuidString.prefix(8))",
+            sessionID: "stub-read-\(UUID().uuidString.prefix(8))",
             viewMode: "native",
             filePath: LibraryReadSession.expectedFilePath(forBookID: bookID),
             startedAt: Date()
@@ -286,18 +287,18 @@ public actor DemoStudentRepository: StudentDataRepository {
         return session
     }
 
-    public func fetchLibraryPDFData(
+    func fetchLibraryPDFData(
         bookID: String,
         session: LibraryReadSession
     ) async throws -> Data {
         guard session.isValidNativeSession else {
             throw LibraryEndpointError.invalidReadSession
         }
-        let title = DemoFixtures.libraryBooks.first(where: { $0.id == bookID })?.title ?? "VAU Digital Library"
-        return Self.makeMinimalDemoPDF(title: title)
+        let title = TestStudentFixtures.libraryBooks.first(where: { $0.id == bookID })?.title ?? "VAU Digital Library"
+        return Self.makeMinimalTestPDF(title: title)
     }
 
-    public func endLibraryReadSession(
+    func endLibraryReadSession(
         bookID: String,
         sessionID: String,
         durationSeconds: Int
@@ -309,12 +310,12 @@ public actor DemoStudentRepository: StudentDataRepository {
         return true
     }
 
-    public func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool {
+    func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool {
         !encryptedStudentCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Generates a compact, valid single-page PDF-1.4 payload for offline Demo Mode and tests.
-    private static func makeMinimalDemoPDF(title: String) -> Data {
+    /// Generates a compact, valid single-page PDF-1.4 payload for unit tests.
+    private static func makeMinimalTestPDF(title: String) -> Data {
         let asciiTitle = RoomCodeNormalizer.foldVietnameseDiacritics(title)
             .replacingOccurrences(of: "(", with: "[")
             .replacingOccurrences(of: ")", with: "]")

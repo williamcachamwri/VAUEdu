@@ -19,7 +19,6 @@ public final class ProfileStore {
     private let onThemeChanged: ((AppThemePreference) -> Void)?
     private let onLanguageChanged: ((AppLanguage) -> Void)?
     private let onToggleBiometric: ((Bool) async throws -> Bool)?
-    private let onToggleDemoMode: ((Bool) async -> Void)?
     private let onSignOut: (() async -> Void)?
     private let onRemindersChanged: ((Bool, Int) async -> Void)?
 
@@ -44,7 +43,6 @@ public final class ProfileStore {
         onThemeChanged: ((AppThemePreference) -> Void)? = nil,
         onLanguageChanged: ((AppLanguage) -> Void)? = nil,
         onToggleBiometric: ((Bool) async throws -> Bool)? = nil,
-        onToggleDemoMode: ((Bool) async -> Void)? = nil,
         onSignOut: (() async -> Void)? = nil,
         onRemindersChanged: ((Bool, Int) async -> Void)? = nil
     ) {
@@ -56,7 +54,6 @@ public final class ProfileStore {
         self.onThemeChanged = onThemeChanged
         self.onLanguageChanged = onLanguageChanged
         self.onToggleBiometric = onToggleBiometric
-        self.onToggleDemoMode = onToggleDemoMode
         self.onSignOut = onSignOut
         self.onRemindersChanged = onRemindersChanged
     }
@@ -67,10 +64,6 @@ public final class ProfileStore {
 
     public var fullProfile: StudentFullProfile? {
         fullProfileEnvelope?.value
-    }
-
-    public var isDemoMode: Bool {
-        preferences.isDemoModeEnabled
     }
 
     public var language: AppLanguage {
@@ -163,12 +156,6 @@ public final class ProfileStore {
     public func resetBellSchedule() async {
         preferences.fallbackBellSchedule = .defaultVAU
         await preferencesStore.resetFallbackBellSchedule()
-    }
-
-    public func switchDemoMode(_ demo: Bool) async {
-        preferences.isDemoModeEnabled = demo
-        await preferencesStore.setDemoModeEnabled(demo)
-        await onToggleDemoMode?(demo)
     }
 
     public func clearCache() async {

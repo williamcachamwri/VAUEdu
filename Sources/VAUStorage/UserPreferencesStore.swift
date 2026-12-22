@@ -5,7 +5,6 @@ import VAUCore
 public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
     public var themePreference: AppThemePreference
     public var language: AppLanguage
-    public var isDemoModeEnabled: Bool
     public var hasCompletedOnboarding: Bool
     public var studyRemindersEnabled: Bool
     public var reminderLeadMinutes: Int
@@ -16,7 +15,6 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
     public init(
         themePreference: AppThemePreference = .obsidian,
         language: AppLanguage = .vi,
-        isDemoModeEnabled: Bool = false,
         hasCompletedOnboarding: Bool = false,
         studyRemindersEnabled: Bool = true,
         reminderLeadMinutes: Int = 30,
@@ -26,7 +24,6 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
     ) {
         self.themePreference = themePreference
         self.language = language
-        self.isDemoModeEnabled = isDemoModeEnabled
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.studyRemindersEnabled = studyRemindersEnabled
         self.reminderLeadMinutes = Self.normalizedLeadMinutes(reminderLeadMinutes)
@@ -47,7 +44,7 @@ public actor UserPreferencesStore {
     private enum Key {
         static let themePreference = "vau.pref.theme"
         static let language = "vau.pref.language"
-        static let demoMode = "vau.pref.demo_mode"
+        static let legacyDemoMode = "vau.pref.demo_mode"
         static let onboardingCompleted = "vau.pref.onboarding_completed"
         static let remindersEnabled = "vau.pref.reminders_enabled"
         static let reminderLeadMinutes = "vau.pref.reminder_lead_minutes"
@@ -81,11 +78,11 @@ public actor UserPreferencesStore {
     }
 
     public func loadSnapshot() -> UserPreferencesSnapshot {
+        defaults.removeObject(forKey: Key.legacyDemoMode)
         let theme = defaults.string(forKey: Key.themePreference)
             .flatMap(AppThemePreference.init(rawValue:)) ?? .obsidian
         let language = defaults.string(forKey: Key.language)
             .flatMap(AppLanguage.init(rawValue:)) ?? .vi
-        let isDemoMode = defaults.bool(forKey: Key.demoMode)
         let onboardingDone = defaults.bool(forKey: Key.onboardingCompleted)
         let remindersEnabled = defaults.object(forKey: Key.remindersEnabled) as? Bool ?? true
         let rawLead = defaults.object(forKey: Key.reminderLeadMinutes) as? Int ?? 30
@@ -96,7 +93,6 @@ public actor UserPreferencesStore {
         return UserPreferencesSnapshot(
             themePreference: theme,
             language: language,
-            isDemoModeEnabled: isDemoMode,
             hasCompletedOnboarding: onboardingDone,
             studyRemindersEnabled: remindersEnabled,
             reminderLeadMinutes: rawLead,
@@ -112,10 +108,6 @@ public actor UserPreferencesStore {
 
     public func setLanguage(_ language: AppLanguage) {
         defaults.set(language.rawValue, forKey: Key.language)
-    }
-
-    public func setDemoModeEnabled(_ enabled: Bool) {
-        defaults.set(enabled, forKey: Key.demoMode)
     }
 
     public func setOnboardingCompleted(_ completed: Bool) {
@@ -200,7 +192,7 @@ public actor UserPreferencesStore {
         let keys = [
             Key.themePreference,
             Key.language,
-            Key.demoMode,
+            Key.legacyDemoMode,
             Key.onboardingCompleted,
             Key.remindersEnabled,
             Key.reminderLeadMinutes,

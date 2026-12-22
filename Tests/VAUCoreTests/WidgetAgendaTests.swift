@@ -24,7 +24,7 @@ struct WidgetAgendaTests {
     @Test func timelineHandlesMidnightAndConsecutiveLessons() {
         let now = date(22, 8)
         let agenda = WidgetAgenda(entries: [lesson(23, 10), lesson(22, 10), lesson(22, 9)],
-                                  bells: .defaultVAU, language: .vi, demo: false, date: now, calendar: calendar)
+                                  bells: .defaultVAU, language: .vi, date: now, calendar: calendar)
         #expect(agenda.refreshDates(from: now, calendar: calendar) == [
             now, date(22, 9), date(22, 10), date(22, 11), date(23, 0), date(23, 10), date(23, 11), date(28, 0)
         ])
@@ -34,7 +34,7 @@ struct WidgetAgendaTests {
 
     @Test func expiresOnMondayAndOmitsUnneededFields() throws {
         let agenda = WidgetAgenda(entries: [lesson(21, 9), lesson(27, 12, exam: true), lesson(28, 9)],
-                                  bells: .defaultVAU, language: .en, demo: true, date: date(22, 9), calendar: calendar)
+                                  bells: .defaultVAU, language: .en, date: date(22, 9), calendar: calendar)
         #expect(agenda.classes.count == 1)
         #expect(agenda.classes.first?.isExam == true)
         #expect(agenda.expiresAt == date(28, 0))

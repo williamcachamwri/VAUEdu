@@ -13,13 +13,11 @@ struct UserPreferencesStoreTests {
         let initial = await store.loadSnapshot()
         #expect(initial.themePreference == .obsidian)
         #expect(initial.language == .vi)
-        #expect(initial.isDemoModeEnabled == false)
         #expect(initial.reminderLeadMinutes == 30)
         #expect(initial.fallbackBellSchedule == .defaultVAU)
 
         await store.setThemePreference(.daylight)
         await store.setLanguage(.en)
-        await store.setDemoModeEnabled(true)
         await store.setOnboardingCompleted(true)
         await store.setStudyReminders(enabled: true, leadMinutes: 48)
 
@@ -31,7 +29,6 @@ struct UserPreferencesStoreTests {
         let updated = await store.loadSnapshot()
         #expect(updated.themePreference == .daylight)
         #expect(updated.language == .en)
-        #expect(updated.isDemoModeEnabled == true)
         #expect(updated.hasCompletedOnboarding == true)
         // 48 snaps to nearest supported lead minute (60 vs 30 -> 60).
         #expect(updated.reminderLeadMinutes == 60)

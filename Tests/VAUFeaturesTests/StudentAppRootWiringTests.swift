@@ -55,7 +55,8 @@ struct StudentAppRootWiringTests {
         )
         let router = AppRouter()
 
-        await session.enterDemoMode()
+        await session.bootstrap()
+        await session.completeOnboarding()
 
         let defaultRoot = StudentAppRootView(
             sessionStore: session,
@@ -71,8 +72,7 @@ struct StudentAppRootWiringTests {
             webPortalContent: { _, _, _ in Color.gray }
         )
 
-        #expect(session.isDemoMode)
-        #expect(session.currentIdentity?.studentCode == DemoFixtures.studentCode)
+        #expect(session.sessionState == .unauthenticated(lastUsername: nil, biometricAvailable: false))
         _ = defaultRoot.body
         _ = customRoot.body
     }

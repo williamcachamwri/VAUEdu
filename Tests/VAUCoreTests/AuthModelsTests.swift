@@ -59,11 +59,15 @@ struct AuthModelsTests {
             studentCode: "2254810128",
             fullName: "Nguyễn Minh Khang"
         )
-        let initialContext = SessionContext(mode: .demo, identity: identity, profileConfirmed: false)
+        let initialTokens = TokenBundle(
+            accessToken: "initial-access",
+            refreshToken: "initial-refresh",
+            expiresAt: Date(timeIntervalSince1970: 1_766_384_400)
+        )
+        let initialContext = SessionContext(mode: .live(initialTokens), identity: identity, profileConfirmed: false)
         let confirmedContext = initialContext.withProfileConfirmed(true)
 
-        #expect(confirmedContext.mode.isDemo)
-        #expect(confirmedContext.mode.tokens == nil)
+        #expect(confirmedContext.mode.tokens == initialTokens)
         #expect(confirmedContext.profileConfirmed)
 
         let liveTokens = TokenBundle(
@@ -72,7 +76,6 @@ struct AuthModelsTests {
             expiresAt: Date(timeIntervalSince1970: 1_766_388_000)
         )
         let upgraded = confirmedContext.replacingTokens(liveTokens)
-        #expect(!upgraded.mode.isDemo)
         #expect(upgraded.mode.tokens == liveTokens)
 
         let authenticated = SessionState.authenticated(upgraded)

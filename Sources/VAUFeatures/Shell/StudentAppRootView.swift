@@ -108,10 +108,9 @@ public struct StudentAppRootView<
     }
 
     private var sessionIdentity: String {
-        let modeTag = sessionStore.isDemoMode ? "demo" : "live"
         let account = sessionStore.currentIdentity?.accountID ?? "guest"
         let authTag = sessionStore.sessionState.isAuthenticated ? "auth" : "anon"
-        return "\(sessionStore.sessionGeneration)-\(authTag)-\(modeTag)-\(account)"
+        return "\(sessionStore.sessionGeneration)-\(authTag)-\(account)"
     }
 
     @ViewBuilder
@@ -397,7 +396,7 @@ public struct StudentAppRootView<
         if let accountID = sessionStore.currentIdentity?.accountID, !accountID.isEmpty {
             return accountID
         }
-        return sessionStore.isDemoMode ? DemoFixtures.identity.accountID : "vau-guest"
+        return "vau-guest"
     }
 
     private static func makeProfileStore(sessionStore: AppSessionStore) -> ProfileStore {
@@ -420,9 +419,6 @@ public struct StudentAppRootView<
             onToggleBiometric: { enabled in
                 await sessionStore.toggleBiometrics(enabled)
                 return sessionStore.biometricEnabled
-            },
-            onToggleDemoMode: { demo in
-                await sessionStore.switchMode(demo: demo)
             },
             onSignOut: {
                 await sessionStore.signOut()
@@ -521,7 +517,6 @@ private struct LibraryBookRouteView<PDFContent: View>: View {
     private var resolvedBook: LibraryBook? {
         store.books.first(where: { $0.id == bookID })
             ?? store.continueReading.first(where: { $0.book.id == bookID })?.book
-            ?? DemoFixtures.libraryBooks.first(where: { $0.id == bookID })
     }
 
     var body: some View {
@@ -601,7 +596,6 @@ private struct LibraryReaderRouteView<PDFContent: View>: View {
         }
         let target = store.books.first(where: { $0.id == bookID })
             ?? store.continueReading.first(where: { $0.book.id == bookID })?.book
-            ?? DemoFixtures.libraryBooks.first(where: { $0.id == bookID })
         guard let target else { return }
         _ = await store.openReader(for: target)
     }

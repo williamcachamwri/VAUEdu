@@ -38,18 +38,15 @@ public struct OnboardingView: View {
     private let language: AppLanguage
     private let onSelectLanguage: (AppLanguage) -> Void
     private let onComplete: () -> Void
-    private let onEnterDemo: () -> Void
 
     public init(
         language: AppLanguage,
         onSelectLanguage: @escaping (AppLanguage) -> Void,
-        onComplete: @escaping () -> Void,
-        onEnterDemo: @escaping () -> Void
+        onComplete: @escaping () -> Void
     ) {
         self.language = language
         self.onSelectLanguage = onSelectLanguage
         self.onComplete = onComplete
-        self.onEnterDemo = onEnterDemo
     }
 
     public var body: some View {
@@ -174,17 +171,6 @@ public struct OnboardingView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(palette.primaryInk, in: buttonShape)
-            }
-            .buttonStyle(.obsidianPressable)
-
-            Button(action: onEnterDemo) {
-                Text(L10n.string("auth.login.demo_mode", language: language))
-                    .vauTextStyle(.footnoteMedium)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.84)
-                    .foregroundStyle(palette.secondaryInk)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, VAUSpacing.xs)
             }
             .buttonStyle(.obsidianPressable)
         }

@@ -111,7 +111,7 @@ public struct HomeView: View {
     }
 
     private var reloadIdentity: String {
-        "\(sessionStore.sessionGeneration)-\(sessionStore.isDemoMode)-\(sessionStore.language.rawValue)-\(sessionStore.currentIdentity?.accountID ?? "")"
+        "\(sessionStore.sessionGeneration)-\(sessionStore.language.rawValue)-\(sessionStore.currentIdentity?.accountID ?? "")"
     }
 
     private var resolvedSummaryProfile: StudentSummaryProfile? {
@@ -148,15 +148,6 @@ public struct HomeView: View {
                 .foregroundStyle(palette.secondaryInk)
 
                 Spacer(minLength: VAUSpacing.xs)
-
-                if sessionStore.isDemoMode {
-                    StatusPill(
-                        "Demo",
-                        tone: .neutral,
-                        compact: true
-                    )
-                    .accessibilityLabel(sessionStore.localized("common.demo_badge"))
-                }
 
                 inboxBellButton
 

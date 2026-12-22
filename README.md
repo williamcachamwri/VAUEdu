@@ -28,7 +28,7 @@ A native iOS 26+ SwiftUI student client for **Vietnam Aerospace University (VAU)
   - **Voice Feedback (`voice.vau.edu.vn`)**: Community forum, department filtering, topic creation, and reactions.
   - **Support Center (`support.vau.edu.vn`)**: Support ticket list, ticket detail threads, and new ticket submission.
   - **Admissions & Onboarding**: Program directory, hotline/VR tour access, and automatic AES-256-GCM student code onboarding launch.
-- **Security & Auth**: Keycloak OIDC + PKCE authentication, single-flight token refresh, Keychain token/credential vault, Face ID / Touch ID biometric gate, and an offline Demo Mode.
+- **Security & Auth**: Keycloak OIDC + PKCE authentication, single-flight token refresh, Keychain token/credential vault, and Face ID / Touch ID biometric gate.
 
 ## Architecture
 
@@ -39,7 +39,7 @@ The codebase is organized as a modular Swift 6.2 workspace (`Package.swift`) wit
 | `VAUCore` | Domain models, environment endpoints, localization (Vietnamese & English), platform contracts |
 | `VAUCrypto` | PKCE generator, Base64URL, and AES-256-GCM admission code encryption |
 | `VAUStorage` | Keychain vault, local cache store, reading progress store, 1 GB LRU PDF disk cache |
-| `VAUNetworking` | HTTP client, OIDC endpoints, BFF envelope decoding, live & demo repositories, native portal clients |
+| `VAUNetworking` | HTTP client, OIDC endpoints, BFF envelope decoding, live student repository, native portal clients |
 | `VAUMapEngine` | Campus graph, floor layouts, room lookup, and routing engine |
 | `VAUDesignSystem` | Obsidian & Flight palette, typography, spacing, charts, controls, and motion primitives |
 | `VAUFeatures` | SwiftUI feature views and `@Observable` stores for all student workflows |

@@ -66,7 +66,14 @@ struct LiveStudentRepositoryTests {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let cache = LocalCacheStore(directoryURL: tempDir)
-        try await cache.save(DemoFixtures.summaryProfile, forKey: "profile.summary")
+        let cachedProfile = StudentSummaryProfile(
+            studentCode: "2254810128",
+            fullName: "Test Student",
+            className: "22DHTH01",
+            major: "Information Technology",
+            faculty: "Faculty of Information Technology"
+        )
+        try await cache.save(cachedProfile, forKey: "profile.summary")
 
         // Vault has no tokens -> AuthenticatedHTTPClient throws AuthError.sessionExpired.
         let vault = SessionVault(backend: MemoryKeychainBackend())
