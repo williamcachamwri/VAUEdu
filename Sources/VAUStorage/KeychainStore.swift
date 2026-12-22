@@ -155,7 +155,7 @@ public final class MemoryKeychainBackend: KeychainBackend, Sendable {
     public func delete(service: String, account: String) throws {
         let key = ItemKey(service: service, account: account)
         entries.withLock { storage in
-            storage.removeValue(forKey: key)
+            _ = storage.removeValue(forKey: key)
         }
     }
 
