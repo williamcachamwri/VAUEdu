@@ -266,11 +266,16 @@ public struct OIDCEndpoints: Sendable {
         switch error {
         case let .httpStatus(code, message, _):
             let detail = message ?? "HTTP \(code)"
-            return isRefresh ? .refreshFailed(detail) : .networkError(detail)
+            if isRefresh {
+                // Only 4xx rejections from Keycloak indicate an invalid or revoked refresh token.
+                // 5xx responses are transient server errors and must not wipe the user's Keychain session.
+                return (400..<500).contains(code) ? .refreshFailed(detail) : .networkError(detail)
+            }
+            return .networkError(detail)
         case let .transportError(detail):
-            return isRefresh ? .refreshFailed(detail) : .networkError(detail)
+            return .networkError(detail)
         default:
-            return isRefresh ? .refreshFailed("Unexpected OIDC error") : .networkError("Unexpected OIDC error")
+            return .networkError("Unexpected OIDC error")
         }
     }
 }

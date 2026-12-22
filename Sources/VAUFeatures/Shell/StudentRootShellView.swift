@@ -17,6 +17,7 @@ public struct StudentRootShellView<
 
     private let sessionStore: AppSessionStore
     private let router: AppRouter
+    private let sessionKey: String
     private let destinationView: (AppRoute) -> DestinationView
     private let personalTabView: () -> PersonalView
     private let inboxView: () -> InboxView
@@ -24,6 +25,7 @@ public struct StudentRootShellView<
     public init(
         sessionStore: AppSessionStore,
         router: AppRouter,
+        sessionKey: String = "default",
         homeStore: HomeStore = HomeStore(),
         scheduleStore: ScheduleStore = ScheduleStore(),
         @ViewBuilder destinationView: @escaping (AppRoute) -> DestinationView,
@@ -32,6 +34,7 @@ public struct StudentRootShellView<
     ) {
         self.sessionStore = sessionStore
         self.router = router
+        self.sessionKey = sessionKey
         self._homeStore = State(initialValue: homeStore)
         self._scheduleStore = State(initialValue: scheduleStore)
         self.destinationView = destinationView
@@ -189,6 +192,7 @@ public struct StudentRootShellView<
 
         case .authenticated:
             authenticatedTabShell
+                .id(sessionKey)
         }
     }
 

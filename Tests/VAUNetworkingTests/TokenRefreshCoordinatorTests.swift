@@ -131,4 +131,109 @@ struct TokenRefreshCoordinatorTests {
         #expect(bundle.accessToken == "already-fresh-token")
         #expect(calls.withLock { $0 } == 0)
     }
+
+    @Test func propagatesHTTP401InsteadOfFakeSessionExpiredWhenEndpointRejectsFreshToken() async throws {
+        let keychain = MemoryKeychainBackend()
+        let vault = SessionVault(backend: keychain)
+        try vault.saveTokens(
+            TokenBundle(
+                accessToken: "initial-token",
+                refreshToken: "offline-refresh-1",
+                expiresAt: Date().addingTimeInterval(600),
+                scope: "openid offline_access"
+            )
+        )
+
+        let expiredCalls = Mutex<Int>(0)
+        let mockTransport = MockHTTPTransport { request in
+            if request.url == AppEnvironment.production.oidcTokenURL {
+                let body = """
+                {
+                  "access_token": "fresh-token-v2",
+                  "refresh_token": "offline-refresh-2",
+                  "expires_in": 900,
+                  "scope": "openid offline_access"
+                }
+                """
+                return HTTPResponse(statusCode: 200, body: Data(body.utf8))
+            }
+            return HTTPResponse(
+                statusCode: 401,
+                headers: ["Content-Type": "application/json"],
+                body: Data(#"{"message":"Unauthorized."}"#.utf8)
+            )
+        }
+
+        let httpClient = HTTPClient(transport: mockTransport)
+        let oidc = OIDCEndpoints(environment: .production, client: httpClient)
+        let coordinator = TokenRefreshCoordinator(
+            sessionVault: vault,
+            oidcEndpoints: oidc,
+            onSessionExpired: { _ in
+                expiredCalls.withLock { $0 += 1 }
+            }
+        )
+        let authed = AuthenticatedHTTPClient(client: httpClient, refreshCoordinator: coordinator)
+        let request = try HTTPRequest.make(
+            baseURL: AppEnvironment.production.portalBaseURL,
+            path: "/bff/v1/integrations/students/by-code/2254810128/tuition-extension"
+        )
+
+        do {
+            _ = try await authed.execute(request)
+            Issue.record("Expected HTTP 401 status error after fresh token retry")
+        } catch let httpError as HTTPError {
+            guard case let .httpStatus(code, message, _) = httpError else {
+                Issue.record("Unexpected HTTPError variant: \(httpError)")
+                return
+            }
+            #expect(code == 401)
+            #expect(message == "Unauthorized.")
+        } catch {
+            Issue.record("Must not misclassify single-endpoint 401 as AuthError: \(error)")
+        }
+
+        #expect(expiredCalls.withLock { $0 } == 0)
+        #expect(try vault.loadTokens()?.accessToken == "fresh-token-v2")
+    }
+
+    @Test func transientRefreshNetworkErrorDoesNotExpireSessionOrDeleteTokens() async throws {
+        let keychain = MemoryKeychainBackend()
+        let vault = SessionVault(backend: keychain)
+        try vault.saveTokens(
+            TokenBundle(
+                accessToken: "expired-token",
+                refreshToken: "offline-refresh-1",
+                expiresAt: Date().addingTimeInterval(-30),
+                scope: "openid offline_access"
+            )
+        )
+
+        let expiredCalls = Mutex<Int>(0)
+        let mockTransport = MockHTTPTransport { _ in
+            throw HTTPError.transportError("The Internet connection appears to be offline.")
+        }
+        let httpClient = HTTPClient(transport: mockTransport)
+        let oidc = OIDCEndpoints(environment: .production, client: httpClient)
+        let coordinator = TokenRefreshCoordinator(
+            sessionVault: vault,
+            oidcEndpoints: oidc,
+            onSessionExpired: { _ in
+                expiredCalls.withLock { $0 += 1 }
+            }
+        )
+
+        do {
+            _ = try await coordinator.validAccessToken()
+            Issue.record("Expected network error on offline refresh")
+        } catch let authError as AuthError {
+            guard case .networkError = authError else {
+                Issue.record("Expected AuthError.networkError, got \(authError)")
+                return
+            }
+        }
+
+        #expect(expiredCalls.withLock { $0 } == 0)
+        #expect(try vault.loadTokens()?.refreshToken == "offline-refresh-1")
+    }
 }

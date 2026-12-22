@@ -73,6 +73,7 @@ public struct StudentAppRootView<
         StudentRootShellView(
             sessionStore: sessionStore,
             router: router,
+            sessionKey: sessionIdentity,
             destinationView: { route in
                 destinationView(for: route)
             },
@@ -110,7 +111,7 @@ public struct StudentAppRootView<
         let modeTag = sessionStore.isDemoMode ? "demo" : "live"
         let account = sessionStore.currentIdentity?.accountID ?? "guest"
         let authTag = sessionStore.sessionState.isAuthenticated ? "auth" : "anon"
-        return "\(authTag)-\(modeTag)-\(account)"
+        return "\(sessionStore.sessionGeneration)-\(authTag)-\(modeTag)-\(account)"
     }
 
     @ViewBuilder

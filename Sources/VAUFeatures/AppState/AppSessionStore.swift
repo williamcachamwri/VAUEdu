@@ -20,6 +20,7 @@ public final class AppSessionStore {
     public let cacheStore: LocalCacheStore
 
     public private(set) var sessionState: SessionState = .launching
+    public private(set) var sessionGeneration: Int = 0
     public private(set) var preferences: UserPreferencesSnapshot = UserPreferencesSnapshot()
     public private(set) var activeRepository: any StudentDataRepository
     public private(set) var unreadNoticeCount: Int = 0
@@ -311,8 +312,10 @@ public final class AppSessionStore {
         if let storedTokens = try? sessionVault.loadTokens() {
             await restoreLiveSession(from: storedTokens)
         } else {
-            activeRepository = makeLiveRepository()
+            refreshCoordinator = nil
+            activeRepository = demoRepositoryFactory()
             unreadNoticeCount = 0
+            sessionGeneration += 1
             sessionState = .unauthenticated(
                 lastUsername: rememberedUsername,
                 biometricAvailable: canUseBiometricSignIn
@@ -504,6 +507,8 @@ public final class AppSessionStore {
         biometricEnabled = false
         unreadNoticeCount = 0
         refreshCoordinator = nil
+        activeRepository = demoRepositoryFactory()
+        sessionGeneration += 1
         if !rememberMe {
             rememberedUsername = nil
         }
@@ -555,6 +560,7 @@ public final class AppSessionStore {
         activeRepository = demoRepositoryFactory()
         isProfileConfirmationPresented = false
         profileConfirmationURL = nil
+        sessionGeneration += 1
         sessionState = .authenticated(DemoFixtures.sessionContext)
         await refreshUnreadNoticeCount()
     }
@@ -575,11 +581,19 @@ public final class AppSessionStore {
                 activeTokens = try await coordinator.refreshIfNeeded(
                     failedAccessToken: storedTokens.accessToken
                 )
+            } catch let authError as AuthError {
+                Self.logger.error("Session restore refresh failed: \(authError.localizedDescription, privacy: .public)")
+                if case .networkError = authError {
+                    // Offline startup: keep stored tokens and enter session so cached data stays readable.
+                    activeTokens = storedTokens
+                } else {
+                    try? sessionVault.deleteTokens()
+                    sessionState = .sessionExpired(reason: localizedAuthError(authError))
+                    return
+                }
             } catch {
-                Self.logger.error("Session restore refresh failed: \(String(describing: error), privacy: .public)")
-                try? sessionVault.deleteTokens()
-                sessionState = .sessionExpired(reason: localizedAuthError(error))
-                return
+                Self.logger.error("Session restore refresh failed: \(error.localizedDescription, privacy: .public)")
+                activeTokens = storedTokens
             }
         }
 
@@ -615,6 +629,10 @@ public final class AppSessionStore {
         tokens: TokenBundle,
         identity: StudentIdentity
     ) async {
+        // Always ensure vault holds the active tokens before constructing live repositories.
+        if (try? sessionVault.loadTokens()) == nil {
+            try? sessionVault.saveTokens(tokens)
+        }
         activeRepository = makeLiveRepository()
 
         var profileConfirmed = true
@@ -628,13 +646,8 @@ public final class AppSessionStore {
                 profileConfirmationURL = nil
                 isProfileConfirmationPresented = false
             }
-        } catch let authError as AuthError {
-            if case let .sessionExpired(reason) = authError {
-                handleSessionExpired(reason: reason)
-                return
-            }
         } catch {
-            // Fail open on transient network failures so offline cached views stay usable.
+            // Fail open on confirmation probe errors so students are never trapped out of live tabs.
             Self.logger.warning("Profile confirmation probe skipped: \(error.localizedDescription, privacy: .public)")
         }
 
@@ -643,6 +656,7 @@ public final class AppSessionStore {
             identity: identity,
             profileConfirmed: profileConfirmed
         )
+        sessionGeneration += 1
         sessionState = .authenticated(context)
         await refreshUnreadNoticeCount()
     }
@@ -678,7 +692,10 @@ public final class AppSessionStore {
             return
         }
         try? sessionVault.deleteTokens()
+        refreshCoordinator = nil
+        activeRepository = demoRepositoryFactory()
         isProfileConfirmationPresented = false
+        sessionGeneration += 1
         let message = reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? localized("auth.errors.session_expired")
             : reason

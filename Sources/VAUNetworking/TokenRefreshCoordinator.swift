@@ -43,6 +43,22 @@ public actor TokenRefreshCoordinator {
         try sessionVault.loadTokens()?.accessToken
     }
 
+    /// Returns a fresh access token, proactively running a single-flight refresh if the stored token is expired.
+    public func validAccessToken() async throws -> String {
+        guard let stored = try sessionVault.loadTokens(),
+              !stored.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            await notifySessionExpired("No active access token")
+            throw AuthError.sessionExpired("No active access token")
+        }
+
+        if stored.isExpired() {
+            let refreshed = try await refreshIfNeeded(failedAccessToken: stored.accessToken)
+            return refreshed.accessToken
+        }
+        return stored.accessToken
+    }
+
     /// Deduplicates concurrent 401 refresh calls so N parallel expired requests share one refresh flight.
     public func refreshIfNeeded(failedAccessToken: String? = nil) async throws -> TokenBundle {
         if let existingTask = inFlightTask {
@@ -80,12 +96,14 @@ public actor TokenRefreshCoordinator {
             return refreshed
         } catch {
             inFlightTask = nil
-            let reason = (error as? AuthError).map { "\($0)" } ?? error.localizedDescription
-            await notifySessionExpired(reason)
             if let authError = error as? AuthError {
+                if Self.isDefinitiveSessionExpiration(authError) {
+                    await notifySessionExpired(authError.localizedDescription)
+                }
                 throw authError
             }
-            throw AuthError.refreshFailed(error.localizedDescription)
+            let detail = error.localizedDescription
+            throw AuthError.networkError(detail)
         }
     }
 
@@ -95,7 +113,24 @@ public actor TokenRefreshCoordinator {
            let rotatedRefresh = bundle.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rotatedRefresh.isEmpty
         {
-            try sessionVault.biometricVault.saveOfflineToken(rotatedRefresh)
+            // Keep the optional biometric vault sync best-effort so Face ID Keychain errors never nuke the session.
+            do {
+                try sessionVault.biometricVault.saveOfflineToken(rotatedRefresh)
+            } catch {
+                Self.logger.warning(
+                    "Biometric refresh token sync skipped: \(error.localizedDescription, privacy: .public)"
+                )
+            }
+        }
+    }
+
+    private static func isDefinitiveSessionExpiration(_ error: AuthError) -> Bool {
+        switch error {
+        case .noRefreshToken, .refreshFailed, .sessionExpired,
+             .offlineAccessRequired, .invalidCredentials, .accountLocked, .accountDisabled:
+            true
+        default:
+            false
         }
     }
 
@@ -120,11 +155,7 @@ public struct AuthenticatedHTTPClient: Sendable {
     }
 
     public func executeRaw(_ request: HTTPRequest) async throws -> HTTPResponse {
-        guard let initialToken = try await refreshCoordinator.currentAccessToken(),
-              !initialToken.isEmpty
-        else {
-            throw AuthError.sessionExpired("No active access token")
-        }
+        let initialToken = try await refreshCoordinator.validAccessToken()
 
         let firstAttempt = request.withHeader("Authorization", value: "Bearer \(initialToken)")
         let firstResponse = try await client.executeRaw(firstAttempt)
@@ -135,12 +166,9 @@ public struct AuthenticatedHTTPClient: Sendable {
 
         let refreshed = try await refreshCoordinator.refreshIfNeeded(failedAccessToken: initialToken)
         let retryRequest = request.withHeader("Authorization", value: "Bearer \(refreshed.accessToken)")
-        let retryResponse = try await client.executeRaw(retryRequest)
-
-        if retryResponse.statusCode == 401 {
-            throw AuthError.sessionExpired("Unauthorized after token refresh")
-        }
-        return retryResponse
+        // If the server still returns 401 after Keycloak minted a fresh token, propagate the real HTTP 401
+        // response instead of misclassifying a single endpoint's rejection as global session expiration.
+        return try await client.executeRaw(retryRequest)
     }
 
     public func execute(_ request: HTTPRequest) async throws -> HTTPResponse {
