@@ -11,6 +11,8 @@ struct PDFKitReaderRepresentable: View {
     @Binding var currentPage: Int
     let theme: ReaderTheme
 
+    @AppStorage("VAU.library.turnPages") private var turnPages = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isLoadingDocument = true
 
     var body: some View {
@@ -22,12 +24,14 @@ struct PDFKitReaderRepresentable: View {
                     readerContext: context,
                     currentPage: $currentPage,
                     canvasColor: uiCanvasColor,
+                    turning: turnPages && !reduceMotion,
                     onLoadingStateChanged: { loading in
                         if isLoadingDocument != loading {
                             isLoadingDocument = loading
                         }
                     }
                 )
+                .id(turnPages && !reduceMotion)
                 .colorMultiply(theme == .paper ? Color(red: 0.969, green: 0.941, blue: 0.875) : .white)
 
                 Color(red: 0.937, green: 0.929, blue: 0.914)
@@ -62,10 +66,11 @@ private nonisolated struct UncheckedPDFBox<Value>: @unchecked Sendable {
     let value: Value
 }
 
-private struct PDFKitHostRepresentable: UIViewRepresentable {
+private struct PDFKitHostRepresentable: UIViewControllerRepresentable {
     let readerContext: LibraryPDFReaderContext
     @Binding var currentPage: Int
     let canvasColor: UIColor
+    let turning: Bool
     let onLoadingStateChanged: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -75,10 +80,10 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
         )
     }
 
-    func makeUIView(context: Context) -> PDFView {
+    func makeUIViewController(context: Context) -> UIViewController {
         let pdfView = PDFView()
         pdfView.autoScales = true
-        pdfView.displayMode = .singlePageContinuous
+        pdfView.displayMode = turning ? .singlePage : .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.displaysAsBook = false
         pdfView.displaysPageBreaks = true
@@ -88,16 +93,31 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
         pdfView.backgroundColor = canvasColor
 
         configureScrollPerformance(in: pdfView)
+        let host: UIViewController
+        if turning {
+            let pages = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal,
+                                             options: [.spineLocation: UIPageViewController.SpineLocation.min.rawValue])
+            let first = UIViewController()
+            first.view = pdfView
+            pages.setViewControllers([first], direction: .forward, animated: false)
+            pages.delegate = context.coordinator
+            context.coordinator.pager = pages
+            host = pages
+        } else {
+            host = UIViewController()
+            host.view = pdfView
+        }
         context.coordinator.attach(pdfView: pdfView, searchController: readerContext.searchController)
         context.coordinator.loadDocumentIfNeeded(
             readerContext: readerContext,
             into: pdfView,
             targetPage: currentPage
         )
-        return pdfView
+        return host
     }
 
-    func updateUIView(_ pdfView: PDFView, context: Context) {
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        guard let pdfView = context.coordinator.pdfView else { return }
         context.coordinator.currentPageBinding = $currentPage
         context.coordinator.onLoadingStateChanged = onLoadingStateChanged
         if pdfView.backgroundColor != canvasColor {
@@ -111,7 +131,7 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
         context.coordinator.syncPageIfNeeded(targetPage: currentPage, in: pdfView)
     }
 
-    static func dismantleUIView(_ pdfView: PDFView, coordinator: Coordinator) {
+    static func dismantleUIViewController(_ controller: UIViewController, coordinator: Coordinator) {
         coordinator.detach()
     }
 
@@ -127,7 +147,7 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
         private static let logger = Logger(
             subsystem: "com.vinhkhang.vau.edu",
             category: "PDFKitReaderRepresentable"
@@ -136,7 +156,57 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
         var currentPageBinding: Binding<Int>
         var onLoadingStateChanged: (Bool) -> Void
 
-        private weak var pdfView: PDFView?
+        weak var pdfView: PDFView?
+        weak var pager: UIPageViewController?
+        private var turningPage = false
+
+        func pageViewController(_ pager: UIPageViewController,
+                                viewControllerBefore controller: UIViewController) -> UIViewController? {
+            neighbor(of: controller, offset: -1)
+        }
+
+        func pageViewController(_ pager: UIPageViewController,
+                                viewControllerAfter controller: UIViewController) -> UIViewController? {
+            neighbor(of: controller, offset: 1)
+        }
+
+        // PDFKit renders just the visible leaf and its neighbors from the same mapped file.
+        private func neighbor(of controller: UIViewController, offset: Int) -> UIViewController? {
+            guard let visible = controller.view as? PDFView, let document = visible.document,
+                  let page = visible.currentPage else { return nil }
+            let index = document.index(for: page)
+            guard index != NSNotFound, (0..<document.pageCount).contains(index + offset),
+                  let next = document.page(at: index + offset) else { return nil }
+            let leaf = PDFView(frame: visible.bounds)
+            leaf.displayMode = .singlePage
+            leaf.pageShadowsEnabled = false
+            leaf.interpolationQuality = visible.interpolationQuality
+            leaf.backgroundColor = visible.backgroundColor
+            leaf.document = document
+            leaf.autoScales = true
+            leaf.go(to: next)
+            let host = UIViewController()
+            host.view = leaf
+            return host
+        }
+
+        func pageViewController(_ pager: UIPageViewController, willTransitionTo pending: [UIViewController]) {
+            turningPage = true
+        }
+
+        func pageViewController(_ pager: UIPageViewController, didFinishAnimating finished: Bool,
+                                previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+            turningPage = false
+            guard completed, let visible = pager.viewControllers?.first?.view as? PDFView,
+                  let document = visible.document, let page = visible.currentPage else { return }
+            let index = document.index(for: page)
+            guard index != NSNotFound else { return }
+            if let prior = pdfView { visible.backgroundColor = prior.backgroundColor }
+            pdfView = visible
+            lastReportedPDFPage = index + 1
+            currentPageBinding.wrappedValue = index + 1
+        }
+
         private weak var searchController: LibraryPDFSearchController?
         private var pageObserver: NSObjectProtocol?
         private var loadedSourceKey: SourceKey?
@@ -163,6 +233,11 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
             self.pdfView = pdfView
             self.searchController = searchController
 
+            if pager == nil { observeScrolling(in: pdfView) }
+            registerSearch(searchController)
+        }
+
+        private func observeScrolling(in pdfView: PDFView) {
             pageObserver = NotificationCenter.default.addObserver(
                 forName: .PDFViewPageChanged,
                 object: pdfView,
@@ -183,7 +258,9 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
                     }
                 }
             }
+        }
 
+        private func registerSearch(_ searchController: LibraryPDFSearchController) {
             searchController.register(
                 search: { [weak self] query in
                     await self?.searchDocument(query: query) ?? []
@@ -260,6 +337,7 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
                 }
                 let startTarget = max(1, self.currentPageBinding.wrappedValue)
                 self.goToOneBasedPage(startTarget, in: pdfView, document: document)
+                self.pager?.dataSource = self
                 self.lastReportedPDFPage = min(startTarget, max(1, pageCount))
                 self.isApplyingBindingPage = false
 
@@ -270,7 +348,7 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
 
         func syncPageIfNeeded(targetPage: Int, in pdfView: PDFView) {
             // Skip redundant go(to:) when this update originated from PDFViewPageChanged itself.
-            if lastReportedPDFPage == targetPage {
+            if turningPage || lastReportedPDFPage == targetPage {
                 return
             }
             guard let document = pdfView.document, document.pageCount > 0 else { return }
@@ -281,11 +359,17 @@ private struct PDFKitHostRepresentable: UIViewRepresentable {
             }
             isApplyingBindingPage = true
             goToOneBasedPage(clamped, in: pdfView, document: document)
+            // Invalidate any neighbors prepared before a jump via the scrubber or TOC.
+            if let pager, let leaf = pager.viewControllers?.first {
+                pager.setViewControllers([leaf], direction: .forward, animated: false)
+            }
             lastReportedPDFPage = clamped
             isApplyingBindingPage = false
         }
 
         func detach() {
+            pager?.dataSource = nil
+            pager?.delegate = nil
             loadTask?.cancel()
             loadTask = nil
             searchController?.unregister()

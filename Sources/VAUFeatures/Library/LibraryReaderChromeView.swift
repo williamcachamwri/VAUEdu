@@ -82,6 +82,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
     @State private var showsSearchSheet = false
     @State private var jumpPageInput = ""
     @State private var jumpValidationError: String?
+    @AppStorage("VAU.library.turnPages") private var turnPages = true
     @State private var themeHapticTick = 0
     @State private var pageHapticTick = 0
 
@@ -250,6 +251,15 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
 
     private var themeSwitcherMenu: some View {
         Menu {
+            #if os(iOS)
+            if !reduceMotion {
+                Picker(language == .vi ? "Cách đọc" : "Reading mode", selection: $turnPages) {
+                    Label(language == .vi ? "Lật trang" : "Page curl", systemImage: "book").tag(true)
+                    Label(language == .vi ? "Cuộn dọc" : "Vertical scroll", systemImage: "arrow.up.and.down").tag(false)
+                }
+                Divider()
+            }
+            #endif
             ForEach(ReaderTheme.allCases, id: \.self) { theme in
                 Button {
                     themeHapticTick += 1

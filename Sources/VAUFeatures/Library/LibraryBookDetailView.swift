@@ -7,27 +7,24 @@ public struct LibraryBookCoverView: View {
         case compact
         case standard
         case hero
+        case shelf
 
         var dimensions: CGSize {
             switch self {
             case .compact: CGSize(width: 58, height: 82)
             case .standard: CGSize(width: 74, height: 104)
+            case .shelf: CGSize(width: 120, height: 170)
             case .hero: CGSize(width: 152, height: 214)
             }
         }
 
-        var cornerRadius: CGFloat {
-            switch self {
-            case .compact: VAURadius.compact
-            case .standard: VAURadius.control
-            case .hero: VAURadius.card
-            }
-        }
+        var cornerRadius: CGFloat { dimensions.width * 0.035 }
 
         var maxPixelSize: Int {
             switch self {
             case .compact: 220
             case .standard: 280
+            case .shelf: 360
             case .hero: 560
             }
         }
@@ -35,6 +32,8 @@ public struct LibraryBookCoverView: View {
 
     @Environment(\.vauPalette) private var palette
     private let book: LibraryBook
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var lean: CGFloat = 0
     private let size: Size
 
     @State private var loadedImage: VAUPlatformCoverImage?
@@ -75,6 +74,38 @@ public struct LibraryBookCoverView: View {
         .overlay {
             shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
+        .overlay(alignment: .leading) {
+            LinearGradient(stops: [
+                .init(color: .black.opacity(0.42), location: 0),
+                .init(color: .white.opacity(0.27), location: 0.22),
+                .init(color: .black.opacity(0.26), location: 0.56),
+                .init(color: .white.opacity(0.12), location: 0.69),
+                .init(color: .clear, location: 1)
+            ], startPoint: .leading, endPoint: .trailing)
+            .frame(width: dims.width * 0.105)
+        }
+        .clipShape(shape)
+        .background {
+            let depth = dims.width * 0.052
+            ZStack {
+                shape.fill(spineAccentColor(for: book.id)).offset(x: depth + 1, y: depth * 0.6 + 1)
+                ForEach(1...5, id: \.self) { layer in
+                    let shift = CGFloat(6 - layer) * depth / 5
+                    shape.fill(Color(white: layer.isMultiple(of: 2) ? 0.78 : 0.96))
+                        .offset(x: shift, y: shift * 0.6)
+                }
+            }.padding(.vertical, 1)
+        }
+        .compositingGroup()
+        .rotation3DEffect(.degrees(reduceMotion ? 0 : -13 + lean), axis: (0, 1, 0), perspective: 0.42)
+        .shadow(color: .black.opacity(0.21), radius: dims.width * 0.055, x: 3, y: 5)
+        .offset(x: -dims.width * 0.025)
+        .padding(.bottom, dims.width * 0.035)
+        .simultaneousGesture(DragGesture(minimumDistance: 8).updating($lean) { value, angle, transaction in
+            transaction.animation = .interactiveSpring()
+            angle = min(20, max(-22, value.translation.width * 0.28))
+        }, including: size == .hero && !reduceMotion ? .all : .subviews)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: lean)
         .task(id: book.coverURL) {
             guard let coverURL = book.coverURL else {
                 loadedImage = nil

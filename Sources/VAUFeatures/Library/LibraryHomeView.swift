@@ -13,6 +13,9 @@ public struct LibraryHomeView<PDFContent: View>: View {
 
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var tabHapticTick = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage("VAU.library.coverGrid") private var coverGrid = true
 
     public init(
         store: LibraryStore,
@@ -32,9 +35,14 @@ public struct LibraryHomeView<PDFContent: View>: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.lg) {
                 FlightHeading(L10n.string("library.title", language: language), symbol: "books.vertical")
-                FlightSelector(LibraryShelfTab.allCases, value: $store.selectedTab) { tab in
-                    L10n.string(tab == .discover ? "library.discover" : "library.my_shelf", language: language)
+                Picker(L10n.string("library.title", language: language), selection: $store.selectedTab) {
+                    ForEach(LibraryShelfTab.allCases, id: \.self) { tab in
+                        Text(L10n.string(tab == .discover ? "library.discover" : "library.my_shelf", language: language))
+                            .tag(tab)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
                 .onChange(of: store.selectedTab) { _, _ in
                     tabHapticTick += 1
                 }
@@ -110,7 +118,8 @@ public struct LibraryHomeView<PDFContent: View>: View {
     }
 
     private var continueReadingRail: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+        let reduceMotion = self.reduceMotion
+        return VStack(alignment: .leading, spacing: VAUSpacing.sm) {
             SectionHeader(L10n.string("library.continue_reading", language: language))
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -119,17 +128,23 @@ public struct LibraryHomeView<PDFContent: View>: View {
                         bookLink(for: progress.book) {
                             continueReadingCard(progress)
                         }
+                        .scrollTransition(.interactive, axis: .horizontal) { view, phase in
+                            view.scaleEffect(reduceMotion ? 1 : 1 - abs(phase.value) * 0.05)
+                                .rotation3DEffect(.degrees(reduceMotion ? 0 : phase.value * -10), axis: (0, 1, 0))
+                        }
                     }
                 }
-                .padding(.vertical, 2)
+                .scrollTargetLayout()
+                .padding(.vertical, 6)
             }
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 
     private func continueReadingCard(_ progress: ReadingProgress) -> some View {
         ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.card) {
             HStack(spacing: VAUSpacing.sm) {
-                LibraryBookCoverView(book: progress.book, size: .compact)
+                LibraryBookCoverView(book: progress.book, size: .standard)
 
                 VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
                     Text(progress.book.title)
@@ -165,7 +180,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
 
-                    RunwayProgress(progress.progressFraction)
+                    ProgressView(value: progress.progressFraction).tint(palette.accentBlue)
                         .accessibilityHidden(true)
                 }
             }
@@ -217,23 +232,41 @@ public struct LibraryHomeView<PDFContent: View>: View {
                             L10n.string("library.discover", language: language),
                             subtitle: store.totalCount > 0 ? "\(store.totalCount)" : nil
                         )
+                        if !textSize.isAccessibilitySize {
+                            Button {
+                                withAnimation(reduceMotion ? nil : .snappy) { coverGrid.toggle() }
+                                tabHapticTick += 1
+                            } label: {
+                                Image(systemName: coverGrid ? "list.bullet" : "square.grid.2x2")
+                                    .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                                    .frame(width: 28, height: 32)
+                            }
+                            .buttonStyle(.glass)
+                            .accessibilityLabel(coverGrid ? (language == .vi ? "Danh sách" : "List") :
+                                                            (language == .vi ? "Kệ sách" : "Bookshelf"))
+                        }
                         if store.isSearching {
                             ProgressView()
                                 .controlSize(.small)
                         }
                     }
 
-                    ForEach(Array(store.books.enumerated()), id: \.element.id) { index, book in
-                        bookLink(for: book) {
-                            catalogRow(for: book)
-                        }
-                        .onAppear {
-                            prefetchUpcomingCovers(from: index)
-                            if index >= store.books.count - 5 {
-                                Task { await store.loadNextPage() }
+                    let grid = coverGrid && !textSize.isAccessibilitySize
+                    LazyVGrid(columns: grid ? [GridItem(.adaptive(minimum: 126), spacing: 16)] : [GridItem(.flexible())],
+                              alignment: .center, spacing: grid ? 24 : 10) {
+                        ForEach(Array(store.books.enumerated()), id: \.element.id) { index, book in
+                            bookLink(for: book) {
+                                if grid { shelfBook(book) } else { catalogRow(for: book) }
+                            }
+                            .onAppear {
+                                prefetchUpcomingCovers(from: index)
+                                if index >= store.books.count - 5 {
+                                    Task { await store.loadNextPage() }
+                                }
                             }
                         }
                     }
+                    .padding(.top, 6)
 
                     if store.isLoadingMore {
                         HStack {
@@ -285,6 +318,32 @@ public struct LibraryHomeView<PDFContent: View>: View {
         let urls = store.books[start..<end].compactMap(\.coverURL)
         guard !urls.isEmpty else { return }
         BookCoverImageCache.shared.prefetch(urls: urls, maxPixelSize: 280)
+    }
+
+    private func shelfBook(_ book: LibraryBook) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            LibraryBookCoverView(book: book, size: .shelf)
+                .shadow(color: .black.opacity(0.16), radius: 6, x: 2, y: 5)
+                .overlay(alignment: .topTrailing) {
+                    if store.isBookSaved(book.id) {
+                        Image(systemName: "bookmark.fill").font(.title2)
+                            .foregroundStyle(.orange).shadow(radius: 2).offset(x: -8, y: -3)
+                    }
+                }
+                .padding(.bottom, 5)
+            Text(book.title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.primaryInk)
+                .multilineTextAlignment(.leading).lineLimit(2, reservesSpace: true)
+            if let progress = store.progress(for: book.id), progress.totalPages > 0 {
+                ProgressView(value: progress.progressFraction).tint(palette.accentBlue)
+                    .frame(height: 16)
+            } else {
+                Text(book.author ?? book.publicationYear.map(String.init) ?? "")
+                    .font(.caption).foregroundStyle(palette.secondaryInk).lineLimit(1).frame(minHeight: 16)
+            }
+        }
+        .frame(width: 122, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func catalogRow(for book: LibraryBook) -> some View {
