@@ -39,6 +39,8 @@ public final class ScheduleStore {
 
     public let calendar: Calendar
     private var isUsingExplicitSemester: Bool = false
+    private var cachedLessons: [ScheduleEntry] = []
+    private var cachedExams: [ScheduleEntry] = []
 
     public init(
         referenceDate: Date = Date(),
@@ -90,17 +92,18 @@ public final class ScheduleStore {
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
-        var lessons: [ScheduleEntry] = []
-        var exams: [ScheduleEntry] = []
+        var scheduleUpdated = false
 
         if case let .success(envelope) = lesResult {
-            lessons = envelope.value
+            cachedLessons = envelope.value
+            scheduleUpdated = true
             succeeded += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
         if case let .success(envelope) = exResult {
-            exams = envelope.value
+            cachedExams = envelope.value
+            scheduleUpdated = true
             succeeded += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
@@ -113,7 +116,9 @@ public final class ScheduleStore {
             return
         }
 
-        entries = ScheduleEndpoints.mergeSchedule(lessons: lessons, exams: exams)
+        if scheduleUpdated {
+            entries = ScheduleEndpoints.mergeSchedule(lessons: cachedLessons, exams: cachedExams)
+        }
         staleCachedAt = staleDates.min()
         errorMessage = nil
 
@@ -165,18 +170,16 @@ public final class ScheduleStore {
         let exResult = await examsOutcome
 
         var staleDates: [Date] = []
-        var lessons: [ScheduleEntry] = []
-        var exams: [ScheduleEntry] = []
         var succeeded = 0
 
         if case let .success(envelope) = lesResult {
-            lessons = envelope.value
+            cachedLessons = envelope.value
             succeeded += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
         if case let .success(envelope) = exResult {
-            exams = envelope.value
+            cachedExams = envelope.value
             succeeded += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
@@ -189,7 +192,7 @@ public final class ScheduleStore {
             return
         }
 
-        entries = ScheduleEndpoints.mergeSchedule(lessons: lessons, exams: exams)
+        entries = ScheduleEndpoints.mergeSchedule(lessons: cachedLessons, exams: cachedExams)
         staleCachedAt = staleDates.min()
         errorMessage = nil
 
@@ -471,6 +474,8 @@ public final class ScheduleStore {
         selectedDate = normalized
         displayedMonth = Self.startOfMonth(for: normalized, calendar: calendar)
         entries = []
+        cachedLessons = []
+        cachedExams = []
         staleCachedAt = nil
         isLoading = false
         isRefreshing = false

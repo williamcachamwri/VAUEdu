@@ -222,6 +222,128 @@ private struct StaleScheduleStubRepository: StudentDataRepository {
     func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool { true }
 }
 
+private struct PartialFailureRepository: StudentDataRepository {
+    enum StubFailure: Error {
+        case unavailable
+    }
+
+    let base: DemoStudentRepository
+    var failProfile: Bool = false
+    var failSemesters: Bool = false
+    var failLessons: Bool = false
+    var failExams: Bool = false
+    var failNews: Bool = false
+
+    func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
+        if failProfile { throw StubFailure.unavailable }
+        return try await base.fetchSummaryProfile()
+    }
+
+    func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile> {
+        try await base.fetchFullProfile()
+    }
+
+    func fetchAvatarData() async throws -> Data? { nil }
+
+    func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus {
+        try await base.fetchProfileConfirmationStatus()
+    }
+
+    func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]> {
+        if failSemesters { throw StubFailure.unavailable }
+        return try await base.fetchSemesters()
+    }
+
+    func fetchWeeklySchedule(
+        date: Date,
+        isMonthly: Bool,
+        language: AppLanguage
+    ) async throws -> CacheEnvelope<[ScheduleEntry]> {
+        if failLessons { throw StubFailure.unavailable }
+        return try await base.fetchWeeklySchedule(date: date, isMonthly: isMonthly, language: language)
+    }
+
+    func fetchSemesterSchedule(semesterID: Int) async throws -> CacheEnvelope<[ScheduleEntry]> {
+        if failLessons { throw StubFailure.unavailable }
+        return try await base.fetchSemesterSchedule(semesterID: semesterID)
+    }
+
+    func fetchExamSchedule() async throws -> CacheEnvelope<[ScheduleEntry]> {
+        if failExams { throw StubFailure.unavailable }
+        return try await base.fetchExamSchedule()
+    }
+
+    func fetchAcademicTranscript() async throws -> CacheEnvelope<AcademicTranscript> {
+        try await base.fetchAcademicTranscript()
+    }
+
+    func fetchAttendanceHistory() async throws -> CacheEnvelope<AttendanceHistory> {
+        try await base.fetchAttendanceHistory()
+    }
+
+    func fetchAttendanceAuditLog(recordID: String) async throws -> [AttendanceAuditEntry] { [] }
+
+    func submitAttendanceComplaint(recordID: String, content: String) async throws -> AttendanceComplaint {
+        try await base.submitAttendanceComplaint(recordID: recordID, content: content)
+    }
+
+    func fetchTuitionOverview(studentCode: String, semesterID: Int) async throws -> CacheEnvelope<TuitionOverview> {
+        try await base.fetchTuitionOverview(studentCode: studentCode, semesterID: semesterID)
+    }
+
+    func updateTuitionExtensions(
+        studentCode: String,
+        items: [TuitionExtensionUpdateItem]
+    ) async throws -> TuitionExtensionUpdateResult {
+        try await base.updateTuitionExtensions(studentCode: studentCode, items: items)
+    }
+
+    func fetchNewsCategories() async throws -> [NewsCategory] {
+        try await base.fetchNewsCategories()
+    }
+
+    func fetchNewsPage(
+        pageNumber: Int,
+        pageSize: Int,
+        categoryID: String?,
+        search: String?
+    ) async throws -> CacheEnvelope<NewsPage> {
+        if failNews { throw StubFailure.unavailable }
+        return try await base.fetchNewsPage(
+            pageNumber: pageNumber,
+            pageSize: pageSize,
+            categoryID: categoryID,
+            search: search
+        )
+    }
+
+    func fetchNewsDetail(articleID: String) async throws -> CacheEnvelope<NewsArticleDetail> {
+        try await base.fetchNewsDetail(articleID: articleID)
+    }
+
+    func fetchLibraryBooks(page: Int, pageSize: Int, search: String?) async throws -> CacheEnvelope<LibraryPage> {
+        try await base.fetchLibraryBooks(page: page, pageSize: pageSize, search: search)
+    }
+
+    func fetchLibraryTOC(bookID: String) async throws -> (source: LibraryTOCSource, items: [LibraryTOCItem]) {
+        try await base.fetchLibraryTOC(bookID: bookID)
+    }
+
+    func startLibraryReadSession(bookID: String) async throws -> LibraryReadSession {
+        try await base.startLibraryReadSession(bookID: bookID)
+    }
+
+    func fetchLibraryPDFData(bookID: String, session: LibraryReadSession) async throws -> Data {
+        try await base.fetchLibraryPDFData(bookID: bookID, session: session)
+    }
+
+    func endLibraryReadSession(bookID: String, sessionID: String, durationSeconds: Int) async throws -> Bool {
+        try await base.endLibraryReadSession(bookID: bookID, sessionID: sessionID, durationSeconds: durationSeconds)
+    }
+
+    func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool { true }
+}
+
 private func makeUnsignedJWT(payload: [String: Any]) throws -> String {
     let headerData = try JSONSerialization.data(withJSONObject: ["alg": "none", "typ": "JWT"])
     let payloadData = try JSONSerialization.data(withJSONObject: payload)
@@ -651,5 +773,63 @@ struct HomeScheduleTests {
             now: reference
         )
         #expect(scheduleStore.displayedMonth > previousMonth)
+    }
+
+    @Test func homeAndScheduleStoresKeepSuccessfulDataWhenSiblingCallsFail() async {
+        let calendar = ScheduleStore.academicCalendar
+        let reference = makeFixedDate(year: 2026, month: 12, day: 22, hour: 7, minute: 45, calendar: calendar)
+        let base = DemoStudentRepository(referenceDate: reference, calendar: calendar)
+
+        let homeStore = HomeStore(calendar: calendar)
+        let partialHomeRepo = PartialFailureRepository(base: base, failExams: true, failNews: true)
+        await homeStore.load(repository: partialHomeRepo, language: .vi, now: reference)
+
+        #expect(homeStore.errorMessage == nil)
+        #expect(homeStore.summaryProfile?.studentCode == DemoFixtures.studentCode)
+        #expect(!homeStore.scheduleEntries.isEmpty)
+        #expect(homeStore.scheduleEntries.allSatisfy { !$0.kind.isExam })
+
+        // Subsequent partial reload where lessons fail must retain previously loaded lessons while merging exams.
+        let examsOnlyRepo = PartialFailureRepository(base: base, failProfile: true, failLessons: true)
+        await homeStore.load(repository: examsOnlyRepo, language: .vi, now: reference, isRefresh: true)
+
+        #expect(homeStore.errorMessage == nil)
+        #expect(homeStore.summaryProfile?.studentCode == DemoFixtures.studentCode)
+        #expect(homeStore.scheduleEntries.contains { !$0.kind.isExam })
+        #expect(homeStore.scheduleEntries.contains { $0.kind.isExam })
+        #expect(homeStore.latestNotices.count == 3)
+
+        let bridge = MockPlatformBridge()
+        let scheduleStore = ScheduleStore(referenceDate: reference, calendar: calendar)
+        let lessonsOnlyScheduleRepo = PartialFailureRepository(base: base, failExams: true)
+        await scheduleStore.loadInitial(
+            repository: lessonsOnlyScheduleRepo,
+            language: .vi,
+            bellSchedule: .defaultVAU,
+            remindersEnabled: false,
+            leadMinutes: 30,
+            platformBridge: bridge,
+            now: reference
+        )
+
+        #expect(scheduleStore.errorMessage == nil)
+        #expect(!scheduleStore.entries.isEmpty)
+        #expect(scheduleStore.entries.allSatisfy { !$0.kind.isExam })
+
+        let examsOnlyScheduleRepo = PartialFailureRepository(base: base, failLessons: true)
+        await scheduleStore.reloadSchedule(
+            repository: examsOnlyScheduleRepo,
+            language: .vi,
+            bellSchedule: .defaultVAU,
+            remindersEnabled: false,
+            leadMinutes: 30,
+            platformBridge: bridge,
+            isRefresh: true,
+            now: reference
+        )
+
+        #expect(scheduleStore.errorMessage == nil)
+        #expect(scheduleStore.entries.contains { !$0.kind.isExam })
+        #expect(scheduleStore.entries.contains { $0.kind.isExam })
     }
 }

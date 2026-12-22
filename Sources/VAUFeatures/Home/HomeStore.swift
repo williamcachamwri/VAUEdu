@@ -22,6 +22,8 @@ public final class HomeStore {
     public private(set) var lastUpdatedAt: Date?
 
     private let calendar: Calendar
+    private var cachedLessons: [ScheduleEntry] = []
+    private var cachedExams: [ScheduleEntry] = []
 
     public init(calendar: Calendar = .current) {
         self.calendar = calendar
@@ -67,26 +69,24 @@ public final class HomeStore {
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
-        var lessons: [ScheduleEntry] = []
-        var exams: [ScheduleEntry] = []
         var scheduleLoaded = false
 
         if case let .success(envelope) = lessonsOutcome {
-            lessons = envelope.value
+            cachedLessons = envelope.value
             scheduleLoaded = true
             succeededCount += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
         if case let .success(envelope) = examsOutcome {
-            exams = envelope.value
+            cachedExams = envelope.value
             scheduleLoaded = true
             succeededCount += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
         }
 
         if scheduleLoaded {
-            let merged = ScheduleEndpoints.mergeSchedule(lessons: lessons, exams: exams)
+            let merged = ScheduleEndpoints.mergeSchedule(lessons: cachedLessons, exams: cachedExams)
             scheduleEntries = merged
             liveStatus = LiveClassStatus.evaluate(
                 entries: merged,
@@ -132,6 +132,8 @@ public final class HomeStore {
 
     public func reset() {
         summaryProfile = nil
+        cachedLessons = []
+        cachedExams = []
         scheduleEntries = []
         latestNotices = []
         liveStatus = .noClassesToday
