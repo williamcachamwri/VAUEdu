@@ -1,0 +1,283 @@
+import Foundation
+
+public enum AppLanguage: String, Codable, Hashable, Sendable, CaseIterable {
+    case vi
+    case en
+
+    public var displayName: String {
+        switch self {
+        case .vi: "Tiếng Việt"
+        case .en: "English"
+        }
+    }
+
+    public var isEnglish: Bool {
+        self == .en
+    }
+}
+
+public enum AppThemePreference: String, Codable, Hashable, Sendable, CaseIterable {
+    case system
+    case obsidian
+    case daylight
+}
+
+public enum AppTab: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
+    case home
+    case schedule
+    case personal
+
+    public var id: String { rawValue }
+}
+
+public enum SettingsDestination: String, Codable, Hashable, Sendable {
+    case reminders
+    case bellSchedule
+    case about
+    case faq
+    case guide
+}
+
+public enum WebPortalDestination: Codable, Hashable, Sendable {
+    case lms(courseID: String?)
+    case trainingDays
+    case support
+    case voice
+    case profileConfirmation
+    case admissionOnboarding(encryptedCode: String)
+    case degreeLookup
+    case studentServices
+    case handbook
+    case vrTour
+    case keycloakPasswordReset
+    case external(title: String, url: URL)
+
+    public var requiresKeycloakAutoLogin: Bool {
+        switch self {
+        case .lms, .trainingDays, .support, .voice, .profileConfirmation, .admissionOnboarding:
+            true
+        case .degreeLookup, .studentServices, .handbook, .vrTour, .keycloakPasswordReset, .external:
+            false
+        }
+    }
+
+    public func resolvedURL(using environment: AppEnvironment = .production) -> URL? {
+        switch self {
+        case let .lms(courseID):
+            if let courseID, let url = environment.lmsCourseURL(courseSectionID: courseID) {
+                return url
+            }
+            return environment.lmsLoginURL
+        case .trainingDays:
+            return environment.trainingDaysPortalURL
+        case .support:
+            return environment.supportBaseURL
+        case .voice:
+            return environment.voiceFeedbackURL
+        case .profileConfirmation:
+            return environment.personalProfileWebURL
+        case let .admissionOnboarding(encryptedCode):
+            return environment.admissionOnboardingURL(encryptedCode: encryptedCode)
+        case .degreeLookup:
+            return environment.degreeLookupURL
+        case .studentServices:
+            return environment.studentServicesURL
+        case .handbook:
+            return environment.handbookURL
+        case .vrTour:
+            return environment.vrTourURL
+        case .keycloakPasswordReset:
+            return environment.keycloakResetPasswordURL
+        case let .external(_, url):
+            return url
+        }
+    }
+}
+
+public enum AppRoute: Codable, Hashable, Sendable {
+    case grades
+    case semesterGrades(semesterID: String)
+    case gpaWhatIf
+    case attendance
+    case tuition
+    case news
+    case newsDetail(articleID: String)
+    case notificationInbox
+    case library
+    case libraryBookDetail(bookID: String)
+    case libraryReader(bookID: String)
+    case campusMap(focusRoom: String?)
+    case fullProfile
+    case admissionsDirectory
+    case settingsDetail(SettingsDestination)
+    case webPortal(WebPortalDestination)
+}
+
+public struct CacheEnvelope<Value: Codable & Sendable>: Codable, Sendable {
+    public let value: Value
+    public let cachedAt: Date
+    public let isStale: Bool
+    public let sourceNote: String?
+
+    public init(
+        value: Value,
+        cachedAt: Date = Date(),
+        isStale: Bool = false,
+        sourceNote: String? = nil
+    ) {
+        self.value = value
+        self.cachedAt = cachedAt
+        self.isStale = isStale
+        self.sourceNote = sourceNote
+    }
+
+    public static func fresh(_ value: Value, at date: Date = Date()) -> CacheEnvelope<Value> {
+        CacheEnvelope(value: value, cachedAt: date, isStale: false)
+    }
+
+    public static func cached(
+        _ value: Value,
+        cachedAt: Date,
+        note: String? = nil
+    ) -> CacheEnvelope<Value> {
+        CacheEnvelope(value: value, cachedAt: cachedAt, isStale: true, sourceNote: note)
+    }
+}
+
+extension CacheEnvelope: Equatable where Value: Equatable {}
+extension CacheEnvelope: Hashable where Value: Hashable {}
+
+public struct SilentOIDCLoginResult: Equatable, Sendable {
+    public let authorizationCode: String
+    public let state: String
+
+    public init(authorizationCode: String, state: String) {
+        self.authorizationCode = authorizationCode
+        self.state = state
+    }
+}
+
+public struct DeviceSecurityReport: Codable, Hashable, Sendable {
+    public let findings: [SecurityFinding]
+    public let isStrictBlockingEnabled: Bool
+
+    public init(findings: [SecurityFinding] = [], isStrictBlockingEnabled: Bool = false) {
+        self.findings = findings
+        self.isStrictBlockingEnabled = isStrictBlockingEnabled
+    }
+
+    public var isClean: Bool {
+        findings.isEmpty
+    }
+
+    public var shouldBlock: Bool {
+        isStrictBlockingEnabled && findings.contains { $0.severity == .blocking }
+    }
+}
+
+public enum HapticFeedbackStyle: String, Codable, Hashable, Sendable {
+    case selection
+    case lightImpact
+    case mediumImpact
+    case success
+    case warning
+    case error
+}
+
+public protocol StudentDataRepository: Sendable {
+    func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile>
+    func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile>
+    func fetchAvatarData() async throws -> Data?
+    func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus
+
+    func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]>
+    func fetchWeeklySchedule(
+        date: Date,
+        isMonthly: Bool,
+        language: AppLanguage
+    ) async throws -> CacheEnvelope<[ScheduleEntry]>
+    func fetchSemesterSchedule(semesterID: Int) async throws -> CacheEnvelope<[ScheduleEntry]>
+    func fetchExamSchedule() async throws -> CacheEnvelope<[ScheduleEntry]>
+
+    func fetchAcademicTranscript() async throws -> CacheEnvelope<AcademicTranscript>
+
+    func fetchAttendanceHistory() async throws -> CacheEnvelope<AttendanceHistory>
+    func fetchAttendanceAuditLog(recordID: String) async throws -> [AttendanceAuditEntry]
+    func submitAttendanceComplaint(
+        recordID: String,
+        content: String
+    ) async throws -> AttendanceComplaint
+
+    func fetchTuitionOverview(
+        studentCode: String,
+        semesterID: Int
+    ) async throws -> CacheEnvelope<TuitionOverview>
+    func updateTuitionExtensions(
+        studentCode: String,
+        items: [TuitionExtensionUpdateItem]
+    ) async throws -> TuitionExtensionUpdateResult
+
+    func fetchNewsCategories() async throws -> [NewsCategory]
+    func fetchNewsPage(
+        pageNumber: Int,
+        pageSize: Int,
+        categoryID: String?,
+        search: String?
+    ) async throws -> CacheEnvelope<NewsPage>
+    func fetchNewsDetail(articleID: String) async throws -> CacheEnvelope<NewsArticleDetail>
+
+    func fetchLibraryBooks(
+        page: Int,
+        pageSize: Int,
+        search: String?
+    ) async throws -> CacheEnvelope<LibraryPage>
+    func fetchLibraryTOC(
+        bookID: String
+    ) async throws -> (source: LibraryTOCSource, items: [LibraryTOCItem])
+    func startLibraryReadSession(bookID: String) async throws -> LibraryReadSession
+    func fetchLibraryPDFData(bookID: String, session: LibraryReadSession) async throws -> Data
+    func endLibraryReadSession(
+        bookID: String,
+        sessionID: String,
+        durationSeconds: Int
+    ) async throws -> Bool
+
+    func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool
+}
+
+public protocol PlatformBridge: Sendable {
+    func performSilentOIDCLogin(
+        transaction: OIDCAuthorizationTransaction,
+        username: String,
+        password: String
+    ) async throws -> SilentOIDCLoginResult
+
+    func isBiometricAuthenticationAvailable() async -> Bool
+    func authenticateBiometrically(reason: String) async throws -> Bool
+
+    func generateQRCodePNGData(payload: String, pixelSize: Int) async -> Data?
+
+    func syncStudyReminders(_ reminders: [LocalStudyReminder]) async throws
+    func listScheduledStudyReminders() async -> [LocalStudyReminder]
+    func cancelAllStudyReminders() async
+
+    func openExternalURL(_ url: URL) async -> Bool
+    func openAppleMapsDirections(
+        destinationName: String,
+        address: String,
+        latitude: Double,
+        longitude: Double
+    ) async -> Bool
+
+    func inspectDeviceSecurity(strictMode: Bool) async -> DeviceSecurityReport
+
+    func loadAdmissionEncryptionKey() async -> String?
+    func saveAdmissionEncryptionKey(_ base64Key: String) async throws
+
+    func copyToClipboard(_ text: String) async
+    func triggerHaptic(_ style: HapticFeedbackStyle) async
+    func setScreenBrightnessBoost(enabled: Bool) async
+
+    var appVersionString: String { get }
+    var appBuildNumber: String { get }
+}
