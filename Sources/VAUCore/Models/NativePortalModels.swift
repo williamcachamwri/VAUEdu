@@ -439,6 +439,8 @@ public struct StudentServiceFormField: Codable, Hashable, Sendable, Identifiable
     public let required: Bool
     public let placeholder: String?
     public let options: [String]
+    public let minValue: Int?
+    public let maxValue: Int?
 
     public init(
         id: String,
@@ -447,7 +449,9 @@ public struct StudentServiceFormField: Codable, Hashable, Sendable, Identifiable
         type: String = "text",
         required: Bool = false,
         placeholder: String? = nil,
-        options: [String] = []
+        options: [String] = [],
+        minValue: Int? = nil,
+        maxValue: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -456,38 +460,269 @@ public struct StudentServiceFormField: Codable, Hashable, Sendable, Identifiable
         self.required = required
         self.placeholder = placeholder
         self.options = options
+        self.minValue = minValue
+        self.maxValue = maxValue
+    }
+}
+
+public struct StudentServiceDeliveryOption: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { code }
+    public let code: String
+    public let label: String
+
+    public init(code: String, label: String) {
+        self.code = code
+        self.label = label
+    }
+}
+
+public struct StudentServiceFormSchema: Codable, Hashable, Sendable {
+    public let guideText: String?
+    public let fields: [StudentServiceFormField]
+    public let deliveryDefault: String?
+    public let deliveryField: String
+    public let deliveryOptions: [StudentServiceDeliveryOption]
+    public let lockerSelection: Bool
+    public let requestFilesEnabled: Bool
+    public let requestFilesRequired: Bool
+    public let requestFilesMaxCount: Int
+    public let identityProofEnabled: Bool
+    public let identityProofRequired: Bool
+    public let identityProofMaxCount: Int
+    public let canSubmit: Bool
+    public let submitBlockReason: String?
+    public let previewTemplateURL: URL?
+
+    public init(
+        guideText: String? = nil,
+        fields: [StudentServiceFormField] = [],
+        deliveryDefault: String? = nil,
+        deliveryField: String = "deliveryMethod",
+        deliveryOptions: [StudentServiceDeliveryOption] = [],
+        lockerSelection: Bool = false,
+        requestFilesEnabled: Bool = false,
+        requestFilesRequired: Bool = false,
+        requestFilesMaxCount: Int = 5,
+        identityProofEnabled: Bool = false,
+        identityProofRequired: Bool = false,
+        identityProofMaxCount: Int = 5,
+        canSubmit: Bool = true,
+        submitBlockReason: String? = nil,
+        previewTemplateURL: URL? = nil
+    ) {
+        self.guideText = guideText
+        self.fields = fields
+        self.deliveryDefault = deliveryDefault
+        self.deliveryField = deliveryField
+        self.deliveryOptions = deliveryOptions
+        self.lockerSelection = lockerSelection
+        self.requestFilesEnabled = requestFilesEnabled
+        self.requestFilesRequired = requestFilesRequired
+        self.requestFilesMaxCount = requestFilesMaxCount
+        self.identityProofEnabled = identityProofEnabled
+        self.identityProofRequired = identityProofRequired
+        self.identityProofMaxCount = identityProofMaxCount
+        self.canSubmit = canSubmit
+        self.submitBlockReason = submitBlockReason
+        self.previewTemplateURL = previewTemplateURL
+    }
+}
+
+public struct StudentServiceProfilePrefill: Codable, Hashable, Sendable {
+    public let fullName: String
+    public let studentCode: String
+    public let nationalID: String?
+    public let dateOfBirth: String?
+    public let email: String
+    public let phoneNumber: String?
+    public let className: String?
+    public let majorID: String?
+    public let facultyName: String?
+
+    public init(
+        fullName: String = "",
+        studentCode: String = "",
+        nationalID: String? = nil,
+        dateOfBirth: String? = nil,
+        email: String = "",
+        phoneNumber: String? = nil,
+        className: String? = nil,
+        majorID: String? = nil,
+        facultyName: String? = nil
+    ) {
+        self.fullName = fullName
+        self.studentCode = studentCode
+        self.nationalID = nationalID
+        self.dateOfBirth = dateOfBirth
+        self.email = email
+        self.phoneNumber = phoneNumber
+        self.className = className
+        self.majorID = majorID
+        self.facultyName = facultyName
+    }
+}
+
+public struct StudentDocumentLocker: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let code: String
+    public let name: String
+    public let pickupSchedule: String?
+    public let facultyNames: [String]
+    public let note: String?
+
+    public init(
+        id: String,
+        code: String,
+        name: String,
+        pickupSchedule: String? = nil,
+        facultyNames: [String] = [],
+        note: String? = nil
+    ) {
+        self.id = id
+        self.code = code
+        self.name = name
+        self.pickupSchedule = pickupSchedule
+        self.facultyNames = facultyNames
+        self.note = note
+    }
+}
+
+public struct StudentServiceApplicationMessage: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let senderName: String
+    public let content: String
+    public let createdAt: Date?
+    public let isStaff: Bool
+
+    public init(
+        id: String,
+        senderName: String,
+        content: String,
+        createdAt: Date? = nil,
+        isStaff: Bool = false
+    ) {
+        self.id = id
+        self.senderName = senderName
+        self.content = content
+        self.createdAt = createdAt
+        self.isStaff = isStaff
+    }
+}
+
+public struct StudentServicePaymentQR: Codable, Hashable, Sendable {
+    public let qrImageURL: URL?
+    public let qrContent: String?
+    public let bankName: String?
+    public let accountNumber: String?
+    public let accountName: String?
+    public let amount: Double?
+    public let transferContent: String?
+
+    public init(
+        qrImageURL: URL? = nil,
+        qrContent: String? = nil,
+        bankName: String? = nil,
+        accountNumber: String? = nil,
+        accountName: String? = nil,
+        amount: Double? = nil,
+        transferContent: String? = nil
+    ) {
+        self.qrImageURL = qrImageURL
+        self.qrContent = qrContent
+        self.bankName = bankName
+        self.accountNumber = accountNumber
+        self.accountName = accountName
+        self.amount = amount
+        self.transferContent = transferContent
     }
 }
 
 public struct StudentServiceApplication: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let code: String
+    public let serviceCode: String?
     public let serviceName: String
     public let status: String
+    public let deliveryMethod: String?
+    public let feeAmount: Double
+    public let paymentRequired: Bool
+    public let paymentStatus: String?
     public let createdAt: Date?
     public let updatedAt: Date?
     public let note: String?
+    public let messages: [StudentServiceApplicationMessage]
+
+    public var canCancel: Bool {
+        let u = status.uppercased()
+        return u.contains("SUBMIT") || u.contains("PEND") || u.contains("NEW") || u.contains("DRAFT") || u.contains("WAIT")
+    }
 
     public init(
         id: String,
         code: String,
+        serviceCode: String? = nil,
         serviceName: String,
         status: String,
+        deliveryMethod: String? = nil,
+        feeAmount: Double = 0,
+        paymentRequired: Bool = false,
+        paymentStatus: String? = nil,
         createdAt: Date? = nil,
         updatedAt: Date? = nil,
-        note: String? = nil
+        note: String? = nil,
+        messages: [StudentServiceApplicationMessage] = []
     ) {
         self.id = id
         self.code = code
+        self.serviceCode = serviceCode
         self.serviceName = serviceName
         self.status = status
+        self.deliveryMethod = deliveryMethod
+        self.feeAmount = feeAmount
+        self.paymentRequired = paymentRequired
+        self.paymentStatus = paymentStatus
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.note = note
+        self.messages = messages
     }
 }
 
 // MARK: - 5. Tiếng nói của bạn (voice.vau.edu.vn)
+
+public enum VoiceReactionType: String, CaseIterable, Codable, Hashable, Sendable {
+    case like = "LIKE"
+    case love = "LOVE"
+    case care = "CARE"
+    case haha = "HAHA"
+    case wow = "WOW"
+    case sad = "SAD"
+    case angry = "ANGRY"
+
+    public var emoji: String {
+        switch self {
+        case .like: "👍"
+        case .love: "❤️"
+        case .care: "🤗"
+        case .haha: "😂"
+        case .wow: "😮"
+        case .sad: "😢"
+        case .angry: "😡"
+        }
+    }
+
+    public func label(language: AppLanguage) -> String {
+        switch self {
+        case .like: language == .en ? "Like" : "Thích"
+        case .love: language == .en ? "Love" : "Yêu thích"
+        case .care: language == .en ? "Care" : "Thương"
+        case .haha: "Haha"
+        case .wow: "Wow"
+        case .sad: language == .en ? "Sad" : "Buồn"
+        case .angry: language == .en ? "Angry" : "Phẫn nộ"
+        }
+    }
+}
 
 public struct PortalDepartment: Codable, Hashable, Sendable, Identifiable {
     public let id: String
@@ -552,6 +787,7 @@ public struct VoiceFeedbackReply: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let authorLabel: String
     public let content: String
+    public let imageURLs: [URL]
     public let createdAt: Date?
     public let isOfficialDepartment: Bool
 
@@ -559,12 +795,14 @@ public struct VoiceFeedbackReply: Codable, Hashable, Sendable, Identifiable {
         id: String,
         authorLabel: String,
         content: String,
+        imageURLs: [URL] = [],
         createdAt: Date? = nil,
         isOfficialDepartment: Bool = false
     ) {
         self.id = id
         self.authorLabel = authorLabel
         self.content = content
+        self.imageURLs = imageURLs
         self.createdAt = createdAt
         self.isOfficialDepartment = isOfficialDepartment
     }
@@ -574,10 +812,12 @@ public struct VoiceFeedbackPost: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let authorLabel: String
     public let content: String
+    public let imageURLs: [URL]
     public let createdAt: Date?
     public let departmentNames: [String]
     public let topicNames: [String]
     public let replyCount: Int
+    public var reactionCounts: [String: Int]
     public var totalReactions: Int
     public var myReaction: String?
     public let slaTone: String?
@@ -588,10 +828,12 @@ public struct VoiceFeedbackPost: Codable, Hashable, Sendable, Identifiable {
         id: String,
         authorLabel: String,
         content: String,
+        imageURLs: [URL] = [],
         createdAt: Date? = nil,
         departmentNames: [String] = [],
         topicNames: [String] = [],
         replyCount: Int = 0,
+        reactionCounts: [String: Int] = [:],
         totalReactions: Int = 0,
         myReaction: String? = nil,
         slaTone: String? = nil,
@@ -601,10 +843,12 @@ public struct VoiceFeedbackPost: Codable, Hashable, Sendable, Identifiable {
         self.id = id
         self.authorLabel = authorLabel
         self.content = content
+        self.imageURLs = imageURLs
         self.createdAt = createdAt
         self.departmentNames = departmentNames
         self.topicNames = topicNames
         self.replyCount = replyCount
+        self.reactionCounts = reactionCounts
         self.totalReactions = totalReactions
         self.myReaction = myReaction
         self.slaTone = slaTone

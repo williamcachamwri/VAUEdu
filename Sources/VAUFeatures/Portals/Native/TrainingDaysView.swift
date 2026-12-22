@@ -645,6 +645,15 @@ public struct TrainingDaysView: View {
                         .frame(height: 138)
                         .frame(maxWidth: .infinity)
                         .clipped()
+                        .clipShape(
+                            UnevenRoundedRectangle(
+                                topLeadingRadius: VAURadius.card,
+                                bottomLeadingRadius: 0,
+                                bottomTrailingRadius: 0,
+                                topTrailingRadius: VAURadius.card,
+                                style: .continuous
+                            )
+                        )
                     }
 
                     VStack(alignment: .leading, spacing: VAUSpacing.xs) {

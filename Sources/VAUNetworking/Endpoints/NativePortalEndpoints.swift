@@ -728,9 +728,12 @@ public struct NativePortalEndpoints: Sendable {
     public func fetchStudentServiceFormSchema(
         codeOrSlug: String,
         language: AppLanguage = .vi
-    ) async -> [StudentServiceFormField] {
+    ) async -> StudentServiceFormSchema {
         let allowed = CharacterSet.urlPathAllowed
         let encoded = codeOrSlug.addingPercentEncoding(withAllowedCharacters: allowed) ?? codeOrSlug
+        let previewURL = studentServicesBaseURL.appending(
+            path: "api/public/service-catalog/services/\(encoded)/print-template/preview-pdf"
+        )
         guard let req = try? HTTPRequest.make(
             baseURL: studentServicesBaseURL,
             path: "/api/public/service-catalog/services/\(encoded)/form-schema",
@@ -738,27 +741,22 @@ public struct NativePortalEndpoints: Sendable {
             headers: ["Accept": "application/json", "x-locale": language.rawValue]
         ),
             let resp = try? await client.execute(req),
-            let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body)
+            let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+            let dict = payload as? [String: Any]
         else {
-            return []
+            return StudentServiceFormSchema(previewTemplateURL: previewURL)
         }
 
-        let rawFields: [[String: Any]] = if let dict = payload as? [String: Any] {
-            JSONExtract.objectArray(dict, keys: ["fields", "schema", "items", "sections"]) ?? []
-        } else if let arr = payload as? [[String: Any]] {
-            arr
-        } else {
-            []
-        }
-
-        return rawFields.enumerated().compactMap { idx, f in
+        let formObj = JSONExtract.object(dict, keys: ["form"]) ?? dict
+        let rawFields = JSONExtract.objectArray(formObj, keys: ["fields", "schema", "items", "sections"]) ?? []
+        let fields: [StudentServiceFormField] = rawFields.enumerated().map { idx, f in
             let name = JSONExtract.string(f, keys: ["name", "key", "fieldName", "id"]) ?? "field-\(idx)"
-            let label = extractLocalizedText(f["label"])
-                ?? extractLocalizedText(f["title"])
+            let label = extractLocalizedText(f["label"], preferredLanguage: language)
+                ?? extractLocalizedText(f["title"], preferredLanguage: language)
                 ?? JSONExtract.string(f, keys: ["label", "title"])
                 ?? name
             let options = (f["options"] as? [[String: Any]])?.compactMap {
-                extractLocalizedText($0["label"]) ?? JSONExtract.string($0, keys: ["label", "value"])
+                extractLocalizedText($0["label"], preferredLanguage: language) ?? JSONExtract.string($0, keys: ["label", "value"])
             } ?? (f["options"] as? [String]) ?? []
             return StudentServiceFormField(
                 id: name,
@@ -766,8 +764,105 @@ public struct NativePortalEndpoints: Sendable {
                 label: label,
                 type: JSONExtract.string(f, keys: ["type", "inputType"]) ?? "text",
                 required: JSONExtract.bool(f, keys: ["required", "isRequired"]) ?? false,
-                placeholder: extractLocalizedText(f["placeholder"]) ?? JSONExtract.string(f, keys: ["placeholder"]),
-                options: options
+                placeholder: extractLocalizedText(f["placeholder"], preferredLanguage: language)
+                    ?? JSONExtract.string(f, keys: ["placeholder"]),
+                options: options,
+                minValue: JSONExtract.int(f, keys: ["min"]),
+                maxValue: JSONExtract.int(f, keys: ["max"])
+            )
+        }
+
+        let deliveryObj = JSONExtract.object(dict, keys: ["delivery"])
+        let rawDeliveryOpts = deliveryObj.flatMap { JSONExtract.objectArray($0, keys: ["options"]) } ?? []
+        let deliveryOptions: [StudentServiceDeliveryOption] = rawDeliveryOpts.compactMap { opt in
+            guard let code = JSONExtract.string(opt, keys: ["code", "value"]) else { return nil }
+            let label = extractLocalizedText(opt["label"], preferredLanguage: language)
+                ?? extractLocalizedText(opt["name"], preferredLanguage: language)
+                ?? defaultDeliveryLabel(code: code, language: language)
+            return StudentServiceDeliveryOption(code: code, label: label)
+        }
+
+        let submission = JSONExtract.object(dict, keys: ["submission"])
+        let reqFiles = submission.flatMap { JSONExtract.object($0, keys: ["requestFiles"]) }
+        let idFiles = submission.flatMap { JSONExtract.object($0, keys: ["identityProofFiles"]) }
+
+        let rawGuide = extractLocalizedText(dict["guide"], preferredLanguage: language)
+        let cleanedGuide = rawGuide.map(PortalHTMLCleaner.stripToPlainText).flatMap { $0.isEmpty ? nil : $0 }
+
+        return StudentServiceFormSchema(
+            guideText: cleanedGuide,
+            fields: fields,
+            deliveryDefault: deliveryObj.flatMap { JSONExtract.string($0, keys: ["default"]) } ?? deliveryOptions.first?.code,
+            deliveryField: deliveryObj.flatMap { JSONExtract.string($0, keys: ["field"]) } ?? "deliveryMethod",
+            deliveryOptions: deliveryOptions,
+            lockerSelection: deliveryObj.flatMap { JSONExtract.bool($0, keys: ["lockerSelection"]) } ?? false,
+            requestFilesEnabled: reqFiles.flatMap { JSONExtract.bool($0, keys: ["enabled"]) } ?? false,
+            requestFilesRequired: reqFiles.flatMap { JSONExtract.bool($0, keys: ["required"]) }
+                ?? (JSONExtract.bool(dict, keys: ["requestFormRequired"]) ?? false),
+            requestFilesMaxCount: reqFiles.flatMap { JSONExtract.int($0, keys: ["maxCount"]) } ?? 5,
+            identityProofEnabled: idFiles.flatMap { JSONExtract.bool($0, keys: ["enabled"]) } ?? false,
+            identityProofRequired: idFiles.flatMap { JSONExtract.bool($0, keys: ["required"]) } ?? false,
+            identityProofMaxCount: idFiles.flatMap { JSONExtract.int($0, keys: ["maxCount"]) } ?? 5,
+            canSubmit: JSONExtract.bool(dict, keys: ["canSubmit"]) ?? true,
+            submitBlockReason: extractLocalizedText(dict["submitBlockReason"], preferredLanguage: language)
+                ?? JSONExtract.string(dict, keys: ["submitBlockReason"]),
+            previewTemplateURL: (JSONExtract.bool(dict, keys: ["requestFormRequired"]) ?? false) ? previewURL : nil
+        )
+    }
+
+    public func fetchStudentServiceProfilePrefill() async -> StudentServiceProfilePrefill? {
+        guard let resp = try? await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/student-profile/me",
+            method: .get
+        ),
+            resp.isSuccess,
+            let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+            let root = payload as? [String: Any]
+        else {
+            return nil
+        }
+        let prof = JSONExtract.object(root, keys: ["studentProfile", "profile"]) ?? root
+        return StudentServiceProfilePrefill(
+            fullName: JSONExtract.string(prof, keys: ["fullName", "name"]) ?? "",
+            studentCode: JSONExtract.string(prof, keys: ["studentCode", "username"]) ?? "",
+            nationalID: JSONExtract.string(prof, keys: ["nationalId", "citizenId"]),
+            dateOfBirth: JSONExtract.string(prof, keys: ["dateOfBirth"]),
+            email: JSONExtract.string(prof, keys: ["email"]) ?? "",
+            phoneNumber: JSONExtract.string(prof, keys: ["phoneNumber", "phone"]),
+            className: JSONExtract.string(prof, keys: ["className"]),
+            majorID: JSONExtract.string(prof, keys: ["majorId"]),
+            facultyName: JSONExtract.string(prof, keys: ["facultyName"])
+        )
+    }
+
+    public func fetchStudentDocumentLockers() async -> [StudentDocumentLocker] {
+        guard let req = try? HTTPRequest.make(
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/document-lockers",
+            headers: ["Accept": "application/json"]
+        ),
+            let resp = try? await client.execute(req),
+            let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+            let arr = payload as? [[String: Any]]
+        else {
+            return []
+        }
+
+        return arr.compactMap { item in
+            guard let id = JSONExtract.string(item, keys: ["id"]),
+                  let name = JSONExtract.string(item, keys: ["name"])
+            else { return nil }
+            let faculties = (JSONExtract.objectArray(item, keys: ["faculties"]) ?? [])
+                .compactMap { JSONExtract.string($0, keys: ["facultyName", "name"]) }
+            return StudentDocumentLocker(
+                id: id,
+                code: JSONExtract.string(item, keys: ["code"]) ?? id,
+                name: name,
+                pickupSchedule: JSONExtract.string(item, keys: ["pickupSchedule"]),
+                facultyNames: faculties,
+                note: JSONExtract.string(item, keys: ["instructions", "note", "description"])
             )
         }
     }
@@ -793,20 +888,264 @@ public struct NativePortalEndpoints: Sendable {
         }
 
         return rawList.enumerated().map { idx, item in
-            let serviceObj = JSONExtract.object(item, keys: ["service", "serviceCatalog"])
-            let serviceName = extractLocalizedText(item["serviceName"])
-                ?? serviceObj.flatMap { extractLocalizedText($0["name"]) }
-                ?? JSONExtract.string(item, keys: ["serviceName", "applicationType", "title"])
-                ?? "Hồ sơ dịch vụ"
-            return StudentServiceApplication(
-                id: JSONExtract.string(item, keys: ["id"]) ?? "app-\(idx)",
-                code: JSONExtract.string(item, keys: ["code", "applicationCode", "referenceCode"]) ?? "#\(idx + 1)",
-                serviceName: serviceName,
-                status: JSONExtract.string(item, keys: ["status", "state"]) ?? "SUBMITTED",
-                createdAt: JSONExtract.date(item, keys: ["createdAt", "submittedAt"]),
-                updatedAt: JSONExtract.date(item, keys: ["updatedAt"]),
-                note: JSONExtract.string(item, keys: ["note", "rejectionReason", "resultNote", "summary"])
-            )
+            parseStudentServiceApplication(from: item, fallbackIndex: idx)
+        }
+    }
+
+    public func fetchServiceApplicationDetail(code: String) async throws -> StudentServiceApplication {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+
+        async let detailTask = executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/my-applications/\(encoded)",
+            method: .get
+        )
+        async let msgTask: HTTPResponse? = try? await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/service-requests/\(encoded)/messages",
+            method: .get
+        )
+
+        let resp = try await detailTask
+        let msgResp = await msgTask
+
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
+        }
+        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body)
+        guard let dict = payload as? [String: Any] else {
+            throw HTTPError.invalidResponse("Không đọc được chi tiết hồ sơ")
+        }
+
+        var messages: [StudentServiceApplicationMessage] = []
+        if let msgResp, msgResp.isSuccess,
+           let (msgPayload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: msgResp.body)
+        {
+            let rawMsgs: [[String: Any]] = if let arr = msgPayload as? [[String: Any]] {
+                arr
+            } else if let d = msgPayload as? [String: Any] {
+                JSONExtract.objectArray(d, keys: ["items", "messages", "data"]) ?? []
+            } else {
+                []
+            }
+            messages = rawMsgs.enumerated().map { idx, m in
+                parseServiceApplicationMessage(from: m, fallbackIndex: idx)
+            }
+        }
+        return parseStudentServiceApplication(from: dict, fallbackIndex: 0, messages: messages)
+    }
+
+    public func uploadStudentServiceFile(
+        data: Data,
+        filename: String,
+        mimeType: String,
+        purpose: String = "REQUEST_FORM",
+        draftID: String
+    ) async throws -> String {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        func appendField(_ name: String, _ value: String) {
+            body.append(Data("--\(boundary)\r\n".utf8))
+            body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
+            body.append(Data("\(value)\r\n".utf8))
+        }
+        appendField("module", "SERVICE_REQUEST")
+        appendField("purpose", purpose)
+        appendField("draftId", draftID)
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        let resp = try await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/files",
+            method: .post,
+            body: body,
+            contentType: "multipart/form-data; boundary=\(boundary)"
+        )
+        guard resp.isSuccess,
+              let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+              let dict = payload as? [String: Any],
+              let fileID = JSONExtract.string(dict, keys: ["id", "fileId"])
+        else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không thể tải tệp lên", body: resp.body)
+        }
+        return fileID
+    }
+
+    public func submitStudentServiceRequest(
+        serviceCode: String,
+        profile: StudentServiceProfilePrefill,
+        purpose: String?,
+        notes: String?,
+        payloadJSON: String?,
+        requestFileIDs: [String] = [],
+        identityProofFileIDs: [String] = []
+    ) async throws -> StudentServiceApplication {
+        let payload: [String: Any] = [
+            "serviceCode": serviceCode,
+            "intakeId": NSNull(),
+            "fullName": profile.fullName.trimmingCharacters(in: .whitespacesAndNewlines),
+            "studentCode": profile.studentCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? NSNull() : profile.studentCode.trimmingCharacters(in: .whitespacesAndNewlines),
+            "nationalId": profile.nationalID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? profile.nationalID! : NSNull(),
+            "dateOfBirth": profile.dateOfBirth?.isEmpty == false ? profile.dateOfBirth! : NSNull(),
+            "email": profile.email.trimmingCharacters(in: .whitespacesAndNewlines),
+            "phoneNumber": profile.phoneNumber?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? profile.phoneNumber! : NSNull(),
+            "className": profile.className?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? profile.className! : NSNull(),
+            "majorId": profile.majorID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? profile.majorID! : NSNull(),
+            "courseName": NSNull(),
+            "purpose": purpose?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? purpose! : NSNull(),
+            "notes": notes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? notes! : NSNull(),
+            "payloadJson": payloadJSON ?? NSNull(),
+            "requestFileIds": requestFileIDs,
+            "identityProofFileIds": identityProofFileIDs,
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let resp = try await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/service-requests",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Gửi hồ sơ thất bại", body: resp.body)
+        }
+        if let (unwrapped, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+           let dict = unwrapped as? [String: Any]
+        {
+            return parseStudentServiceApplication(from: dict, fallbackIndex: 0)
+        }
+        return StudentServiceApplication(id: UUID().uuidString, code: "NEW", serviceCode: serviceCode, serviceName: serviceCode, status: "SUBMITTED")
+    }
+
+    public func cancelStudentServiceRequest(code: String, reason: String? = nil) async throws {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+        let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload: [String: Any] = ["reason": (trimmed?.isEmpty == false ? trimmed! : NSNull())]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let resp = try await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/service-requests/\(encoded)/cancel",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không thể hủy hồ sơ", body: resp.body)
+        }
+    }
+
+    public func sendStudentServiceMessage(code: String, message: String) async throws -> StudentServiceApplicationMessage {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+        let body = try JSONSerialization.data(withJSONObject: ["message": message.trimmingCharacters(in: .whitespacesAndNewlines)])
+        let resp = try await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/service-requests/\(encoded)/messages",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Gửi tin nhắn thất bại", body: resp.body)
+        }
+        if let (unwrapped, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+           let dict = unwrapped as? [String: Any]
+        {
+            return parseServiceApplicationMessage(from: dict, fallbackIndex: 0)
+        }
+        return StudentServiceApplicationMessage(id: UUID().uuidString, senderName: "Bạn", content: message, createdAt: Date(), isStaff: false)
+    }
+
+    public func fetchStudentServicePaymentQR(code: String) async throws -> StudentServicePaymentQR {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+        let body = try JSONSerialization.data(withJSONObject: ["preferredBankCode": NSNull()])
+        let resp = try await executePortalRequest(
+            scope: .studentServices,
+            baseURL: studentServicesBaseURL,
+            path: "/api/public/service-requests/\(encoded)/payment/qr",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess,
+              let (unwrapped, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: resp.body),
+              let dict = unwrapped as? [String: Any]
+        else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Chưa tạo được mã QR thanh toán", body: resp.body)
+        }
+        let rawQRURL = JSONExtract.string(dict, keys: ["qrImageUrl", "qrUrl", "qrDataUrl"])
+        return StudentServicePaymentQR(
+            qrImageURL: rawQRURL.flatMap { URL(string: $0, relativeTo: studentServicesBaseURL)?.absoluteURL },
+            qrContent: JSONExtract.string(dict, keys: ["qrCode", "qrContent", "emvQr"]),
+            bankName: JSONExtract.string(dict, keys: ["bankName", "bankCode"]),
+            accountNumber: JSONExtract.string(dict, keys: ["accountNumber", "bankAccount"]),
+            accountName: JSONExtract.string(dict, keys: ["accountName", "beneficiaryName"]),
+            amount: JSONExtract.double(dict, keys: ["amount", "feeAmount"]),
+            transferContent: JSONExtract.string(dict, keys: ["transferContent", "description", "paymentReference"])
+        )
+    }
+
+    private func parseStudentServiceApplication(
+        from item: [String: Any],
+        fallbackIndex: Int,
+        messages: [StudentServiceApplicationMessage] = []
+    ) -> StudentServiceApplication {
+        let serviceObj = JSONExtract.object(item, keys: ["service", "serviceCatalog"])
+        let serviceName = extractLocalizedText(item["serviceName"])
+            ?? serviceObj.flatMap { extractLocalizedText($0["name"]) }
+            ?? JSONExtract.string(item, keys: ["serviceName", "applicationType", "title"])
+            ?? "Hồ sơ dịch vụ"
+        return StudentServiceApplication(
+            id: JSONExtract.string(item, keys: ["id"]) ?? "app-\(fallbackIndex)",
+            code: JSONExtract.string(item, keys: ["requestCode", "code", "applicationCode", "referenceCode"]) ?? "#\(fallbackIndex + 1)",
+            serviceCode: JSONExtract.string(item, keys: ["serviceCode"]) ?? serviceObj.flatMap { JSONExtract.string($0, keys: ["code"]) },
+            serviceName: serviceName,
+            status: JSONExtract.string(item, keys: ["statusCode", "status", "state"]) ?? "SUBMITTED",
+            deliveryMethod: JSONExtract.string(item, keys: ["deliveryMethod"]),
+            feeAmount: JSONExtract.double(item, keys: ["feeAmount", "amount"]) ?? 0,
+            paymentRequired: JSONExtract.bool(item, keys: ["paymentRequired"]) ?? false,
+            paymentStatus: JSONExtract.string(item, keys: ["paymentStatus"]),
+            createdAt: JSONExtract.date(item, keys: ["createdAtUtc", "createdAt", "submittedAt"]),
+            updatedAt: JSONExtract.date(item, keys: ["updatedAtUtc", "updatedAt"]),
+            note: JSONExtract.string(item, keys: ["note", "notes", "rejectionReason", "resultNote", "summary"]),
+            messages: messages
+        )
+    }
+
+    private func parseServiceApplicationMessage(from m: [String: Any], fallbackIndex: Int) -> StudentServiceApplicationMessage {
+        let role = JSONExtract.string(m, keys: ["senderRole", "role"])?.uppercased() ?? ""
+        let isStaff = JSONExtract.bool(m, keys: ["isStaff", "isFromStaff"])
+            ?? (!role.isEmpty && role != "STUDENT" && role != "USER" && role != "APPLICANT")
+        return StudentServiceApplicationMessage(
+            id: JSONExtract.string(m, keys: ["id"]) ?? "dvsv-msg-\(fallbackIndex)",
+            senderName: JSONExtract.string(m, keys: ["senderName", "authorName"]) ?? (isStaff ? "Chuyên viên" : "Sinh viên"),
+            content: PortalHTMLCleaner.stripToPlainText(JSONExtract.string(m, keys: ["message", "content", "body"]) ?? ""),
+            createdAt: JSONExtract.date(m, keys: ["createdAtUtc", "createdAt"]),
+            isStaff: isStaff
+        )
+    }
+
+    private func defaultDeliveryLabel(code: String, language: AppLanguage) -> String {
+        switch code.lowercased() {
+        case "in_person": language == .en ? "In-person pickup" : "Nhận trực tiếp tại trường"
+        case "locker": language == .en ? "Faculty locker pickup" : "Nhận tại tủ giấy tờ Khoa"
+        case "email", "online": language == .en ? "Receive digitally via email" : "Nhận bản điện tử / email"
+        default: code
         }
     }
 
@@ -842,13 +1181,16 @@ public struct NativePortalEndpoints: Sendable {
         )
     }
 
-    private func extractLocalizedText(_ raw: Any?) -> String? {
+    private func extractLocalizedText(_ raw: Any?, preferredLanguage: AppLanguage = .vi) -> String? {
         if let str = raw as? String {
             let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : trimmed
         }
         if let dict = raw as? [String: Any] {
-            return JSONExtract.string(dict, keys: ["text", "fallback", "vi", "en", "value"])
+            let keys = preferredLanguage == .en
+                ? ["text", "en", "vi", "fallback", "value"]
+                : ["text", "vi", "fallback", "en", "value"]
+            return JSONExtract.string(dict, keys: keys)
         }
         return nil
     }
@@ -1008,7 +1350,10 @@ public struct NativePortalEndpoints: Sendable {
         return post
     }
 
-    public func toggleVoiceReaction(postID: String, type: String = "LIKE") async throws -> (total: Int, myReaction: String?) {
+    public func toggleVoiceReaction(
+        postID: String,
+        type: String = "LIKE"
+    ) async throws -> (counts: [String: Int], total: Int, myReaction: String?) {
         let allowed = CharacterSet.urlPathAllowed
         let encoded = postID.addingPercentEncoding(withAllowedCharacters: allowed) ?? postID
         let body = try JSONSerialization.data(withJSONObject: ["type": type])
@@ -1024,21 +1369,63 @@ public struct NativePortalEndpoints: Sendable {
             throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
         }
         let dict = (try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any]) ?? [:]
-        let counts = (dict["reactionCounts"] as? [String: Any]) ?? [:]
-        let total = counts.values.reduce(0) { sum, val in
-            sum + ((val as? Int) ?? (val as? NSNumber)?.intValue ?? 0)
+        let rawCounts = (dict["reactionCounts"] as? [String: Any]) ?? [:]
+        var typedCounts: [String: Int] = [:]
+        var total = 0
+        for (key, val) in rawCounts {
+            let n = (val as? Int) ?? (val as? NSNumber)?.intValue ?? 0
+            if n > 0 { typedCounts[key.uppercased()] = n }
+            total += n
         }
         let myReaction = JSONExtract.string(dict, keys: ["myReaction"])
-        return (total, myReaction)
+        return (typedCounts, total, myReaction)
+    }
+
+    public func uploadVoiceFeedbackImage(
+        data: Data,
+        filename: String = "feedback.jpg",
+        mimeType: String = "image/jpeg"
+    ) async throws -> URL {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        let resp = try await executeOptionalPortalRequest(
+            scope: .voice,
+            baseURL: environment.voiceBaseURL,
+            path: "/api/upload/feedback",
+            method: .post,
+            body: body,
+            contentType: "multipart/form-data; boundary=\(boundary)"
+        )
+        guard resp.isSuccess,
+              let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any],
+              let rawURL = JSONExtract.string(dict, keys: ["url"]),
+              let resolved = resolveVoiceAssetURL(rawURL)
+        else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không thể tải ảnh lên", body: resp.body)
+        }
+        return resolved
     }
 
     public func submitVoiceFeedback(
         content: String,
         departmentIDs: [String],
-        topicIDs: [String]
+        topicIDs: [String],
+        imageURLs: [URL] = []
     ) async throws {
+        var finalContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        for imgURL in imageURLs {
+            let src = imgURL.host == environment.voiceBaseURL.host ? imgURL.path : imgURL.absoluteString
+            finalContent += "<img src=\"\(src)\" alt=\"\" />"
+        }
         let payload: [String: Any] = [
-            "content": content.trimmingCharacters(in: .whitespacesAndNewlines),
+            "content": finalContent,
             "departmentIds": departmentIDs,
             "topicIds": topicIDs,
         ]
@@ -1056,25 +1443,59 @@ public struct NativePortalEndpoints: Sendable {
         }
     }
 
+    private func resolveVoiceAssetURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("http://voice.vau.edu.vn/") {
+            return URL(string: "https://voice.vau.edu.vn/" + trimmed.dropFirst("http://voice.vau.edu.vn/".count))
+        }
+        if trimmed.hasPrefix("http://support.vau.edu.vn/") {
+            return URL(string: "https://support.vau.edu.vn/" + trimmed.dropFirst("http://support.vau.edu.vn/".count))
+        }
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            return URL(string: trimmed)
+        }
+        return URL(string: trimmed, relativeTo: environment.voiceBaseURL)?.absoluteURL
+    }
+
+    private func extractInlineImageURLs(from html: String) -> [URL] {
+        let imgPattern = #/<img[^>]*src=["']([^"']+)["'][^>]*>/#.ignoresCase()
+        var urls: [URL] = []
+        for match in html.matches(of: imgPattern) {
+            let raw = String(match.output.1)
+            if let resolved = resolveVoiceAssetURL(raw) {
+                urls.append(resolved)
+            }
+        }
+        return urls
+    }
+
     private func parseVoicePost(from dict: [String: Any]) -> VoiceFeedbackPost? {
         guard let id = JSONExtract.string(dict, keys: ["id"]) else { return nil }
         let rawContent = JSONExtract.string(dict, keys: ["content"]) ?? ""
+        let postImages = extractInlineImageURLs(from: rawContent)
         let deptNames = (dict["departmentNames"] as? [String])
             ?? JSONExtract.string(dict, keys: ["departmentName"]).map { [$0] }
             ?? []
         let topicNames = (dict["topicNames"] as? [String])
             ?? JSONExtract.string(dict, keys: ["topicName"]).map { [$0] }
             ?? []
-        let counts = (dict["reactionCounts"] as? [String: Any]) ?? [:]
-        let totalReactions = counts.values.reduce(0) { sum, val in
-            sum + ((val as? Int) ?? (val as? NSNumber)?.intValue ?? 0)
+        let rawCounts = (dict["reactionCounts"] as? [String: Any]) ?? [:]
+        var typedCounts: [String: Int] = [:]
+        var totalReactions = 0
+        for (key, val) in rawCounts {
+            let n = (val as? Int) ?? (val as? NSNumber)?.intValue ?? 0
+            if n > 0 { typedCounts[key.uppercased()] = n }
+            totalReactions += n
         }
         let rawReplies = JSONExtract.objectArray(dict, keys: ["replies"]) ?? []
         let replies = rawReplies.enumerated().map { idx, rep in
-            VoiceFeedbackReply(
+            let repRaw = JSONExtract.string(rep, keys: ["content"]) ?? ""
+            return VoiceFeedbackReply(
                 id: JSONExtract.string(rep, keys: ["id"]) ?? "rep-\(idx)",
                 authorLabel: JSONExtract.string(rep, keys: ["authorLabel", "authorName"]) ?? "Đơn vị phụ trách",
-                content: PortalHTMLCleaner.stripToPlainText(JSONExtract.string(rep, keys: ["content"]) ?? ""),
+                content: PortalHTMLCleaner.stripToPlainText(repRaw),
+                imageURLs: extractInlineImageURLs(from: repRaw),
                 createdAt: JSONExtract.date(rep, keys: ["createdAt"]),
                 isOfficialDepartment: JSONExtract.string(rep, keys: ["source"])?.uppercased() == "DEPARTMENT"
             )
@@ -1084,10 +1505,12 @@ public struct NativePortalEndpoints: Sendable {
             id: id,
             authorLabel: JSONExtract.string(dict, keys: ["authorLabel"]) ?? "Ẩn danh",
             content: PortalHTMLCleaner.stripToPlainText(rawContent),
+            imageURLs: postImages,
             createdAt: JSONExtract.date(dict, keys: ["createdAt"]),
             departmentNames: deptNames,
             topicNames: topicNames,
             replyCount: max(JSONExtract.int(dict, keys: ["replyCount"]) ?? 0, replies.count),
+            reactionCounts: typedCounts,
             totalReactions: totalReactions,
             myReaction: JSONExtract.string(dict, keys: ["myReaction"]),
             slaTone: JSONExtract.string(dict, keys: ["slaTone"]),
@@ -1731,6 +2154,9 @@ public struct NativePortalEndpoints: Sendable {
             if body != nil {
                 headers["Content-Type"] = contentType
             }
+            if method != .get, scope == .studentServices, let xsrf = extractCookieValue(named: "XSRF-TOKEN", from: cookie) {
+                headers["X-XSRF-TOKEN"] = xsrf
+            }
             let req = try HTTPRequest.make(
                 baseURL: baseURL,
                 path: path,
@@ -1763,7 +2189,8 @@ public struct NativePortalEndpoints: Sendable {
         baseURL: URL,
         path: String,
         method: HTTPMethod,
-        body: Data? = nil
+        body: Data? = nil,
+        contentType: String = "application/json"
     ) async throws -> HTTPResponse {
         let origin = baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         var headers: [String: String] = [
@@ -1772,7 +2199,7 @@ public struct NativePortalEndpoints: Sendable {
             "Referer": "\(origin)/",
         ]
         if body != nil {
-            headers["Content-Type"] = "application/json"
+            headers["Content-Type"] = contentType
         }
         if let provider = cookieProvider, let cookie = try? await provider(scope, false), !cookie.isEmpty {
             headers["Cookie"] = cookie
@@ -1783,7 +2210,7 @@ public struct NativePortalEndpoints: Sendable {
             method: method,
             headers: headers,
             body: body,
-            timeoutInterval: 20,
+            timeoutInterval: 25,
             followRedirects: false
         )
         let first = try await client.executeRaw(req)
@@ -1800,12 +2227,25 @@ public struct NativePortalEndpoints: Sendable {
                 method: method,
                 headers: retryHeaders,
                 body: body,
-                timeoutInterval: 20,
+                timeoutInterval: 25,
                 followRedirects: false
             )
             return try await client.executeRaw(retryReq)
         }
         return first
+    }
+
+    private func extractCookieValue(named name: String, from cookieHeader: String) -> String? {
+        let prefix = "\(name)="
+        for part in cookieHeader.split(separator: ";") {
+            let trimmed = part.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix(prefix) {
+                let raw = String(trimmed.dropFirst(prefix.count))
+                let decoded = raw.removingPercentEncoding ?? raw
+                return decoded.isEmpty ? nil : decoded
+            }
+        }
+        return nil
     }
 }
 

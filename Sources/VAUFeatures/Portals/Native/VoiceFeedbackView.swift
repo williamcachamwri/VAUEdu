@@ -3,6 +3,12 @@ import SwiftUI
 import VAUCore
 import VAUDesignSystem
 import VAUNetworking
+#if canImport(PhotosUI) && os(iOS)
+import PhotosUI
+#endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum VoiceReplyFilter: String, CaseIterable, Hashable {
     case all
@@ -47,11 +53,11 @@ final class VoiceFeedbackStore {
     private(set) var totalCount = 0
     private(set) var isLoadingMore = false
     private(set) var isSubmitting = false
-    private(set) var submitNotice: String?
 
     var searchQuery: String = ""
     var selectedReplyFilter: VoiceReplyFilter = .all
     var selectedDepartmentID: String?
+    var selectedTopicID: String?
 
     private var fetchGeneration: UInt64 = 0
 
@@ -60,6 +66,27 @@ final class VoiceFeedbackStore {
     }
 
     var hasNextPage: Bool { currentPage < totalPages }
+
+    var hasActiveFilters: Bool {
+        selectedDepartmentID != nil
+            || selectedTopicID != nil
+            || selectedReplyFilter != .all
+            || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var departmentRailItems: [(id: String, name: String)] {
+        var result: [(id: String, name: String)] = []
+        var seen: Set<String> = []
+        for entry in sidebar.trending where entry.kind == "department" {
+            if seen.insert(entry.id).inserted {
+                result.append((entry.id, entry.name))
+            }
+        }
+        for dept in departments where seen.insert(dept.id).inserted {
+            result.append((dept.id, dept.name))
+        }
+        return Array(result.prefix(14))
+    }
 
     func loadInitial() async {
         if state == .loaded { return }
@@ -100,6 +127,7 @@ final class VoiceFeedbackStore {
                 page: 1,
                 query: searchQuery,
                 departmentID: selectedDepartmentID,
+                topicID: selectedTopicID,
                 replyStatus: selectedReplyFilter.apiValue
             )
             guard gen == fetchGeneration else { return }
@@ -124,6 +152,7 @@ final class VoiceFeedbackStore {
                 page: currentPage + 1,
                 query: searchQuery,
                 departmentID: selectedDepartmentID,
+                topicID: selectedTopicID,
                 replyStatus: selectedReplyFilter.apiValue
             )
             guard gen == fetchGeneration else { return }
@@ -135,34 +164,69 @@ final class VoiceFeedbackStore {
         } catch {}
     }
 
-    func toggleLike(on postID: String) async {
-        guard let idx = posts.firstIndex(where: { $0.id == postID }) else { return }
-        let wasLiked = posts[idx].myReaction != nil
-        posts[idx].myReaction = wasLiked ? nil : "LIKE"
-        posts[idx].totalReactions = max(0, posts[idx].totalReactions + (wasLiked ? -1 : 1))
+    @discardableResult
+    func toggleReaction(on postID: String, type: VoiceReactionType) async -> VoiceFeedbackPost? {
+        if let idx = posts.firstIndex(where: { $0.id == postID }) {
+            let previous = posts[idx].myReaction?.uppercased()
+            var nextCounts = posts[idx].reactionCounts
+            if previous == type.rawValue {
+                posts[idx].myReaction = nil
+                if let prevCount = nextCounts[type.rawValue], prevCount > 1 {
+                    nextCounts[type.rawValue] = prevCount - 1
+                } else {
+                    nextCounts.removeValue(forKey: type.rawValue)
+                }
+                posts[idx].totalReactions = max(0, posts[idx].totalReactions - 1)
+            } else {
+                if let previous {
+                    if let prevCount = nextCounts[previous], prevCount > 1 {
+                        nextCounts[previous] = prevCount - 1
+                    } else {
+                        nextCounts.removeValue(forKey: previous)
+                    }
+                } else {
+                    posts[idx].totalReactions += 1
+                }
+                nextCounts[type.rawValue] = (nextCounts[type.rawValue] ?? 0) + 1
+                posts[idx].myReaction = type.rawValue
+            }
+            posts[idx].reactionCounts = nextCounts
+        }
 
-        if let updated = try? await endpoints.toggleVoiceReaction(postID: postID, type: "LIKE"),
+        if let updated = try? await endpoints.toggleVoiceReaction(postID: postID, type: type.rawValue),
            let freshIdx = posts.firstIndex(where: { $0.id == postID })
         {
+            posts[freshIdx].reactionCounts = updated.counts
             posts[freshIdx].totalReactions = updated.total
             posts[freshIdx].myReaction = updated.myReaction
+            return posts[freshIdx]
         }
+        return posts.first(where: { $0.id == postID })
     }
 
     func fetchDetail(for postID: String) async -> VoiceFeedbackPost? {
         try? await endpoints.fetchVoicePostDetail(id: postID)
     }
 
-    func submitFeedback(content: String, departmentIDs: [String], topicIDs: [String]) async -> String? {
+    func uploadImage(data: Data, filename: String, mimeType: String) async throws -> URL {
+        try await endpoints.uploadVoiceFeedbackImage(data: data, filename: filename, mimeType: mimeType)
+    }
+
+    func submitFeedback(
+        content: String,
+        departmentIDs: [String],
+        topicIDs: [String],
+        imageURLs: [URL]
+    ) async -> String? {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
             try await endpoints.submitVoiceFeedback(
                 content: content,
                 departmentIDs: departmentIDs,
-                topicIDs: topicIDs
+                topicIDs: topicIDs,
+                imageURLs: imageURLs
             )
-            submitNotice = "Đã gửi góp ý thành công — đang chờ duyệt hiển thị."
             return nil
         } catch {
             return error.localizedDescription
@@ -179,17 +243,12 @@ public struct VoiceFeedbackView: View {
 
     @State private var hasAppeared = false
     @State private var selectedPost: VoiceFeedbackPost?
-    @State private var loadedDetailPost: VoiceFeedbackPost?
-    @State private var isLoadingDetail = false
+    @State private var expandedReactionPostID: String?
+    @State private var lightboxPayload: VoiceLightboxPayload?
     @State private var showsComposeSheet = false
     @State private var searchDebounce: Task<Void, Never>?
+    @State private var toastMessage: String?
     @State private var hapticTick = 0
-
-    // Compose sheet state
-    @State private var draftContent = ""
-    @State private var draftDeptIDs: Set<String> = []
-    @State private var draftTopicIDs: Set<String> = []
-    @State private var draftError: String?
 
     public init(
         environment: AppEnvironment,
@@ -207,37 +266,54 @@ public struct VoiceFeedbackView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                FlightHeading(
-                    language == .en ? "Your Voice" : "Tiếng nói của bạn",
-                    symbol: "megaphone"
-                )
+        ZStack(alignment: .bottom) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                    FlightHeading(
+                        language == .en ? "Your Voice" : "Tiếng nói của bạn",
+                        symbol: "megaphone"
+                    )
 
-                if let notice = store.submitNotice {
-                    ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control, elevated: true, borderColor: palette.success.opacity(0.35)) {
-                        HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(palette.success)
-                            Text(notice)
-                                .vauTextStyle(.footnote)
-                                .foregroundStyle(palette.primaryInk)
-                        }
-                    }
+                    weeklyTelemetryStrip
+                        .vauEntrance(visible: hasAppeared, index: 0)
+
+                    inlineSearchField
+                        .vauEntrance(visible: hasAppeared, index: 1)
+
+                    filterRails
+                        .vauEntrance(visible: hasAppeared, index: 2)
+
+                    forumContent
                 }
-
-                weeklyTelemetryStrip
-                    .vauEntrance(visible: hasAppeared, index: 0)
-
-                filterRails
-                    .vauEntrance(visible: hasAppeared, index: 1)
-
-                forumContent
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.vertical, VAUSpacing.md)
             }
-            .padding(.horizontal, VAUSpacing.screenHorizontal)
-            .padding(.vertical, VAUSpacing.md)
+            .scrollDismissesKeyboard(.interactively)
+            .background(palette.canvas.ignoresSafeArea())
+
+            if let toastMessage {
+                ObsidianCard(
+                    padding: VAUSpacing.sm,
+                    cornerRadius: VAURadius.pill,
+                    elevated: true,
+                    borderColor: palette.success.opacity(0.45)
+                ) {
+                    HStack(spacing: VAUSpacing.xs) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(palette.success)
+                        Text(toastMessage)
+                            .vauTextStyle(.footnoteMedium)
+                            .foregroundStyle(palette.primaryInk)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, VAUSpacing.xs)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.bottom, VAUSpacing.md)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .background(palette.canvas.ignoresSafeArea())
         .navigationTitle("")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -246,21 +322,16 @@ public struct VoiceFeedbackView: View {
             ToolbarItem(placement: .automatic) {
                 Button {
                     hapticTick += 1
-                    draftError = nil
                     showsComposeSheet = true
                 } label: {
                     Label(language == .en ? "New Feedback" : "Gửi góp ý", systemImage: "square.and.pencil")
                 }
             }
         }
-        .searchable(
-            text: $store.searchQuery,
-            prompt: Text(language == .en ? "Search student feedback..." : "Tìm góp ý, câu hỏi sinh viên...")
-        )
         .onChange(of: store.searchQuery) { _, _ in
             searchDebounce?.cancel()
             searchDebounce = Task {
-                try? await Task.sleep(for: .milliseconds(220))
+                try? await Task.sleep(for: .milliseconds(240))
                 guard !Task.isCancelled else { return }
                 await store.reloadForum()
             }
@@ -274,11 +345,38 @@ public struct VoiceFeedbackView: View {
             hasAppeared = true
         }
         .sheet(item: $selectedPost) { post in
-            threadDetailSheet(loadedDetailPost ?? post)
+            VoiceThreadDetailSheet(
+                initialPost: post,
+                store: store,
+                language: language,
+                onOpenImages: { urls, index in
+                    lightboxPayload = VoiceLightboxPayload(urls: urls, index: index)
+                }
+            )
         }
         .sheet(isPresented: $showsComposeSheet) {
-            composeFeedbackSheet
+            VoiceComposeSheet(
+                store: store,
+                language: language,
+                onSubmitted: {
+                    showToast(
+                        language == .en
+                            ? "Feedback sent — awaiting moderation"
+                            : "Đã gửi góp ý thành công — đang chờ duyệt hiển thị"
+                    )
+                    Task { await store.reloadForum() }
+                }
+            )
         }
+        #if os(iOS)
+        .fullScreenCover(item: $lightboxPayload) { payload in
+            VoiceImageLightboxView(urls: payload.urls, initialIndex: payload.index)
+        }
+        #else
+        .sheet(item: $lightboxPayload) { payload in
+            VoiceImageLightboxView(urls: payload.urls, initialIndex: payload.index)
+        }
+        #endif
     }
 
     private var weeklyTelemetryStrip: some View {
@@ -308,6 +406,36 @@ public struct VoiceFeedbackView: View {
         )
     }
 
+    private var inlineSearchField: some View {
+        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+        return HStack(spacing: VAUSpacing.xs) {
+            Image(systemName: "magnifyingglass")
+                .font(VAUType.footnote)
+                .foregroundStyle(palette.tertiaryInk)
+            TextField(
+                language == .en ? "Search student feedback..." : "Tìm góp ý, câu hỏi sinh viên...",
+                text: $store.searchQuery
+            )
+            .vauTextStyle(.callout)
+            .foregroundStyle(palette.primaryInk)
+            .autocorrectionDisabled()
+            if !store.searchQuery.isEmpty {
+                Button {
+                    store.searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(VAUType.footnote)
+                        .foregroundStyle(palette.tertiaryInk)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, VAUSpacing.sm)
+        .padding(.vertical, 10)
+        .background(palette.elevatedSurface, in: shape)
+        .overlay { shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
+    }
+
     private var filterRails: some View {
         VStack(alignment: .leading, spacing: VAUSpacing.xs) {
             FlightSelector(VoiceReplyFilter.allCases, value: $store.selectedReplyFilter) { filter in
@@ -318,8 +446,8 @@ public struct VoiceFeedbackView: View {
                 Task { await store.reloadForum() }
             }
 
-            let trendingDepts = store.sidebar.trending.filter { $0.kind == "department" }.prefix(8)
-            if !trendingDepts.isEmpty {
+            let deptItems = store.departmentRailItems
+            if !deptItems.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: VAUSpacing.xs) {
                         FlightFilter(
@@ -331,7 +459,7 @@ public struct VoiceFeedbackView: View {
                             Task { await store.reloadForum() }
                         }
 
-                        ForEach(Array(trendingDepts)) { entry in
+                        ForEach(deptItems, id: \.id) { entry in
                             FlightFilter(
                                 entry.name,
                                 selected: store.selectedDepartmentID == entry.id
@@ -343,6 +471,51 @@ public struct VoiceFeedbackView: View {
                         }
                     }
                 }
+            }
+
+            if !store.topics.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: VAUSpacing.xs) {
+                        FlightFilter(
+                            language == .en ? "All topics" : "Mọi chủ đề",
+                            selected: store.selectedTopicID == nil
+                        ) {
+                            hapticTick += 1
+                            store.selectedTopicID = nil
+                            Task { await store.reloadForum() }
+                        }
+
+                        ForEach(store.topics) { topic in
+                            FlightFilter(
+                                topic.name,
+                                selected: store.selectedTopicID == topic.id
+                            ) {
+                                hapticTick += 1
+                                store.selectedTopicID = topic.id
+                                Task { await store.reloadForum() }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if store.hasActiveFilters {
+                Button {
+                    hapticTick += 1
+                    store.searchQuery = ""
+                    store.selectedDepartmentID = nil
+                    store.selectedTopicID = nil
+                    store.selectedReplyFilter = .all
+                    Task { await store.reloadForum() }
+                } label: {
+                    Label(
+                        language == .en ? "Clear filters" : "Xóa bộ lọc",
+                        systemImage: "line.3.horizontal.decrease.circle"
+                    )
+                    .vauTextStyle(.timestamp)
+                    .foregroundStyle(palette.accentBlue)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -402,29 +575,26 @@ public struct VoiceFeedbackView: View {
     }
 
     private func feedbackCard(_ post: VoiceFeedbackPost) -> some View {
-        let isLiked = post.myReaction != nil
+        let activeType = post.myReaction.flatMap { VoiceReactionType(rawValue: $0.uppercased()) }
+        let isPickerOpen = expandedReactionPostID == post.id
 
         return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 Button {
                     hapticTick += 1
                     selectedPost = post
-                    loadedDetailPost = nil
-                    isLoadingDetail = true
-                    Task {
-                        loadedDetailPost = await store.fetchDetail(for: post.id)
-                        isLoadingDetail = false
-                    }
                 } label: {
                     VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                         HStack(spacing: VAUSpacing.xs) {
                             Text(post.authorLabel)
                                 .vauTextStyle(.footnoteMedium)
                                 .foregroundStyle(palette.primaryInk)
+                                .lineLimit(1)
                             if let created = post.createdAt {
                                 Text("· \(created.formatted(date: .abbreviated, time: .shortened))")
                                     .vauTextStyle(.timestamp)
                                     .foregroundStyle(palette.tertiaryInk)
+                                    .lineLimit(1)
                             }
                             Spacer(minLength: 4)
                             if let sla = post.slaLabel, !sla.isEmpty {
@@ -435,18 +605,26 @@ public struct VoiceFeedbackView: View {
                             }
                         }
 
-                        Text(post.content)
-                            .vauTextStyle(.callout)
-                            .foregroundStyle(palette.primaryInk)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(4)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if !post.content.isEmpty {
+                            Text(post.content)
+                                .vauTextStyle(.callout)
+                                .foregroundStyle(palette.primaryInk)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
 
-                        if let firstDept = post.departmentNames.first {
+                        if !post.departmentNames.isEmpty || !post.topicNames.isEmpty {
                             HStack(spacing: VAUSpacing.xs) {
-                                StatusPill(firstDept, tone: .blue, compact: true)
-                                if post.departmentNames.count > 1 {
-                                    Text("+\(post.departmentNames.count - 1)")
+                                if let firstDept = post.departmentNames.first {
+                                    StatusPill(firstDept, tone: .blue, compact: true)
+                                }
+                                if let firstTopic = post.topicNames.first {
+                                    StatusPill(firstTopic, tone: .neutral, compact: true)
+                                }
+                                let extra = max(0, post.departmentNames.count - 1) + max(0, post.topicNames.count - 1)
+                                if extra > 0 {
+                                    Text("+\(extra)")
                                         .vauTextStyle(.code)
                                         .foregroundStyle(palette.tertiaryInk)
                                 }
@@ -458,45 +636,262 @@ public struct VoiceFeedbackView: View {
                 }
                 .buttonStyle(.plain)
 
+                if !post.imageURLs.isEmpty {
+                    VoiceInlineImageStrip(urls: post.imageURLs) { idx in
+                        hapticTick += 1
+                        lightboxPayload = VoiceLightboxPayload(urls: post.imageURLs, index: idx)
+                    }
+                }
+
                 ObsidianDivider()
 
-                HStack(spacing: VAUSpacing.md) {
-                    Button {
-                        hapticTick += 1
-                        Task { await store.toggleLike(on: post.id) }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                .font(.system(size: 13, weight: .semibold))
-                                .scaleEffect(isLiked ? 1.12 : 1.0)
-                                .animation(VAUAnimation.reduced(VAUAnimation.cardFlip, reduceMotion: reduceMotion), value: isLiked)
-                            Text("\(post.totalReactions)")
-                                .vauTextStyle(.code)
-                                .contentTransition(.numericText(value: Double(post.totalReactions)))
+                VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                    HStack(spacing: VAUSpacing.sm) {
+                        Button {
+                            hapticTick += 1
+                            let target = activeType ?? .like
+                            Task { await store.toggleReaction(on: post.id, type: target) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                let topEmojis = topReactionEmojis(for: post)
+                                if !topEmojis.isEmpty {
+                                    Text(topEmojis.joined())
+                                        .font(.system(size: 13))
+                                } else {
+                                    Image(systemName: activeType != nil ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                Text("\(post.totalReactions)")
+                                    .vauTextStyle(.code)
+                                    .contentTransition(.numericText(value: Double(post.totalReactions)))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                (activeType != nil ? palette.accentBlue.opacity(0.16) : palette.elevatedSurface),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(activeType != nil ? palette.accentBlue : palette.secondaryInk)
                         }
-                        .foregroundStyle(isLiked ? palette.accentBlue : palette.secondaryInk)
-                    }
-                    .buttonStyle(.plain)
+                        .buttonStyle(.plain)
 
-                    HStack(spacing: 5) {
-                        Image(systemName: post.replyCount > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left")
-                            .font(.system(size: 13))
-                        Text(
-                            post.replyCount > 0
-                                ? "\(post.replyCount) \(language == .en ? "replies" : "phản hồi")"
-                                : (language == .en ? "Awaiting reply" : "Chờ phản hồi")
-                        )
-                        .vauTextStyle(.footnote)
-                    }
-                    .foregroundStyle(post.replyCount > 0 ? palette.success : palette.tertiaryInk)
+                        Button {
+                            hapticTick += 1
+                            withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
+                                expandedReactionPostID = isPickerOpen ? nil : post.id
+                            }
+                        } label: {
+                            Image(systemName: isPickerOpen ? "xmark.circle.fill" : "face.smiling")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(isPickerOpen ? palette.accentBlue : palette.tertiaryInk)
+                                .frame(width: 28, height: 28)
+                                .background(palette.elevatedSurface, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(language == .en ? "Choose reaction" : "Chọn cảm xúc")
 
-                    Spacer()
+                        Spacer(minLength: 4)
+
+                        Button {
+                            hapticTick += 1
+                            selectedPost = post
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: post.replyCount > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left")
+                                    .font(.system(size: 13))
+                                Text(
+                                    post.replyCount > 0
+                                        ? "\(post.replyCount) \(language == .en ? "replies" : "phản hồi")"
+                                        : (language == .en ? "Awaiting reply" : "Chờ phản hồi")
+                                )
+                                .vauTextStyle(.footnote)
+                            }
+                            .foregroundStyle(post.replyCount > 0 ? palette.success : palette.tertiaryInk)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if isPickerOpen {
+                        VoiceReactionPickerBar(
+                            activeReaction: activeType,
+                            counts: post.reactionCounts
+                        ) { chosen in
+                            hapticTick += 1
+                            withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
+                                expandedReactionPostID = nil
+                            }
+                            Task { await store.toggleReaction(on: post.id, type: chosen) }
+                        }
+                        .transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity))
+                    }
                 }
             }
         }
     }
 
-    private func threadDetailSheet(_ post: VoiceFeedbackPost) -> some View {
+    private func topReactionEmojis(for post: VoiceFeedbackPost) -> [String] {
+        let sorted = post.reactionCounts
+            .filter { $0.value > 0 }
+            .sorted { lhs, rhs in
+                if lhs.value != rhs.value { return lhs.value > rhs.value }
+                return lhs.key < rhs.key
+            }
+            .compactMap { VoiceReactionType(rawValue: $0.key.uppercased())?.emoji }
+        if !sorted.isEmpty {
+            return Array(sorted.prefix(3))
+        }
+        if let active = post.myReaction.flatMap({ VoiceReactionType(rawValue: $0.uppercased()) }) {
+            return [active.emoji]
+        }
+        return []
+    }
+
+    private func slaColor(_ tone: String?) -> Color {
+        switch tone?.lowercased() {
+        case "green": palette.success
+        case "yellow", "amber", "orange": palette.warning
+        case "red": palette.danger
+        default: palette.tertiaryInk
+        }
+    }
+
+    private func showToast(_ message: String) {
+        withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
+            toastMessage = message
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(2.8))
+            if toastMessage == message {
+                withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
+                    toastMessage = nil
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Inline 7-Reaction Picker Bar
+
+private struct VoiceReactionPickerBar: View {
+    @Environment(\.vauPalette) private var palette
+    let activeReaction: VoiceReactionType?
+    let counts: [String: Int]
+    let onSelect: (VoiceReactionType) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(VoiceReactionType.allCases, id: \.rawValue) { reaction in
+                    let isSelected = activeReaction == reaction
+                    let count = counts[reaction.rawValue] ?? 0
+                    Button {
+                        onSelect(reaction)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(reaction.emoji)
+                                .font(.system(size: 16))
+                            if count > 0 {
+                                Text("\(count)")
+                                    .vauTextStyle(.code)
+                                    .foregroundStyle(isSelected ? palette.accentBlue : palette.secondaryInk)
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(
+                            isSelected ? palette.accentBlue.opacity(0.18) : palette.elevatedSurface,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            if isSelected {
+                                Capsule().strokeBorder(palette.accentBlue.opacity(0.45), lineWidth: 1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.obsidianPressable(scale: 0.92))
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+// MARK: - Inline Image Strip
+
+private struct VoiceInlineImageStrip: View {
+    @Environment(\.vauPalette) private var palette
+    let urls: [URL]
+    let onTap: (Int) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: VAUSpacing.xs) {
+                ForEach(Array(urls.enumerated()), id: \.offset) { idx, url in
+                    Button {
+                        onTap(idx)
+                    } label: {
+                        AsyncImage(url: url) { phase in
+                            switch phase {
+                            case let .success(image):
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            case .failure:
+                                ZStack {
+                                    palette.elevatedSurface
+                                    Image(systemName: "photo")
+                                        .foregroundStyle(palette.tertiaryInk)
+                                }
+                            default:
+                                ZStack {
+                                    palette.elevatedSurface
+                                    ProgressView().controlSize(.small)
+                                }
+                            }
+                        }
+                        .frame(width: urls.count == 1 ? 180 : 96, height: urls.count == 1 ? 124 : 96)
+                        .clipShape(RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                        }
+                    }
+                    .buttonStyle(.obsidianPressable)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Thread Detail Sheet
+
+private struct VoiceThreadDetailSheet: View {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    let initialPost: VoiceFeedbackPost
+    let store: VoiceFeedbackStore
+    let language: AppLanguage
+    let onOpenImages: ([URL], Int) -> Void
+
+    @State private var post: VoiceFeedbackPost
+    @State private var isLoading = true
+    @State private var hapticTick = 0
+
+    init(
+        initialPost: VoiceFeedbackPost,
+        store: VoiceFeedbackStore,
+        language: AppLanguage,
+        onOpenImages: @escaping ([URL], Int) -> Void
+    ) {
+        self.initialPost = initialPost
+        self.store = store
+        self.language = language
+        self.onOpenImages = onOpenImages
+        self._post = State(initialValue: initialPost)
+    }
+
+    var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: VAUSpacing.md) {
@@ -514,17 +909,45 @@ public struct VoiceFeedbackView: View {
                                 }
                             }
 
-                            Text(post.content)
-                                .vauTextStyle(.body)
-                                .foregroundStyle(palette.primaryInk)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if !post.content.isEmpty {
+                                Text(post.content)
+                                    .vauTextStyle(.body)
+                                    .foregroundStyle(palette.primaryInk)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
 
-                            if !post.departmentNames.isEmpty {
+                            if !post.imageURLs.isEmpty {
+                                VoiceInlineImageStrip(urls: post.imageURLs) { idx in
+                                    onOpenImages(post.imageURLs, idx)
+                                }
+                            }
+
+                            if !post.departmentNames.isEmpty || !post.topicNames.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: VAUSpacing.xs) {
                                         ForEach(post.departmentNames, id: \.self) { name in
                                             StatusPill(name, tone: .blue, compact: true)
                                         }
+                                        ForEach(post.topicNames, id: \.self) { name in
+                                            StatusPill(name, tone: .neutral, compact: true)
+                                        }
+                                    }
+                                }
+                            }
+
+                            ObsidianDivider()
+
+                            VoiceReactionPickerBar(
+                                activeReaction: post.myReaction.flatMap { VoiceReactionType(rawValue: $0.uppercased()) },
+                                counts: post.reactionCounts
+                            ) { reaction in
+                                hapticTick += 1
+                                Task {
+                                    if let synced = await store.toggleReaction(on: post.id, type: reaction) {
+                                        post.reactionCounts = synced.reactionCounts
+                                        post.totalReactions = synced.totalReactions
+                                        post.myReaction = synced.myReaction
                                     }
                                 }
                             }
@@ -536,12 +959,13 @@ public struct VoiceFeedbackView: View {
                         subtitle: "\(post.replies.count)"
                     )
 
-                    if isLoadingDetail && post.replies.isEmpty {
+                    if isLoading && post.replies.isEmpty {
                         HStack {
                             Spacer()
                             ProgressView()
                             Spacer()
                         }
+                        .padding(.vertical, VAUSpacing.md)
                     } else if post.replies.isEmpty {
                         VAUEmptyStateView(
                             systemImage: "clock.badge.questionmark",
@@ -573,10 +997,19 @@ public struct VoiceFeedbackView: View {
                                         }
                                     }
 
-                                    Text(reply.content)
-                                        .vauTextStyle(.callout)
-                                        .foregroundStyle(palette.primaryInk)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                    if !reply.content.isEmpty {
+                                        Text(reply.content)
+                                            .vauTextStyle(.callout)
+                                            .foregroundStyle(palette.primaryInk)
+                                            .textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+
+                                    if !reply.imageURLs.isEmpty {
+                                        VoiceInlineImageStrip(urls: reply.imageURLs) { idx in
+                                            onOpenImages(reply.imageURLs, idx)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -592,16 +1025,57 @@ public struct VoiceFeedbackView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.string("common.close", language: language)) {
-                        selectedPost = nil
+                        dismiss()
                     }
                 }
+            }
+            .vauSensoryFeedback(trigger: hapticTick, style: .selection)
+            .task {
+                isLoading = true
+                if let detailed = await store.fetchDetail(for: initialPost.id) {
+                    post = detailed
+                }
+                isLoading = false
             }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
+}
 
-    private var composeFeedbackSheet: some View {
+// MARK: - Compose Feedback Sheet (with Photo Uploads + Searchable Departments)
+
+private struct VoiceComposeSheet: View {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    let store: VoiceFeedbackStore
+    let language: AppLanguage
+    let onSubmitted: () -> Void
+
+    @State private var draftContent = ""
+    @State private var draftDeptIDs: Set<String> = []
+    @State private var draftTopicIDs: Set<String> = []
+    @State private var departmentFilter = ""
+    @State private var uploadedImageURLs: [URL] = []
+    @State private var isUploadingImages = false
+    @State private var draftError: String?
+    @State private var hapticTick = 0
+    #if canImport(PhotosUI) && os(iOS)
+    @State private var photoPickerItems: [PhotosPickerItem] = []
+    #endif
+
+    private var filteredDepartments: [PortalDepartment] {
+        let needle = RoomCodeNormalizer.foldVietnameseDiacritics(
+            departmentFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        ).lowercased()
+        guard !needle.isEmpty else { return store.departments }
+        return store.departments.filter { dept in
+            RoomCodeNormalizer.foldVietnameseDiacritics(dept.name).lowercased().contains(needle)
+        }
+    }
+
+    var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: VAUSpacing.md) {
@@ -615,21 +1089,131 @@ public struct VoiceFeedbackView: View {
                                 .frame(minHeight: 130)
                                 .scrollContentBackground(.hidden)
                                 .padding(VAUSpacing.xs)
-                                .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                                .background(
+                                    palette.elevatedSurface,
+                                    in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                )
                                 .foregroundStyle(palette.primaryInk)
 
-                            Text("\(draftContent.trimmingCharacters(in: .whitespacesAndNewlines).count) ký tự")
-                                .vauTextStyle(.code)
-                                .foregroundStyle(palette.tertiaryInk)
+                            HStack {
+                                Text("\(draftContent.trimmingCharacters(in: .whitespacesAndNewlines).count) \(language == .en ? "chars" : "ký tự")")
+                                    .vauTextStyle(.code)
+                                    .foregroundStyle(palette.tertiaryInk)
+                                Spacer()
+                                Text(language == .en ? "Min 10 characters" : "Tối thiểu 10 ký tự")
+                                    .vauTextStyle(.timestamp)
+                                    .foregroundStyle(palette.tertiaryInk)
+                            }
                         }
                     }
 
+                    // Photo attachments
+                    #if canImport(PhotosUI) && os(iOS)
+                    ObsidianCard {
+                        VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                            HStack {
+                                Text(language == .en ? "Photos (optional)" : "Ảnh minh họa (tùy chọn)")
+                                    .vauTextStyle(.headline)
+                                    .foregroundStyle(palette.primaryInk)
+                                Spacer()
+                                Text("\(uploadedImageURLs.count)/5")
+                                    .vauTextStyle(.code)
+                                    .foregroundStyle(palette.tertiaryInk)
+                            }
+
+                            if !uploadedImageURLs.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: VAUSpacing.xs) {
+                                        ForEach(Array(uploadedImageURLs.enumerated()), id: \.offset) { idx, url in
+                                            ZStack(alignment: .topTrailing) {
+                                                AsyncImage(url: url) { phase in
+                                                    if case let .success(img) = phase {
+                                                        img.resizable().scaledToFill()
+                                                    } else {
+                                                        palette.elevatedSurface
+                                                    }
+                                                }
+                                                .frame(width: 74, height: 74)
+                                                .clipShape(RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+
+                                                Button {
+                                                    uploadedImageURLs.remove(at: idx)
+                                                } label: {
+                                                    Image(systemName: "xmark.circle.fill")
+                                                        .font(.system(size: 18))
+                                                        .foregroundStyle(.white, palette.danger)
+                                                }
+                                                .offset(x: 4, y: -4)
+                                            }
+                                            .padding(.top, 4)
+                                            .padding(.trailing, 4)
+                                        }
+                                    }
+                                }
+                            }
+
+                            PhotosPicker(
+                                selection: $photoPickerItems,
+                                maxSelectionCount: max(1, 5 - uploadedImageURLs.count),
+                                matching: .images
+                            ) {
+                                HStack(spacing: VAUSpacing.xs) {
+                                    if isUploadingImages {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "photo.badge.plus")
+                                    }
+                                    Text(
+                                        isUploadingImages
+                                            ? (language == .en ? "Uploading..." : "Đang tải ảnh lên...")
+                                            : (language == .en ? "Attach photos" : "Thêm ảnh minh họa")
+                                    )
+                                    .font(.subheadline.weight(.medium))
+                                }
+                                .foregroundStyle(palette.accentBlue)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(
+                                    palette.accentBlue.opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                )
+                            }
+                            .disabled(isUploadingImages || uploadedImageURLs.count >= 5)
+                            .onChange(of: photoPickerItems) { _, items in
+                                guard !items.isEmpty else { return }
+                                Task { await handlePickedPhotos(items) }
+                            }
+                        }
+                    }
+                    #endif
+
                     if !store.departments.isEmpty {
                         VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                            SectionHeader(language == .en ? "Recipient Department" : "Đơn vị tiếp nhận")
+                            SectionHeader(
+                                language == .en ? "Recipient Department" : "Đơn vị tiếp nhận",
+                                subtitle: draftDeptIDs.isEmpty ? nil : "\(draftDeptIDs.count)"
+                            )
+
+                            let searchShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                            HStack(spacing: VAUSpacing.xs) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(VAUType.footnote)
+                                    .foregroundStyle(palette.tertiaryInk)
+                                TextField(
+                                    language == .en ? "Filter departments..." : "Tìm nhanh phòng ban / khoa...",
+                                    text: $departmentFilter
+                                )
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.primaryInk)
+                            }
+                            .padding(.horizontal, VAUSpacing.sm)
+                            .padding(.vertical, 8)
+                            .background(palette.elevatedSurface, in: searchShape)
+                            .overlay { searchShape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
+
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: VAUSpacing.xs) {
-                                    ForEach(store.departments.prefix(15)) { dept in
+                                    ForEach(filteredDepartments) { dept in
                                         let isOn = draftDeptIDs.contains(dept.id)
                                         FlightFilter(dept.name, selected: isOn) {
                                             hapticTick += 1
@@ -643,7 +1227,10 @@ public struct VoiceFeedbackView: View {
 
                     if !store.topics.isEmpty {
                         VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                            SectionHeader(language == .en ? "Topic" : "Chủ đề")
+                            SectionHeader(
+                                language == .en ? "Topic" : "Chủ đề",
+                                subtitle: draftTopicIDs.isEmpty ? nil : "\(draftTopicIDs.count)"
+                            )
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: VAUSpacing.xs) {
                                     ForEach(store.topics) { topic in
@@ -659,31 +1246,24 @@ public struct VoiceFeedbackView: View {
                     }
 
                     if let draftError {
-                        Text(draftError)
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(palette.danger)
+                        ObsidianCard(
+                            padding: VAUSpacing.sm,
+                            cornerRadius: VAURadius.control,
+                            elevated: true,
+                            borderColor: palette.danger.opacity(0.35)
+                        ) {
+                            HStack(spacing: VAUSpacing.xs) {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .foregroundStyle(palette.danger)
+                                Text(draftError)
+                                    .vauTextStyle(.footnote)
+                                    .foregroundStyle(palette.primaryInk)
+                            }
+                        }
                     }
 
                     Button {
-                        Task {
-                            let clean = draftContent.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard clean.count >= 10 else {
-                                draftError = "Vui lòng nhập ít nhất 10 ký tự."
-                                return
-                            }
-                            if let err = await store.submitFeedback(
-                                content: clean,
-                                departmentIDs: Array(draftDeptIDs),
-                                topicIDs: Array(draftTopicIDs)
-                            ) {
-                                draftError = err
-                            } else {
-                                draftContent = ""
-                                draftDeptIDs.removeAll()
-                                draftTopicIDs.removeAll()
-                                showsComposeSheet = false
-                            }
-                        }
+                        Task { await submit() }
                     } label: {
                         HStack(spacing: VAUSpacing.xs) {
                             if store.isSubmitting {
@@ -695,13 +1275,17 @@ public struct VoiceFeedbackView: View {
                         .foregroundStyle(palette.onAccent)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                        .background(
+                            palette.accentBlue,
+                            in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                        )
                     }
                     .buttonStyle(.obsidianPressable)
-                    .disabled(store.isSubmitting)
+                    .disabled(store.isSubmitting || isUploadingImages)
                 }
                 .padding(VAUSpacing.md)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(palette.canvas.ignoresSafeArea())
             .navigationTitle(language == .en ? "New Feedback" : "Gửi góp ý mới")
             #if os(iOS)
@@ -710,20 +1294,197 @@ public struct VoiceFeedbackView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.string("common.cancel", language: language)) {
-                        showsComposeSheet = false
+                        dismiss()
                     }
                 }
             }
+            .vauSensoryFeedback(trigger: hapticTick, style: .selection)
         }
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 
-    private func slaColor(_ tone: String?) -> Color {
-        switch tone?.lowercased() {
-        case "green": palette.success
-        case "yellow", "amber", "orange": palette.warning
-        case "red": palette.danger
-        default: palette.tertiaryInk
+    private func submit() async {
+        let clean = draftContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 10 else {
+            draftError = language == .en ? "Please enter at least 10 characters." : "Vui lòng nhập ít nhất 10 ký tự."
+            return
+        }
+        draftError = nil
+        if let err = await store.submitFeedback(
+            content: clean,
+            departmentIDs: Array(draftDeptIDs),
+            topicIDs: Array(draftTopicIDs),
+            imageURLs: uploadedImageURLs
+        ) {
+            draftError = err
+        } else {
+            onSubmitted()
+            dismiss()
+        }
+    }
+
+    #if canImport(PhotosUI) && os(iOS)
+    private func handlePickedPhotos(_ items: [PhotosPickerItem]) async {
+        isUploadingImages = true
+        draftError = nil
+        defer {
+            isUploadingImages = false
+            photoPickerItems = []
+        }
+
+        for item in items where uploadedImageURLs.count < 5 {
+            do {
+                guard let raw = try await item.loadTransferable(type: Data.self) else { continue }
+                let prepared = VoiceImagePreparer.prepareJPEG(from: raw)
+                let filename = "voice-\(Int(Date().timeIntervalSince1970))-\(Int.random(in: 100...999)).jpg"
+                let url = try await store.uploadImage(data: prepared, filename: filename, mimeType: "image/jpeg")
+                uploadedImageURLs.append(url)
+            } catch {
+                draftError = error.localizedDescription
+            }
+        }
+    }
+    #endif
+}
+
+// MARK: - Full-Screen Image Lightbox
+
+private struct VoiceLightboxPayload: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+    let index: Int
+}
+
+private struct VoiceImageLightboxView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let urls: [URL]
+    @State private var currentIndex: Int
+    @State private var zoomScale: CGFloat = 1
+
+    init(urls: [URL], initialIndex: Int) {
+        self.urls = urls
+        self._currentIndex = State(initialValue: min(max(0, initialIndex), max(0, urls.count - 1)))
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if urls.indices.contains(currentIndex) {
+                AsyncImage(url: urls[currentIndex]) { phase in
+                    switch phase {
+                    case let .success(img):
+                        img
+                            .resizable()
+                            .scaledToFit()
+                            .scaleEffect(zoomScale)
+                            .gesture(
+                                MagnifyGesture()
+                                    .onChanged { value in
+                                        zoomScale = min(max(1, value.magnification), 4)
+                                    }
+                                    .onEnded { _ in
+                                        withAnimation(.spring(duration: 0.25)) {
+                                            if zoomScale < 1.1 { zoomScale = 1 }
+                                        }
+                                    }
+                            )
+                            .onTapGesture(count: 2) {
+                                withAnimation(.spring(duration: 0.25)) {
+                                    zoomScale = zoomScale > 1.2 ? 1 : 2.2
+                                }
+                            }
+                    case .failure:
+                        Image(systemName: "photo.badge.exclamationmark")
+                            .font(.largeTitle)
+                            .foregroundStyle(.white.opacity(0.7))
+                    default:
+                        ProgressView().tint(.white)
+                    }
+                }
+                .padding()
+            }
+
+            VStack {
+                HStack {
+                    Text("\(currentIndex + 1) / \(urls.count)")
+                        .vauTextStyle(.code)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.black.opacity(0.55), in: Capsule())
+
+                    Spacer()
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(.black.opacity(0.6), in: Circle())
+                    }
+                }
+                .padding()
+
+                Spacer()
+
+                if urls.count > 1 {
+                    HStack(spacing: VAUSpacing.lg) {
+                        Button {
+                            zoomScale = 1
+                            currentIndex = max(0, currentIndex - 1)
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .background(.black.opacity(0.55), in: Circle())
+                        }
+                        .disabled(currentIndex == 0)
+                        .opacity(currentIndex == 0 ? 0.35 : 1)
+
+                        Button {
+                            zoomScale = 1
+                            currentIndex = min(urls.count - 1, currentIndex + 1)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .background(.black.opacity(0.55), in: Circle())
+                        }
+                        .disabled(currentIndex >= urls.count - 1)
+                        .opacity(currentIndex >= urls.count - 1 ? 0.35 : 1)
+                    }
+                    .padding(.bottom, VAUSpacing.lg)
+                }
+            }
         }
     }
 }
+
+#if canImport(UIKit)
+private enum VoiceImagePreparer {
+    static func prepareJPEG(from raw: Data) -> Data {
+        guard let image = UIImage(data: raw) else { return raw }
+        let maxDim: CGFloat = 1600
+        let size = image.size
+        let scale = min(1, maxDim / max(size.width, size.height, 1))
+        if scale < 1 {
+            let newSize = CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
+            let renderer = UIGraphicsImageRenderer(size: newSize)
+            let resized = renderer.image { _ in
+                image.draw(in: CGRect(origin: .zero, size: newSize))
+            }
+            if let jpeg = resized.jpegData(compressionQuality: 0.82) {
+                return jpeg
+            }
+        }
+        return image.jpegData(compressionQuality: 0.85) ?? raw
+    }
+}
+#endif

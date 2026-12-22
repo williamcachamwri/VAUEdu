@@ -327,6 +327,9 @@ private nonisolated enum DirectPortalSSOExecutor {
             return (nil, nil)
         }
         Self.logger.notice("Portal \(scope.rawValue, privacy: .public) form_post callback HTTP \(postResp.statusCode, privacy: .public)")
+        if scope == .studentServices {
+            await primeStudentServicesXSRF(targetBaseURL: targetBaseURL, session: session)
+        }
         if let header = buildTargetCookieHeader(from: cookieStorage, targetBaseURL: targetBaseURL, scope: scope) {
             return (header, nil)
         }
@@ -435,6 +438,16 @@ private nonisolated enum DirectPortalSSOExecutor {
             .map { "\($0.name)=\($0.value)" }
             .joined(separator: "; ")
         return header.isEmpty ? nil : header
+    }
+
+    private static func primeStudentServicesXSRF(
+        targetBaseURL: URL,
+        session: URLSession
+    ) async {
+        var meReq = URLRequest(url: targetBaseURL.appending(path: "api/auth/me"))
+        meReq.httpMethod = "GET"
+        meReq.setValue("application/json", forHTTPHeaderField: "Accept")
+        _ = try? await session.data(for: meReq)
     }
 
     private static func resolvedRedirectURL(

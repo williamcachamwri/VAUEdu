@@ -28,6 +28,7 @@ public struct ObsidianCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(elevated ? palette.elevatedSurface : palette.surface, in: shape)
+            .clipShape(shape)
             .overlay {
                 if let borderColor {
                     shape.strokeBorder(borderColor, lineWidth: 1)
