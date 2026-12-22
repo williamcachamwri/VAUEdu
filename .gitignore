@@ -1,0 +1,35 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+
+# Xcode & XcodeGen
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.xccheckout
+*.xcscmblueprint
+
+# Local secrets (never commit raw encryption keys or OAuth client secrets)
+App/LocalSecrets.xcconfig
+.env
+.env.*
+
+# macOS & Editor artifacts
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*~
