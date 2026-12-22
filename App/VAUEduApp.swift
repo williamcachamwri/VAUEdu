@@ -71,6 +71,11 @@ struct VAUEduApp: App {
                     )
                 }
             )
+            .onOpenURL { url in
+                guard url.scheme == "vauedu", url.host == "schedule" else { return }
+                router.setPath([], for: .schedule)
+                router.selectedTab = .schedule
+            }
         }
     }
 }

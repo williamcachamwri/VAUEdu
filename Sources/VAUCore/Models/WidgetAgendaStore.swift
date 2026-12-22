@@ -8,7 +8,7 @@ public actor WidgetAgendaStore {
     public static let shared = WidgetAgendaStore()
     private let logger = Logger(subsystem: "com.vinhkhang.vau.edu", category: "WidgetAgenda")
 
-    private var query: [String: Any]? {
+    nonisolated private var query: [String: Any]? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "VAUAgendaGroup") as? String,
               !group.isEmpty else { return nil }
         return [
@@ -19,7 +19,7 @@ public actor WidgetAgendaStore {
         ]
     }
 
-    public func load() -> WidgetAgenda? {
+    nonisolated public func load() -> WidgetAgenda? {
         guard var query else { return nil }
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne

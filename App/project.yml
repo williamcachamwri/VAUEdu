@@ -26,6 +26,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.vinhkhang.vau.edu
         DEVELOPMENT_TEAM: RV2GXBQQP2
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: App/Agenda.entitlements
         SWIFT_VERSION: "6.0"
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         SWIFT_APPROACHABLE_CONCURRENCY: YES
@@ -39,6 +40,8 @@ targets:
         SUPPORTS_MACCATALYST: NO
         ENABLE_USER_SCRIPT_SANDBOXING: YES
     dependencies:
+      - target: VAUScheduleWidget
+        embed: true
       - package: VAU
         product: VAUCore
       - package: VAU
@@ -60,6 +63,32 @@ targets:
       - sdk: UserNotifications.framework
       - sdk: CoreImage.framework
       - sdk: Security.framework
+
+  VAUScheduleWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: ["Info.plist"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vinhkhang.vau.edu.schedule
+        DEVELOPMENT_TEAM: RV2GXBQQP2
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: App/Agenda.entitlements
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.0.9"
+        CURRENT_PROJECT_VERSION: "31"
+        INFOPLIST_FILE: App/Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: VAU
+        product: VAUCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
 schemes:
   VAUEdu:
