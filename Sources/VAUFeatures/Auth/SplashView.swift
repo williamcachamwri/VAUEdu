@@ -19,28 +19,42 @@ public struct SplashView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: VAUSpacing.lg) {
-                let badgeShape = RoundedRectangle(cornerRadius: VAURadius.card + 4, style: .continuous)
                 ZStack {
-                    badgeShape
-                        .fill(palette.surface)
-                    badgeShape
-                        .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+                    Canvas { context, size in
+                        let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                        for (index, radius) in [38.0, 52.0].enumerated() {
+                            let rect = CGRect(
+                                x: center.x - radius,
+                                y: center.y - radius,
+                                width: radius * 2,
+                                height: radius * 2
+                            )
+                            let color = index == 0
+                                ? palette.accentCopper.opacity(0.35)
+                                : palette.hairline
+                            context.stroke(Path(ellipseIn: rect), with: .color(color), lineWidth: 0.75)
+                        }
+                    }
+                    .frame(width: 112, height: 112)
+
                     VAUCrestMark()
                         .fill(palette.accentCopper)
-                        .padding(18)
+                        .frame(width: 48, height: 48)
                 }
-                .frame(width: 84, height: 84)
                 .accessibilityHidden(true)
 
                 VStack(spacing: VAUSpacing.xxs) {
                     Text(L10n.string("brand.short_name", language: language))
-                        .vauTextStyle(.display)
+                        .font(.system(.title, design: .default, weight: .bold))
+                        .tracking(-0.6)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
 
                     Text(L10n.string("brand.school_name", language: language))
                         .vauTextStyle(.subheadline)
                         .foregroundStyle(palette.secondaryInk)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 ProgressView()

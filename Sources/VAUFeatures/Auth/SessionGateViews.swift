@@ -50,6 +50,8 @@ public struct SessionExpiredView: View {
                     Button(action: onSignInAgain) {
                         Text(L10n.string("auth.session_expired.action", language: language))
                             .vauTextStyle(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
@@ -115,6 +117,8 @@ public struct UnsupportedRoleView: View {
                         Button(action: onSignOut) {
                             Text(L10n.string("personal.logout", language: language))
                                 .vauTextStyle(.headline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(Color.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -129,6 +133,8 @@ public struct UnsupportedRoleView: View {
                             Button(action: onEnterDemo) {
                                 Text(L10n.string("auth.login.demo_mode", language: language))
                                     .vauTextStyle(.footnoteMedium)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                                     .foregroundStyle(palette.secondaryInk)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, VAUSpacing.xs)
@@ -234,6 +240,8 @@ public struct DeviceSecurityNoticeView: View {
                             Button(action: onContinue) {
                                 Text(L10n.string("security.continue_anyway", language: language))
                                     .vauTextStyle(.headline)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                                     .foregroundStyle(Color.white)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 13)
@@ -310,6 +318,8 @@ public struct ProfileConfirmationSheet: View {
                 Button(action: onUpdateNow) {
                     Text(L10n.string("profile_confirmation.update_now", language: language))
                         .vauTextStyle(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)

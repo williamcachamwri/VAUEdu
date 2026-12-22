@@ -91,9 +91,12 @@ public struct OnboardingView: View {
                 Button(action: onComplete) {
                     Text(L10n.string("auth.onboarding.skip", language: language))
                         .vauTextStyle(.footnoteMedium)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .foregroundStyle(palette.secondaryInk)
                         .padding(.horizontal, VAUSpacing.xs)
                         .padding(.vertical, VAUSpacing.xxs)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
             }
@@ -130,12 +133,29 @@ public struct OnboardingView: View {
                 .frame(height: 248)
 
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                Text("\(slide.tag) / 03")
-                    .vauTextStyle(.code)
-                    .foregroundStyle(palette.accentCopper)
+                HStack(spacing: VAUSpacing.xs) {
+                    Text("\(slide.tag) / 03")
+                        .font(VAUType.code)
+                        .tracking(1.0)
+                        .foregroundStyle(palette.accentCopper)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Rectangle()
+                        .fill(palette.hairline)
+                        .frame(width: 28, height: 1)
+                        .accessibilityHidden(true)
+
+                    Text("VAU · OBSIDIAN")
+                        .font(VAUType.code)
+                        .tracking(1.0)
+                        .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                }
 
                 Text(L10n.string(slide.titleKey, language: language))
-                    .vauTextStyle(.display)
+                    .font(.system(.title, design: .default, weight: .bold))
+                    .tracking(-0.6)
                     .foregroundStyle(palette.primaryInk)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -188,6 +208,8 @@ public struct OnboardingView: View {
                     )
                 )
                 .vauTextStyle(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -198,6 +220,8 @@ public struct OnboardingView: View {
             Button(action: onEnterDemo) {
                 Text(L10n.string("auth.login.demo_mode", language: language))
                     .vauTextStyle(.footnoteMedium)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                     .foregroundStyle(palette.secondaryInk)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, VAUSpacing.xs)
@@ -237,6 +261,7 @@ private struct OnboardingLanguagePill: View {
         .overlay {
             Capsule().strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -248,7 +273,6 @@ private struct OnboardingGeometryCanvas: View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.card + 4, style: .continuous)
         ZStack {
             shape.fill(palette.surface)
-            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
 
             Canvas { context, size in
                 drawPrecisionGrid(in: &context, size: size)
@@ -264,6 +288,15 @@ private struct OnboardingGeometryCanvas: View {
             .clipShape(shape)
 
             centerOverlay
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(palette.accentCopper.opacity(palette.isDark ? 0.78 : 0.62))
+                .frame(height: 1.5)
+        }
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
         .accessibilityHidden(true)
     }
@@ -334,6 +367,36 @@ private struct OnboardingGeometryCanvas: View {
         horizon.move(to: CGPoint(x: 24, y: center.y))
         horizon.addLine(to: CGPoint(x: size.width - 24, y: center.y))
         context.stroke(horizon, with: .color(palette.accentBlue.opacity(0.35)), lineWidth: 1.0)
+
+        var degreeTicks = Path()
+        for step in 0..<24 {
+            let angle = Double(step) * (.pi * 2.0 / 24.0)
+            let inner: CGFloat = step % 6 == 0 ? 79 : 82
+            let outer: CGFloat = 86
+            degreeTicks.move(
+                to: CGPoint(
+                    x: center.x + CGFloat(cos(angle)) * inner,
+                    y: center.y + CGFloat(sin(angle)) * inner
+                )
+            )
+            degreeTicks.addLine(
+                to: CGPoint(
+                    x: center.x + CGFloat(cos(angle)) * outer,
+                    y: center.y + CGFloat(sin(angle)) * outer
+                )
+            )
+        }
+        context.stroke(degreeTicks, with: .color(palette.accentCopper.opacity(0.45)), lineWidth: 0.9)
+
+        var runwayTicks = Path()
+        var rx: CGFloat = 32
+        while rx <= size.width - 32 {
+            let major = Int(rx) % 32 == 0
+            runwayTicks.move(to: CGPoint(x: rx, y: size.height - 16))
+            runwayTicks.addLine(to: CGPoint(x: rx, y: size.height - (major ? 24 : 20)))
+            rx += 16
+        }
+        context.stroke(runwayTicks, with: .color(palette.hairline), lineWidth: 0.8)
     }
 
     private func drawCampusElevation(in context: inout GraphicsContext, size: CGSize) {
