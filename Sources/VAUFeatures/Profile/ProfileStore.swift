@@ -210,22 +210,67 @@ public final class ProfileStore {
         errorMessage = nil
         defer { isLoading = false }
 
-        do {
-            async let summaryTask = repository.fetchSummaryProfile()
-            async let fullTask = repository.fetchFullProfile()
-            async let avatarTask = fetchAvatarSafely()
+        async let summaryOutcome = capture { try await repository.fetchSummaryProfile() }
+        async let fullOutcome = capture { try await repository.fetchFullProfile() }
+        async let avatarTask = fetchAvatarSafely()
 
-            let (loadedSummary, loadedFull, loadedAvatar) = try await (summaryTask, fullTask, avatarTask)
+        let summaryResult = await summaryOutcome
+        let fullResult = await fullOutcome
+        let loadedAvatar = await avatarTask
+
+        var firstError: Error?
+
+        switch summaryResult {
+        case let .success(loadedSummary):
             summaryEnvelope = loadedSummary
+        case let .failure(error):
+            firstError = error
+            Self.logger.error("Failed to load summary profile: \(error.localizedDescription, privacy: .public)")
+        }
+
+        switch fullResult {
+        case let .success(loadedFull):
             fullProfileEnvelope = loadedFull
+        case let .failure(error):
+            if firstError == nil { firstError = error }
+            Self.logger.error("Failed to load full profile: \(error.localizedDescription, privacy: .public)")
+        }
+
+        if let loadedAvatar, !loadedAvatar.isEmpty {
             avatarData = loadedAvatar
-        } catch {
-            Self.logger.error("Failed to load student profile: \(error.localizedDescription, privacy: .public)")
-            errorMessage = error.localizedDescription
+        } else if let embedded = Self.decodeBase64Avatar(summary?.avatarBase64) {
+            avatarData = embedded
+        }
+
+        if summary == nil && fullProfile == nil, let firstError {
+            errorMessage = firstError.localizedDescription
         }
     }
 
     private func fetchAvatarSafely() async -> Data? {
         try? await repository.fetchAvatarData()
+    }
+
+    private func capture<Value: Sendable>(
+        _ operation: () async throws -> Value
+    ) async -> Result<Value, Error> {
+        do {
+            return .success(try await operation())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private static func decodeBase64Avatar(_ raw: String?) -> Data? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let payload: String
+        if let commaIndex = trimmed.firstIndex(of: ","), trimmed.lowercased().hasPrefix("data:") {
+            payload = String(trimmed[trimmed.index(after: commaIndex)...])
+        } else {
+            payload = trimmed
+        }
+        return Data(base64Encoded: payload, options: .ignoreUnknownCharacters)
     }
 }

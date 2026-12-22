@@ -59,7 +59,25 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
     }
 
     public func fetchAvatarData() async throws -> Data? {
-        try await profileEndpoints.fetchAvatarData()
+        let cacheKey = "profile.avatar"
+        do {
+            if let fresh = try await profileEndpoints.fetchAvatarData(), !fresh.isEmpty {
+                try? await cacheStore.save(fresh.base64EncodedString(), forKey: cacheKey)
+                return fresh
+            }
+        } catch let authError as AuthError {
+            throw authError
+        } catch {
+            Self.logger.notice("Falling back to cached avatar after network error: \(error.localizedDescription, privacy: .public)")
+        }
+
+        if let cached = await cacheStore.load(String.self, forKey: cacheKey),
+           let decoded = Data(base64Encoded: cached.value),
+           !decoded.isEmpty
+        {
+            return decoded
+        }
+        return nil
     }
 
     public func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus {

@@ -12,6 +12,7 @@ public final class HomeStore {
     )
 
     public private(set) var summaryProfile: StudentSummaryProfile?
+    public private(set) var avatarData: Data?
     public private(set) var scheduleEntries: [ScheduleEntry] = []
     public private(set) var latestNotices: [NewsArticleSummary] = []
     public private(set) var liveStatus: LiveClassStatus = .noClassesToday
@@ -47,6 +48,7 @@ public final class HomeStore {
         }
 
         async let profileResult = capture { try await repository.fetchSummaryProfile() }
+        async let avatarResult = capture { try await repository.fetchAvatarData() }
         async let lessonsResult = capture {
             try await repository.fetchWeeklySchedule(date: now, isMonthly: false, language: language)
         }
@@ -56,6 +58,7 @@ public final class HomeStore {
         }
 
         let profileOutcome = await profileResult
+        let avatarOutcome = await avatarResult
         let lessonsOutcome = await lessonsResult
         let examsOutcome = await examsResult
         let newsOutcome = await newsResult
@@ -67,6 +70,12 @@ public final class HomeStore {
             summaryProfile = envelope.value
             succeededCount += 1
             if envelope.isStale { staleDates.append(envelope.cachedAt) }
+        }
+
+        if case let .success(loadedAvatar) = avatarOutcome, let loadedAvatar, !loadedAvatar.isEmpty {
+            avatarData = loadedAvatar
+        } else if avatarData == nil, let embedded = Self.decodeBase64Avatar(summaryProfile?.avatarBase64) {
+            avatarData = embedded
         }
 
         var scheduleLoaded = false
@@ -132,6 +141,7 @@ public final class HomeStore {
 
     public func reset() {
         summaryProfile = nil
+        avatarData = nil
         cachedLessons = []
         cachedExams = []
         scheduleEntries = []
@@ -142,6 +152,19 @@ public final class HomeStore {
         lastUpdatedAt = nil
         isLoading = false
         isRefreshing = false
+    }
+
+    private static func decodeBase64Avatar(_ raw: String?) -> Data? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let payload: String
+        if let commaIndex = trimmed.firstIndex(of: ","), trimmed.lowercased().hasPrefix("data:") {
+            payload = String(trimmed[trimmed.index(after: commaIndex)...])
+        } else {
+            payload = trimmed
+        }
+        return Data(base64Encoded: payload, options: .ignoreUnknownCharacters)
     }
 
     private func capture<Value: Sendable>(

@@ -52,8 +52,8 @@ public struct PersonalTabView: View {
         .refreshable {
             await store.refresh()
         }
-        .task {
-            if store.summary == nil {
+        .task(id: ObjectIdentifier(store)) {
+            if store.summary == nil || store.avatarData == nil {
                 await store.load()
             }
         }
@@ -88,17 +88,11 @@ public struct PersonalTabView: View {
     private var studentIdentityCard: some View {
         let cardContent = ObsidianCard(padding: VAUSpacing.md) {
             HStack(spacing: VAUSpacing.md) {
-                ZStack {
-                    Circle()
-                        .fill(palette.subtleBlueFill)
-                    Circle()
-                        .strokeBorder(palette.accentBlue.opacity(0.28), lineWidth: VAURadius.hairline)
-                    Text(initials(from: store.summary?.fullName ?? "VAU"))
-                        .vauTextStyle(.headline)
-                        .foregroundStyle(palette.accentBlue)
-                }
-                .frame(width: 54, height: 54)
-                .accessibilityHidden(true)
+                StudentAvatarView(
+                    imageData: store.avatarData,
+                    fullName: store.summary?.fullName ?? "VAU",
+                    size: 56
+                )
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: VAUSpacing.xs) {
@@ -489,18 +483,13 @@ public struct PersonalTabView: View {
     }
 
     private var versionFooter: some View {
-        VStack(spacing: VAUSpacing.xxs) {
-            HStack(spacing: VAUSpacing.xs) {
-                VAUCrestMark()
-                    .fill(palette.accentCopper)
-                    .frame(width: 14, height: 14)
-                    .accessibilityHidden(true)
-                Text(L10n.string("brand.school_name", language: language))
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.secondaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-            }
+        VStack(spacing: VAUSpacing.xs) {
+            VAUSchoolLogo(height: 24)
+            Text(L10n.string("brand.school_name", language: language))
+                .vauTextStyle(.footnoteMedium)
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
             Text(store.appVersionDisplay)
                 .vauTextStyle(.timestamp)
                 .foregroundStyle(palette.tertiaryInk)
@@ -596,12 +585,5 @@ public struct PersonalTabView: View {
             .foregroundStyle(resolvedTint)
             .frame(width: 24, height: 24, alignment: .center)
             .accessibilityHidden(true)
-    }
-
-    private func initials(from fullName: String) -> String {
-        let parts = fullName.split(whereSeparator: \.isWhitespace)
-        let first = parts.first?.first.map(String.init) ?? "V"
-        let last = parts.count > 1 ? parts.last?.first.map(String.init) ?? "" : ""
-        return (first + last).uppercased()
     }
 }

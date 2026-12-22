@@ -67,14 +67,42 @@ struct ProfileEndpointsTests {
         let missingAvatar = try await endpoints.fetchAvatarData()
         #expect(missingAvatar == nil)
 
+        // Binary JPEG response even without image/* Content-Type.
+        let jpegBytes = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+        await mock.enqueue(
+            HTTPResponse(
+                statusCode: 200,
+                headers: ["Content-Type": "application/octet-stream"],
+                body: jpegBytes
+            )
+        )
+        let binaryAvatar = try await endpoints.fetchAvatarData()
+        #expect(binaryAvatar == jpegBytes)
+
+        // Remote image URL returned inside JSON envelope.
+        await mock.enqueueJSON(#"{"success":true,"data":{"avatarUrl":"/Media/avatars/2254810128.jpg"}}"#)
+        await mock.enqueue(
+            HTTPResponse(
+                statusCode: 200,
+                headers: ["Content-Type": "image/jpeg"],
+                body: jpegBytes
+            )
+        )
+        let urlAvatar = try await endpoints.fetchAvatarData()
+        #expect(urlAvatar == jpegBytes)
+
         let requests = await mock.requests()
-        #expect(requests.count == 5)
-        #expect(requests.allSatisfy { $0.url.host == "portal.vau.edu.vn" })
+        #expect(requests.count == 8)
+        #expect(requests[0].url.host == "portal.vau.edu.vn")
         #expect(requests[0].url.path == "/api/user/get-summary-profile")
         #expect(requests[1].url.path == "/api/user/profile")
         #expect(requests[2].url.path == "/api/user/image")
         #expect(requests[3].url.path == "/api/personal-profile/me")
         #expect(requests[4].url.path == "/api/user/image")
+        #expect(requests[5].url.path == "/api/user/image")
+        #expect(requests[6].url.path == "/api/user/image")
+        #expect(requests[7].url.host == "media.vaa.edu.vn")
+        #expect(requests[7].url.path == "/Media/avatars/2254810128.jpg")
     }
 
     private func makeAuthenticatedMock() throws -> (AuthenticatedHTTPClient, MockHTTPTransport) {

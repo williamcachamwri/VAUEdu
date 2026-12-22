@@ -51,7 +51,7 @@ public struct ProfileEndpoints: Sendable {
         guard !response.body.isEmpty else { return nil }
 
         let contentType = response.headerValue("Content-Type")?.lowercased() ?? ""
-        if contentType.hasPrefix("image/") {
+        if contentType.hasPrefix("image/") || Self.looksLikeBinaryImage(response.body) {
             return response.body
         }
 
@@ -59,22 +59,23 @@ public struct ProfileEndpoints: Sendable {
             || (try? JSONSerialization.jsonObject(with: response.body, options: [.fragmentsAllowed])) != nil
 
         if isJSONPayload {
-            guard let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body) else {
-                return nil
-            }
-            let base64String: String?
-            if let direct = payload as? String {
-                base64String = direct
-            } else if let dict = payload as? [String: Any] {
-                base64String = JSONExtract.string(dict, keys: ["image", "avatar", "avatarBase64", "base64", "data"])
+            let extractedText: String?
+            if let (payload, _) = try? BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body) {
+                extractedText = Self.extractAvatarText(from: payload)
+            } else if let rawString = try? JSONSerialization.jsonObject(
+                with: response.body,
+                options: [.fragmentsAllowed]
+            ) as? String {
+                extractedText = rawString
             } else {
-                base64String = nil
+                extractedText = nil
             }
-            return base64String.flatMap(decodeBase64Image)
+            guard let extractedText else { return nil }
+            return try await resolveAvatarText(extractedText)
         }
 
         if let rawText = String(data: response.body, encoding: .utf8) {
-            return decodeBase64Image(rawText)
+            return try await resolveAvatarText(rawText)
         }
         return response.body
     }
@@ -105,7 +106,7 @@ public struct ProfileEndpoints: Sendable {
             major: JSONExtract.string(dict, keys: ["major", "majorName", "tenNganh", "nganhHoc"]) ?? "",
             faculty: JSONExtract.string(dict, keys: ["faculty", "facultyName", "tenKhoa", "khoa"]) ?? "",
             dateOfBirth: JSONExtract.string(dict, keys: ["birthDate", "dateOfBirth", "ngaySinh"]),
-            avatarBase64: JSONExtract.string(dict, keys: ["avatarBase64", "avatar", "image"]),
+            avatarBase64: JSONExtract.string(dict, keys: ["avatarBase64", "avatar", "image", "imageBase64", "avatarData"]),
             academicStatus: JSONExtract.string(dict, keys: ["academicStatus", "studentStatusName", "trangThaiHocTap", "status"])
         )
     }
@@ -226,15 +227,113 @@ public struct ProfileEndpoints: Sendable {
         )
     }
 
+    private static let avatarStringKeys = [
+        "image", "avatar", "avatarBase64", "imageBase64", "base64", "base64Image",
+        "fileBase64", "imageData", "fileData", "content", "data",
+        "avatarUrl", "imageUrl", "url",
+    ]
+
+    private static func extractAvatarText(from payload: Any) -> String? {
+        if let direct = payload as? String {
+            let trimmed = direct.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        if let dict = payload as? [String: Any] {
+            if let value = JSONExtract.string(dict, keys: avatarStringKeys) {
+                return value
+            }
+            for nestedKey in ["data", "file", "avatar", "image"] {
+                if let nested = dict[nestedKey] as? [String: Any],
+                   let value = JSONExtract.string(nested, keys: avatarStringKeys)
+                {
+                    return value
+                }
+            }
+        }
+        return nil
+    }
+
+    private func resolveAvatarText(_ raw: String) async throws -> Data? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("\""), trimmed.hasSuffix("\""), trimmed.count >= 2 {
+            trimmed = String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !trimmed.isEmpty else { return nil }
+
+        if let remoteURL = resolveAvatarURL(from: trimmed) {
+            let imageRequest = HTTPRequest(
+                url: remoteURL,
+                method: .get,
+                headers: ["Accept": "image/*"]
+            )
+            let imageResponse: HTTPResponse
+            if remoteURL.host?.lowercased() == environment.portalBaseURL.host?.lowercased() {
+                imageResponse = try await client.execute(imageRequest)
+            } else {
+                imageResponse = try await client.client.execute(imageRequest)
+            }
+            guard !imageResponse.body.isEmpty else { return nil }
+            return imageResponse.body
+        }
+
+        return decodeBase64Image(trimmed)
+    }
+
+    private func resolveAvatarURL(from raw: String) -> URL? {
+        let lower = raw.lowercased()
+        guard !lower.hasPrefix("data:") else { return nil }
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
+            return URL(string: raw)
+        }
+        if raw.hasPrefix("/") || lower.hasPrefix("media/") || lower.hasPrefix("uploads/") {
+            let path = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
+            if path.lowercased().hasPrefix("media/") {
+                return environment.mediaBaseURL.appending(path: path)
+            }
+            return environment.portalBaseURL.appending(path: path)
+        }
+        return nil
+    }
+
     private func decodeBase64Image(_ raw: String) -> Data? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let payload: String
-        if let commaIndex = trimmed.firstIndex(of: ","), trimmed.hasPrefix("data:") {
+        if let commaIndex = trimmed.firstIndex(of: ","), trimmed.lowercased().hasPrefix("data:") {
             payload = String(trimmed[trimmed.index(after: commaIndex)...])
         } else {
             payload = trimmed
         }
-        return Data(base64Encoded: payload, options: .ignoreUnknownCharacters)
+        var normalized = payload
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+            .filter { !$0.isWhitespace }
+        let remainder = normalized.count % 4
+        if remainder != 0 {
+            normalized.append(String(repeating: "=", count: 4 - remainder))
+        }
+        guard let decoded = Data(base64Encoded: normalized, options: .ignoreUnknownCharacters),
+              !decoded.isEmpty
+        else {
+            return nil
+        }
+        return decoded
+    }
+
+    private static func looksLikeBinaryImage(_ data: Data) -> Bool {
+        let bytes = [UInt8](data.prefix(12))
+        guard bytes.count >= 4 else { return false }
+        // JPEG (FF D8 FF), PNG (89 50 4E 47), GIF (47 49 46 38), WebP (RIFF....WEBP)
+        if bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF { return true }
+        if bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 { return true }
+        if bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38 { return true }
+        if bytes.count >= 12,
+           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
+           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50
+        {
+            return true
+        }
+        return false
     }
 }

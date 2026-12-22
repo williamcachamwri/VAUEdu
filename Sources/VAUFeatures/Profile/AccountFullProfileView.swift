@@ -110,8 +110,8 @@ public struct AccountFullProfileView: View {
         .refreshable {
             await store.refresh()
         }
-        .task {
-            if store.fullProfile == nil {
+        .task(id: ObjectIdentifier(store)) {
+            if store.fullProfile == nil || store.avatarData == nil {
                 await store.load()
             }
         }
@@ -128,17 +128,11 @@ public struct AccountFullProfileView: View {
     private func profileHeader(_ summary: StudentSummaryProfile) -> some View {
         ObsidianCard {
             HStack(spacing: VAUSpacing.md) {
-                ZStack {
-                    Circle()
-                        .fill(palette.subtleBlueFill)
-                    Circle()
-                        .strokeBorder(palette.accentBlue.opacity(0.28), lineWidth: VAURadius.hairline)
-                    Text(initials(from: summary.fullName))
-                        .vauTextStyle(.headline)
-                        .foregroundStyle(palette.accentBlue)
-                }
-                .frame(width: 52, height: 52)
-                .accessibilityHidden(true)
+                StudentAvatarView(
+                    imageData: store.avatarData,
+                    fullName: summary.fullName,
+                    size: 56
+                )
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(summary.fullName)
@@ -421,13 +415,6 @@ public struct AccountFullProfileView: View {
             ProfileFieldRow(label: isEN ? "High School" : "Trường THPT", value: score.highSchoolName ?? ""),
             ProfileFieldRow(label: isEN ? "Graduation Year" : "Năm tốt nghiệp", value: score.graduationYear ?? "", monospaced: true),
         ]
-    }
-
-    private func initials(from fullName: String) -> String {
-        let parts = fullName.split(whereSeparator: \.isWhitespace)
-        let first = parts.first?.first.map(String.init) ?? "V"
-        let last = parts.count > 1 ? parts.last?.first.map(String.init) ?? "" : ""
-        return (first + last).uppercased()
     }
 }
 
