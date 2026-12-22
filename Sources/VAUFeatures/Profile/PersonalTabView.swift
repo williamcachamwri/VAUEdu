@@ -56,9 +56,7 @@ public struct PersonalTabView: View {
             await store.refresh()
         }
         .task(id: ObjectIdentifier(store)) {
-            if store.summary == nil || store.avatarData == nil {
-                await store.load()
-            }
+            await store.loadIfNeeded()
         }
         .vauSensoryFeedback(trigger: preferenceHapticTick, style: .selection)
         .confirmationDialog(
@@ -99,12 +97,16 @@ public struct PersonalTabView: View {
                 )
             }
             HStack(spacing: 14) {
-                StudentAvatarView(imageData: store.avatarData, fullName: store.summary?.fullName ?? "VAU", size: 58)
+                StudentAvatarView(
+                    imageData: store.avatarData,
+                    fullName: store.displayName ?? "VAU",
+                    size: 58
+                )
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(store.summary?.fullName ?? L10n.string("brand.short_name", language: language))
+                    Text(store.displayName ?? L10n.string("brand.short_name", language: language))
                         .font(VAUType.title).foregroundStyle(palette.primaryInk)
-                    if let summary = store.summary {
-                        Text(summary.trimmedStudentCode).font(VAUType.codeLarge).foregroundStyle(palette.accentCopper)
+                    if let studentCode = store.displayStudentCode {
+                        Text(studentCode).font(VAUType.codeLarge).foregroundStyle(palette.accentCopper)
                     }
                 }
                 Spacer(minLength: 0)

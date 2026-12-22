@@ -488,6 +488,89 @@ struct LibraryMapProfileTests {
         #expect(await bridge.copiedTexts == [full.basic.studentID])
     }
 
+    @Test func profileStoreHydratesCacheAndSkipsRedundantTabReloads() async throws {
+        actor CountingProfileRepository: StudentDataRepository {
+            let base = StubStudentRepository()
+            private(set) var summaryCalls = 0
+            private(set) var fullCalls = 0
+            private(set) var avatarCalls = 0
+
+            func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
+                summaryCalls += 1
+                return try await base.fetchSummaryProfile()
+            }
+            func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile> {
+                fullCalls += 1
+                return try await base.fetchFullProfile()
+            }
+            func fetchAvatarData() async throws -> Data? {
+                avatarCalls += 1
+                return nil
+            }
+            func fetchProfileConfirmationStatus() async throws -> ProfileConfirmationStatus { try await base.fetchProfileConfirmationStatus() }
+            func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]> { try await base.fetchSemesters() }
+            func fetchWeeklySchedule(date: Date, isMonthly: Bool, language: AppLanguage) async throws -> CacheEnvelope<[ScheduleEntry]> { try await base.fetchWeeklySchedule(date: date, isMonthly: isMonthly, language: language) }
+            func fetchSemesterSchedule(semesterID: Int) async throws -> CacheEnvelope<[ScheduleEntry]> { try await base.fetchSemesterSchedule(semesterID: semesterID) }
+            func fetchExamSchedule() async throws -> CacheEnvelope<[ScheduleEntry]> { try await base.fetchExamSchedule() }
+            func fetchAcademicTranscript() async throws -> CacheEnvelope<AcademicTranscript> { try await base.fetchAcademicTranscript() }
+            func fetchAttendanceHistory() async throws -> CacheEnvelope<AttendanceHistory> { try await base.fetchAttendanceHistory() }
+            func fetchAttendanceAuditLog(recordID: String) async throws -> [AttendanceAuditEntry] { try await base.fetchAttendanceAuditLog(recordID: recordID) }
+            func submitAttendanceComplaint(recordID: String, content: String) async throws -> AttendanceComplaint { try await base.submitAttendanceComplaint(recordID: recordID, content: content) }
+            func fetchTuitionOverview(studentCode: String, semesterID: Int) async throws -> CacheEnvelope<TuitionOverview> { try await base.fetchTuitionOverview(studentCode: studentCode, semesterID: semesterID) }
+            func updateTuitionExtensions(studentCode: String, items: [TuitionExtensionUpdateItem]) async throws -> TuitionExtensionUpdateResult { try await base.updateTuitionExtensions(studentCode: studentCode, items: items) }
+            func fetchNewsCategories() async throws -> [NewsCategory] { try await base.fetchNewsCategories() }
+            func fetchNewsPage(pageNumber: Int, pageSize: Int, categoryID: String?, search: String?) async throws -> CacheEnvelope<NewsPage> { try await base.fetchNewsPage(pageNumber: pageNumber, pageSize: pageSize, categoryID: categoryID, search: search) }
+            func fetchNewsDetail(articleID: String) async throws -> CacheEnvelope<NewsArticleDetail> { try await base.fetchNewsDetail(articleID: articleID) }
+            func fetchLibraryBooks(page: Int, pageSize: Int, search: String?) async throws -> CacheEnvelope<LibraryPage> { try await base.fetchLibraryBooks(page: page, pageSize: pageSize, search: search) }
+            func fetchLibraryTOC(bookID: String) async throws -> (source: LibraryTOCSource, items: [LibraryTOCItem]) { try await base.fetchLibraryTOC(bookID: bookID) }
+            func startLibraryReadSession(bookID: String) async throws -> LibraryReadSession { try await base.startLibraryReadSession(bookID: bookID) }
+            func fetchLibraryPDFData(bookID: String, session: LibraryReadSession) async throws -> Data { try await base.fetchLibraryPDFData(bookID: bookID, session: session) }
+            func endLibraryReadSession(bookID: String, sessionID: String, durationSeconds: Int) async throws -> Bool { try await base.endLibraryReadSession(bookID: bookID, sessionID: sessionID, durationSeconds: durationSeconds) }
+            func verifyAdmissionEligibility(encryptedStudentCode: String) async throws -> Bool { try await base.verifyAdmissionEligibility(encryptedStudentCode: encryptedStudentCode) }
+        }
+
+        let suiteName = "vau.test.profile.preload.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let cacheDir = FileManager.default.temporaryDirectory
+            .appending(path: "vau-profile-preload-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: cacheDir) }
+
+        let cacheStore = LocalCacheStore(directoryURL: cacheDir)
+        let avatarBytes = Data([0x89, 0x50, 0x4E, 0x47])
+        try await cacheStore.save(TestStudentFixtures.summaryProfile, forKey: "profile.summary")
+        try await cacheStore.save(avatarBytes.base64EncodedString(), forKey: "profile.avatar")
+
+        let repo = CountingProfileRepository()
+        let store = ProfileStore(
+            repository: repo,
+            preferencesStore: UserPreferencesStore(suiteName: suiteName),
+            cacheStore: cacheStore,
+            fallbackIdentity: TestStudentFixtures.identity
+        )
+
+        #expect(store.displayName == TestStudentFixtures.identity.fullName)
+        #expect(store.displayStudentCode == TestStudentFixtures.studentCode)
+
+        await store.loadIfNeeded()
+        #expect(store.hasLoadedOnce)
+        #expect(store.avatarData == avatarBytes)
+        #expect(await repo.summaryCalls == 1)
+        #expect(await repo.fullCalls == 1)
+        #expect(await repo.avatarCalls == 1)
+
+        // Repeated tab visits must not trigger redundant network loads.
+        await store.loadIfNeeded()
+        await store.loadIfNeeded()
+        #expect(await repo.summaryCalls == 1)
+        #expect(await repo.fullCalls == 1)
+        #expect(await repo.avatarCalls == 1)
+
+        // Explicit pull-to-refresh still fetches fresh data.
+        await store.refresh()
+        #expect(await repo.summaryCalls == 2)
+    }
+
     @Test func admissionOnboardingLauncherValidatesKeyAndEncryptsStudentCode() async throws {
         let missingKeyBridge = TestPlatformBridge(storedAdmissionKey: nil)
         let missingResult = await AdmissionOnboardingLauncher.prepareLaunch(

@@ -100,9 +100,13 @@ public struct StudentAppRootView<
         .onChange(of: sessionIdentity) { _, _ in
             rebuildFeatureStores()
         }
+        .task(id: ObjectIdentifier(profileStore)) {
+            guard sessionStore.sessionState.isAuthenticated else { return }
+            await profileStore.loadIfNeeded()
+        }
         .onChange(of: sessionStore.preferences.fallbackBellSchedule) { _, _ in
             Task {
-                await profileStore.refresh()
+                await profileStore.syncPreferences()
             }
         }
     }
@@ -405,6 +409,7 @@ public struct StudentAppRootView<
             preferencesStore: sessionStore.preferencesStore,
             cacheStore: sessionStore.cacheStore,
             platformBridge: sessionStore.platformBridge,
+            fallbackIdentity: sessionStore.currentIdentity,
             initialBiometricEnabled: sessionStore.biometricEnabled,
             onThemeChanged: { preference in
                 Task {

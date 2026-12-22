@@ -111,8 +111,12 @@ public struct AccountFullProfileView: View {
             await store.refresh()
         }
         .task(id: ObjectIdentifier(store)) {
-            if store.fullProfile == nil || store.avatarData == nil {
-                await store.load()
+            if store.fullProfile == nil {
+                if store.hasLoadedOnce {
+                    await store.refresh()
+                } else {
+                    await store.loadIfNeeded()
+                }
             }
         }
         .vauSensoryFeedback(trigger: copyHapticTick, style: .lightImpact)

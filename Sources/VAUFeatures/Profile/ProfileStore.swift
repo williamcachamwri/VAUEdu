@@ -15,6 +15,7 @@ public final class ProfileStore {
     private let preferencesStore: UserPreferencesStore
     private let cacheStore: LocalCacheStore?
     private let platformBridge: (any PlatformBridge)?
+    public let fallbackIdentity: StudentIdentity?
 
     private let onThemeChanged: ((AppThemePreference) -> Void)?
     private let onLanguageChanged: ((AppLanguage) -> Void)?
@@ -31,14 +32,18 @@ public final class ProfileStore {
     public private(set) var cacheSizeBytes: Int64 = 0
     public private(set) var isLoading: Bool = false
     public private(set) var isClearingCache: Bool = false
+    public private(set) var hasLoadedOnce: Bool = false
     public private(set) var errorMessage: String?
     public var statusMessage: String?
+
+    private var inFlightLoadTask: Task<Void, Never>?
 
     public init(
         repository: any StudentDataRepository,
         preferencesStore: UserPreferencesStore = UserPreferencesStore(),
         cacheStore: LocalCacheStore? = nil,
         platformBridge: (any PlatformBridge)? = nil,
+        fallbackIdentity: StudentIdentity? = nil,
         initialBiometricEnabled: Bool = false,
         onThemeChanged: ((AppThemePreference) -> Void)? = nil,
         onLanguageChanged: ((AppLanguage) -> Void)? = nil,
@@ -50,6 +55,7 @@ public final class ProfileStore {
         self.preferencesStore = preferencesStore
         self.cacheStore = cacheStore
         self.platformBridge = platformBridge
+        self.fallbackIdentity = fallbackIdentity
         self.biometricEnabled = initialBiometricEnabled
         self.onThemeChanged = onThemeChanged
         self.onLanguageChanged = onLanguageChanged
@@ -64,6 +70,26 @@ public final class ProfileStore {
 
     public var fullProfile: StudentFullProfile? {
         fullProfileEnvelope?.value
+    }
+
+    public var displayName: String? {
+        if let name = summary?.fullName.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        if let name = fallbackIdentity?.fullName.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return nil
+    }
+
+    public var displayStudentCode: String? {
+        if let code = summary?.trimmedStudentCode, !code.isEmpty {
+            return code
+        }
+        if let code = fallbackIdentity?.studentCode.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+            return code
+        }
+        return nil
     }
 
     public var language: AppLanguage {
@@ -88,23 +114,79 @@ public final class ProfileStore {
         ByteCountFormatter.string(fromByteCount: max(0, cacheSizeBytes), countStyle: .file)
     }
 
+    public func loadIfNeeded() async {
+        if hasLoadedOnce && summary != nil {
+            return
+        }
+        await runCoalescedLoad(includeBiometricCheck: true)
+    }
+
     public func load() async {
-        preferences = await preferencesStore.loadSnapshot()
-        if let platformBridge {
-            biometricAvailable = await platformBridge.isBiometricAuthenticationAvailable()
-        }
-        if let cacheStore {
-            cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
-        }
-        await fetchProfiles()
+        await runCoalescedLoad(includeBiometricCheck: true)
     }
 
     public func refresh() async {
+        await runCoalescedLoad(includeBiometricCheck: false)
+    }
+
+    public func syncPreferences() async {
         preferences = await preferencesStore.loadSnapshot()
-        if let cacheStore {
-            cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
+    }
+
+    private func runCoalescedLoad(includeBiometricCheck: Bool) async {
+        if let existing = inFlightLoadTask {
+            await existing.value
+            return
         }
-        await fetchProfiles()
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.inFlightLoadTask = nil }
+
+            self.preferences = await self.preferencesStore.loadSnapshot()
+            await self.hydrateFromCacheIfNeeded()
+
+            if includeBiometricCheck, let platformBridge = self.platformBridge {
+                self.biometricAvailable = await platformBridge.isBiometricAuthenticationAvailable()
+            }
+            if let cacheStore = self.cacheStore {
+                self.cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
+            }
+
+            await self.fetchProfiles()
+            self.hasLoadedOnce = true
+
+            if let cacheStore = self.cacheStore {
+                self.cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
+            }
+        }
+
+        inFlightLoadTask = task
+        await task.value
+    }
+
+    private func hydrateFromCacheIfNeeded() async {
+        guard let cacheStore else { return }
+        if summaryEnvelope == nil,
+           let cachedSummary = await cacheStore.load(StudentSummaryProfile.self, forKey: "profile.summary")
+        {
+            summaryEnvelope = cachedSummary
+        }
+        if fullProfileEnvelope == nil,
+           let cachedFull = await cacheStore.load(StudentFullProfile.self, forKey: "profile.full")
+        {
+            fullProfileEnvelope = cachedFull
+        }
+        if avatarData == nil {
+            if let cachedAvatar = await cacheStore.load(String.self, forKey: "profile.avatar"),
+               let decoded = Data(base64Encoded: cachedAvatar.value),
+               !decoded.isEmpty
+            {
+                avatarData = decoded
+            } else if let embedded = Self.decodeBase64Avatar(summary?.avatarBase64) {
+                avatarData = embedded
+            }
+        }
     }
 
     public func setTheme(_ preference: AppThemePreference) async {
@@ -193,41 +275,68 @@ public final class ProfileStore {
     }
 
     private func fetchProfiles() async {
-        isLoading = true
+        let hadExistingProfile = summary != nil || fullProfile != nil
+        if !hadExistingProfile {
+            isLoading = true
+        }
         errorMessage = nil
         defer { isLoading = false }
 
-        async let summaryOutcome = capture { try await repository.fetchSummaryProfile() }
-        async let fullOutcome = capture { try await repository.fetchFullProfile() }
-        async let avatarTask = fetchAvatarSafely()
-
-        let summaryResult = await summaryOutcome
-        let fullResult = await fullOutcome
-        let loadedAvatar = await avatarTask
-
+        let repository = self.repository
         var firstError: Error?
 
-        switch summaryResult {
-        case let .success(loadedSummary):
-            summaryEnvelope = loadedSummary
-        case let .failure(error):
-            firstError = error
-            Self.logger.error("Failed to load summary profile: \(error.localizedDescription, privacy: .public)")
+        let summaryTask = Task { @MainActor [weak self] () -> Error? in
+            guard let self else { return nil }
+            do {
+                let loadedSummary = try await repository.fetchSummaryProfile()
+                self.summaryEnvelope = loadedSummary
+                if self.avatarData == nil,
+                   let embedded = Self.decodeBase64Avatar(loadedSummary.value.avatarBase64)
+                {
+                    self.avatarData = embedded
+                }
+                return nil
+            } catch {
+                Self.logger.error("Failed to load summary profile: \(error.localizedDescription, privacy: .public)")
+                return error
+            }
         }
 
-        switch fullResult {
-        case let .success(loadedFull):
-            fullProfileEnvelope = loadedFull
-        case let .failure(error):
-            if firstError == nil { firstError = error }
-            Self.logger.error("Failed to load full profile: \(error.localizedDescription, privacy: .public)")
+        let fullTask = Task { @MainActor [weak self] () -> Error? in
+            guard let self else { return nil }
+            do {
+                let loadedFull = try await repository.fetchFullProfile()
+                self.fullProfileEnvelope = loadedFull
+                if self.avatarData == nil,
+                   let embedded = Self.decodeBase64Avatar(loadedFull.value.summary.avatarBase64)
+                {
+                    self.avatarData = embedded
+                }
+                return nil
+            } catch {
+                Self.logger.error("Failed to load full profile: \(error.localizedDescription, privacy: .public)")
+                return error
+            }
         }
 
-        if let loadedAvatar, !loadedAvatar.isEmpty {
-            avatarData = loadedAvatar
-        } else if let embedded = Self.decodeBase64Avatar(summary?.avatarBase64) {
-            avatarData = embedded
+        let avatarTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let loadedAvatar = await self.fetchAvatarSafely(), !loadedAvatar.isEmpty {
+                self.avatarData = loadedAvatar
+            } else if self.avatarData == nil,
+                      let embedded = Self.decodeBase64Avatar(self.summary?.avatarBase64)
+            {
+                self.avatarData = embedded
+            }
         }
+
+        if let summaryError = await summaryTask.value {
+            firstError = summaryError
+        }
+        if let fullError = await fullTask.value, firstError == nil {
+            firstError = fullError
+        }
+        await avatarTask.value
 
         if summary == nil && fullProfile == nil, let firstError {
             errorMessage = firstError.localizedDescription
@@ -236,16 +345,6 @@ public final class ProfileStore {
 
     private func fetchAvatarSafely() async -> Data? {
         try? await repository.fetchAvatarData()
-    }
-
-    private func capture<Value: Sendable>(
-        _ operation: () async throws -> Value
-    ) async -> Result<Value, Error> {
-        do {
-            return .success(try await operation())
-        } catch {
-            return .failure(error)
-        }
     }
 
     private static func decodeBase64Avatar(_ raw: String?) -> Data? {
