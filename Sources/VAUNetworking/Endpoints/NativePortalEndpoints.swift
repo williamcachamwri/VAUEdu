@@ -848,10 +848,15 @@ public struct NativePortalEndpoints: Sendable {
         await fetchDepartmentsList(baseURL: environment.supportBaseURL, queryItems: [])
     }
 
-    public func fetchSupportTags() async -> [SupportTag] {
+    public func fetchSupportTags(activeOnly: Bool = true) async -> [SupportTag] {
+        var queryItems: [URLQueryItem] = []
+        if activeOnly {
+            queryItems.append(URLQueryItem(name: "activeOnly", value: "true"))
+        }
         guard let req = try? HTTPRequest.make(
             baseURL: environment.supportBaseURL,
             path: "/api/tags",
+            queryItems: queryItems,
             headers: ["Accept": "application/json"]
         ),
             let resp = try? await client.execute(req),
@@ -863,21 +868,54 @@ public struct NativePortalEndpoints: Sendable {
             guard let id = JSONExtract.string(item, keys: ["id"]),
                   let name = JSONExtract.string(item, keys: ["name"])
             else { return nil }
+            let deptObj = JSONExtract.object(item, keys: ["department"])
             return SupportTag(
                 id: id,
                 name: name,
                 colorHex: JSONExtract.string(item, keys: ["color"]),
                 departmentID: JSONExtract.string(item, keys: ["departmentId"])
+                    ?? deptObj.flatMap { JSONExtract.string($0, keys: ["id"]) },
+                departmentName: deptObj.flatMap { JSONExtract.string($0, keys: ["name"]) },
+                isActive: JSONExtract.bool(item, keys: ["isActive"]) ?? true
             )
         }
     }
 
-    public func fetchMySupportTickets() async throws -> [SupportTicketItem] {
-        // Next.js routes /api/tickets/[id] with a UUID lookup, so /api/tickets/my triggers HTTP 500.
+    public func fetchSupportAnnouncements() async -> [SupportAnnouncement] {
+        guard let req = try? HTTPRequest.make(
+            baseURL: environment.supportBaseURL,
+            path: "/api/announcements",
+            queryItems: [URLQueryItem(name: "activeOnly", value: "true")],
+            headers: ["Accept": "application/json"]
+        ),
+            let resp = try? await client.execute(req),
+            let arr = try? JSONSerialization.jsonObject(with: resp.body) as? [[String: Any]]
+        else {
+            return []
+        }
+        return arr.compactMap { item in
+            guard let id = JSONExtract.string(item, keys: ["id"]),
+                  let title = JSONExtract.string(item, keys: ["title"])
+            else { return nil }
+            return SupportAnnouncement(
+                id: id,
+                title: title,
+                content: PortalHTMLCleaner.stripToPlainText(JSONExtract.string(item, keys: ["content", "message"]) ?? ""),
+                type: JSONExtract.string(item, keys: ["type"]) ?? "INFO"
+            )
+        }
+    }
+
+    public func fetchMySupportTickets(status: String? = nil) async throws -> [SupportTicketItem] {
+        var queryItems: [URLQueryItem] = []
+        if let status, !status.isEmpty {
+            queryItems.append(URLQueryItem(name: "status", value: status))
+        }
         let effectiveResp = try await executePortalRequest(
             scope: .support,
             baseURL: environment.supportBaseURL,
-            path: "/api/tickets",
+            path: "/api/my-tickets",
+            queryItems: queryItems,
             method: .get
         )
         guard effectiveResp.isSuccess else {
@@ -902,12 +940,23 @@ public struct NativePortalEndpoints: Sendable {
     public func fetchSupportTicketDetail(id: String) async throws -> SupportTicketItem {
         let allowed = CharacterSet.urlPathAllowed
         let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
-        let resp = try await executePortalRequest(
+
+        async let detailRespTask = executePortalRequest(
             scope: .support,
             baseURL: environment.supportBaseURL,
             path: "/api/tickets/\(encoded)",
             method: .get
         )
+        async let commentsRespTask: HTTPResponse? = try? await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/tickets/\(encoded)/comments",
+            method: .get
+        )
+
+        let resp = try await detailRespTask
+        let commentsResp = await commentsRespTask
+
         guard resp.isSuccess,
               let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any]
         else {
@@ -915,23 +964,69 @@ public struct NativePortalEndpoints: Sendable {
             throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
         }
         let inner = JSONExtract.object(dict, keys: ["ticket", "data"]) ?? dict
-        return parseSupportTicket(from: inner, fallbackIndex: 0)
+        var parsed = parseSupportTicket(from: inner, fallbackIndex: 0)
+
+        if let commentsResp, commentsResp.isSuccess,
+           let rawComments = try? JSONSerialization.jsonObject(with: commentsResp.body) as? [[String: Any]]
+        {
+            let fetchedMessages = rawComments.enumerated().map { idx, item in
+                parseSupportComment(from: item, fallbackIndex: idx)
+            }
+            parsed = SupportTicketItem(
+                id: parsed.id,
+                ticketNumber: parsed.ticketNumber,
+                code: parsed.code,
+                title: parsed.title,
+                description: parsed.description,
+                status: parsed.status,
+                priority: parsed.priority,
+                tagID: parsed.tagID,
+                tagName: parsed.tagName,
+                tagColorHex: parsed.tagColorHex,
+                departmentID: parsed.departmentID,
+                departmentName: parsed.departmentName,
+                assignedUserName: parsed.assignedUserName,
+                creatorName: parsed.creatorName,
+                imageURLs: parsed.imageURLs,
+                createdAt: parsed.createdAt,
+                updatedAt: parsed.updatedAt,
+                messages: fetchedMessages,
+                history: parsed.history
+            )
+        }
+
+        // Mirror web portal: mark ticket notifications read asynchronously.
+        let readPayload = try? JSONSerialization.data(withJSONObject: [
+            "contextType": "TICKET",
+            "parentId": id,
+        ])
+        if let readPayload {
+            _ = try? await executePortalRequest(
+                scope: .support,
+                baseURL: environment.supportBaseURL,
+                path: "/api/notifications/read",
+                method: .patch,
+                body: readPayload
+            )
+        }
+
+        return parsed
     }
 
     public func createSupportTicket(
         title: String,
         description: String,
-        departmentID: String,
-        tagIDs: [String]
+        tagID: String,
+        priority: SupportTicketPriority = .normal,
+        imageURLs: [URL] = []
     ) async throws -> SupportTicketItem {
-        var payload: [String: Any] = [
+        let payload: [String: Any] = [
             "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
             "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
-            "departmentId": departmentID,
+            "tagId": tagID,
+            "priority": priority.rawValue,
+            "images": imageURLs.map(\.absoluteString),
         ]
-        if !tagIDs.isEmpty {
-            payload["tagIds"] = tagIDs
-        }
         let body = try JSONSerialization.data(withJSONObject: payload)
         let resp = try await executePortalRequest(
             scope: .support,
@@ -948,38 +1043,385 @@ public struct NativePortalEndpoints: Sendable {
             let inner = JSONExtract.object(dict, keys: ["ticket", "data"]) ?? dict
             return parseSupportTicket(from: inner, fallbackIndex: 0)
         }
-        return SupportTicketItem(id: UUID().uuidString, code: "NEW", title: title, description: description, status: "OPEN")
+        return SupportTicketItem(id: UUID().uuidString, code: "NEW", title: title, description: description, status: "PENDING")
+    }
+
+    public func updateSupportTicket(
+        id: String,
+        title: String,
+        description: String,
+        tagID: String,
+        priority: SupportTicketPriority = .normal,
+        imageURLs: [URL] = []
+    ) async throws -> SupportTicketItem {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let payload: [String: Any] = [
+            "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
+            "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
+            "tagId": tagID,
+            "priority": priority.rawValue,
+            "images": imageURLs.map(\.absoluteString),
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let resp = try await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/tickets/\(encoded)",
+            method: .put,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
+        }
+        if let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any] {
+            let inner = JSONExtract.object(dict, keys: ["ticket", "data"]) ?? dict
+            return parseSupportTicket(from: inner, fallbackIndex: 0)
+        }
+        return try await fetchSupportTicketDetail(id: id)
+    }
+
+    public func deleteSupportTicket(id: String) async throws {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let resp = try await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/tickets/\(encoded)",
+            method: .delete
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
+        }
+    }
+
+    public func postSupportTicketComment(
+        ticketID: String,
+        comment: String,
+        imageURLs: [URL] = []
+    ) async throws -> SupportTicketMessage {
+        let allowed = CharacterSet.urlPathAllowed
+        let encoded = ticketID.addingPercentEncoding(withAllowedCharacters: allowed) ?? ticketID
+        let payload: [String: Any] = [
+            "comment": comment.trimmingCharacters(in: .whitespacesAndNewlines),
+            "images": imageURLs.map(\.absoluteString),
+            "isInternal": false,
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let resp = try await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/tickets/\(encoded)/comments",
+            method: .post,
+            body: body
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg, body: resp.body)
+        }
+        if let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any] {
+            return parseSupportComment(from: dict, fallbackIndex: 0)
+        }
+        return SupportTicketMessage(
+            id: UUID().uuidString,
+            authorName: "Bạn",
+            content: comment,
+            imageURLs: imageURLs,
+            createdAt: Date(),
+            isStaff: false
+        )
+    }
+
+    public func uploadSupportImage(
+        data: Data,
+        filename: String = "photo.jpg",
+        mimeType: String = "image/jpeg"
+    ) async throws -> URL {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\n".utf8))
+        body.append(Data("Content-Type: \(mimeType)\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        let resp = try await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/upload",
+            method: .post,
+            body: body,
+            contentType: "multipart/form-data; boundary=\(boundary)"
+        )
+        guard resp.isSuccess,
+              let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any],
+              let rawURL = JSONExtract.string(dict, keys: ["url"]),
+              let normalized = normalizeSupportAssetURL(rawURL)
+        else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không thể tải ảnh lên", body: resp.body)
+        }
+        return normalized
+    }
+
+    public func fetchSupportNotifications() async -> (unreadCount: Int, items: [SupportNotificationItem]) {
+        guard let resp = try? await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/notifications",
+            method: .get
+        ),
+            resp.isSuccess,
+            let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any]
+        else {
+            return (0, [])
+        }
+        let unread = JSONExtract.int(dict, keys: ["unreadCount"]) ?? 0
+        let raw = JSONExtract.objectArray(dict, keys: ["notifications"]) ?? []
+        let items = raw.enumerated().map { idx, n in
+            SupportNotificationItem(
+                id: JSONExtract.string(n, keys: ["id", "sourceId"]) ?? "notif-\(idx)",
+                sourceType: JSONExtract.string(n, keys: ["sourceType"]) ?? "TICKET",
+                sourceID: JSONExtract.string(n, keys: ["sourceId", "id"]) ?? "",
+                title: JSONExtract.string(n, keys: ["title"]) ?? "Thông báo hỗ trợ",
+                message: PortalHTMLCleaner.stripToPlainText(JSONExtract.string(n, keys: ["message", "body"]) ?? ""),
+                href: JSONExtract.string(n, keys: ["href"]),
+                createdAt: JSONExtract.date(n, keys: ["createdAt"])
+            )
+        }
+        return (max(unread, items.count), items)
+    }
+
+    public func markSupportNotificationRead(sourceType: String? = nil, sourceID: String? = nil, all: Bool = false) async {
+        var payload: [String: Any] = [:]
+        if all {
+            payload["all"] = true
+        } else if let sourceType, let sourceID {
+            payload["sourceType"] = sourceType
+            payload["sourceId"] = sourceID
+        } else {
+            return
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        _ = try? await executePortalRequest(
+            scope: .support,
+            baseURL: environment.supportBaseURL,
+            path: "/api/notifications/read",
+            method: .patch,
+            body: body
+        )
+    }
+
+    public func fetchSupportHelpCategories(
+        query: String? = nil
+    ) async -> (categories: [SupportHelpCategory], searchResults: [SupportHelpArticleSummary]) {
+        var queryItems: [URLQueryItem] = []
+        if let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
+            queryItems.append(URLQueryItem(name: "q", value: q))
+        }
+        guard let req = try? HTTPRequest.make(
+            baseURL: environment.supportBaseURL,
+            path: "/api/help/categories",
+            queryItems: queryItems,
+            headers: ["Accept": "application/json"]
+        ),
+            let resp = try? await client.execute(req),
+            let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any]
+        else {
+            return ([], [])
+        }
+
+        let rawCats = JSONExtract.objectArray(dict, keys: ["categories"]) ?? []
+        let categories = rawCats.compactMap { c -> SupportHelpCategory? in
+            guard let id = JSONExtract.string(c, keys: ["id"]),
+                  let name = JSONExtract.string(c, keys: ["name"]),
+                  let slug = JSONExtract.string(c, keys: ["slug"])
+            else { return nil }
+            let countObj = JSONExtract.object(c, keys: ["_count"])
+            let rawArticles = JSONExtract.objectArray(c, keys: ["articles"]) ?? []
+            let articles = rawArticles.compactMap { a -> SupportHelpArticleSummary? in
+                guard let aid = JSONExtract.string(a, keys: ["id"]),
+                      let title = JSONExtract.string(a, keys: ["title"]),
+                      let aslug = JSONExtract.string(a, keys: ["slug"])
+                else { return nil }
+                return SupportHelpArticleSummary(
+                    id: aid,
+                    title: title,
+                    slug: aslug,
+                    categorySlug: slug,
+                    categoryName: name,
+                    locked: JSONExtract.bool(a, keys: ["locked"]) ?? false
+                )
+            }
+            let rawUpcoming = JSONExtract.objectArray(c, keys: ["upcomingFeatures"]) ?? []
+            let upcoming = rawUpcoming.compactMap { u -> SupportHelpUpcomingFeature? in
+                guard let uid = JSONExtract.string(u, keys: ["id"]),
+                      let uname = JSONExtract.string(u, keys: ["name"])
+                else { return nil }
+                return SupportHelpUpcomingFeature(
+                    id: uid,
+                    name: uname,
+                    expectedDate: JSONExtract.date(u, keys: ["expectedDate"])
+                )
+            }
+            return SupportHelpCategory(
+                id: id,
+                name: name,
+                slug: slug,
+                articleCount: countObj.flatMap { JSONExtract.int($0, keys: ["articles"]) } ?? articles.count,
+                articles: articles,
+                upcomingFeatures: upcoming
+            )
+        }
+
+        let rawResults = JSONExtract.objectArray(dict, keys: ["searchResults"]) ?? []
+        let searchResults = rawResults.compactMap { r -> SupportHelpArticleSummary? in
+            guard let id = JSONExtract.string(r, keys: ["id"]),
+                  let title = JSONExtract.string(r, keys: ["title"]),
+                  let slug = JSONExtract.string(r, keys: ["slug"])
+            else { return nil }
+            let catObj = JSONExtract.object(r, keys: ["category"])
+            return SupportHelpArticleSummary(
+                id: id,
+                title: title,
+                slug: slug,
+                categorySlug: catObj.flatMap { JSONExtract.string($0, keys: ["slug"]) } ?? "",
+                categoryName: catObj.flatMap { JSONExtract.string($0, keys: ["name"]) } ?? "",
+                locked: JSONExtract.bool(r, keys: ["locked"]) ?? false
+            )
+        }
+
+        return (categories, searchResults)
+    }
+
+    public func fetchSupportHelpArticle(slug: String, categorySlug: String) async throws -> SupportHelpArticleDetail {
+        let allowed = CharacterSet.urlPathAllowed
+        let encodedSlug = slug.addingPercentEncoding(withAllowedCharacters: allowed) ?? slug
+        let req = try HTTPRequest.make(
+            baseURL: environment.supportBaseURL,
+            path: "/api/help/articles/\(encodedSlug)",
+            queryItems: [URLQueryItem(name: "categorySlug", value: categorySlug)],
+            headers: ["Accept": "application/json"]
+        )
+        let resp = try await client.execute(req)
+        guard let dict = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any] else {
+            throw HTTPError.invalidResponse("Không đọc được nội dung hướng dẫn")
+        }
+        let catObj = JSONExtract.object(dict, keys: ["category"])
+        let rawFiles = (dict["files"] as? [String]) ?? []
+        let fileURLs = rawFiles.compactMap(normalizeSupportAssetURL)
+        return SupportHelpArticleDetail(
+            id: JSONExtract.string(dict, keys: ["id"]) ?? slug,
+            title: JSONExtract.string(dict, keys: ["title"]) ?? slug,
+            slug: JSONExtract.string(dict, keys: ["slug"]) ?? slug,
+            categoryName: catObj.flatMap { JSONExtract.string($0, keys: ["name"]) } ?? "",
+            categorySlug: catObj.flatMap { JSONExtract.string($0, keys: ["slug"]) } ?? categorySlug,
+            content: PortalHTMLCleaner.stripToPlainText(JSONExtract.string(dict, keys: ["content"]) ?? ""),
+            fileURLs: fileURLs,
+            updatedAt: JSONExtract.date(dict, keys: ["updatedAt", "createdAt"])
+        )
+    }
+
+    private func normalizeSupportAssetURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("http://support.vau.edu.vn/") {
+            let upgraded = "https://support.vau.edu.vn/" + trimmed.dropFirst("http://support.vau.edu.vn/".count)
+            return URL(string: upgraded)
+        }
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            return URL(string: trimmed)
+        }
+        return URL(string: trimmed, relativeTo: environment.supportBaseURL)?.absoluteURL
+    }
+
+    private func parseSupportComment(from m: [String: Any], fallbackIndex: Int) -> SupportTicketMessage {
+        let authorObj = JSONExtract.object(m, keys: ["user", "author"])
+        let authorDept = authorObj.flatMap { JSONExtract.object($0, keys: ["department"]) }
+        let role = authorObj.flatMap { JSONExtract.string($0, keys: ["role"]) }
+            ?? JSONExtract.string(m, keys: ["senderRole"])
+        let isStaff = JSONExtract.bool(m, keys: ["isStaff", "isFromStaff"])
+            ?? {
+                guard let role else { return false }
+                let upper = role.uppercased()
+                return upper != "USER" && upper != "STUDENT"
+            }()
+        let rawImages = (m["images"] as? [String]) ?? []
+        return SupportTicketMessage(
+            id: JSONExtract.string(m, keys: ["id"]) ?? "msg-\(fallbackIndex)",
+            authorName: JSONExtract.string(m, keys: ["authorName", "senderName"])
+                ?? authorObj.flatMap { JSONExtract.string($0, keys: ["fullName", "name", "email"]) }
+                ?? (isStaff ? "Bộ phận hỗ trợ" : "Sinh viên"),
+            authorRole: role,
+            departmentName: authorDept.flatMap { JSONExtract.string($0, keys: ["name"]) },
+            content: PortalHTMLCleaner.stripToPlainText(
+                JSONExtract.string(m, keys: ["comment", "content", "message", "body"]) ?? ""
+            ),
+            imageURLs: rawImages.compactMap(normalizeSupportAssetURL),
+            createdAt: JSONExtract.date(m, keys: ["createdAt"]),
+            isStaff: isStaff,
+            isInternal: JSONExtract.bool(m, keys: ["isInternal"]) ?? false
+        )
     }
 
     private func parseSupportTicket(from dict: [String: Any], fallbackIndex: Int) -> SupportTicketItem {
         let deptObj = JSONExtract.object(dict, keys: ["department"])
-        let rawMessages = JSONExtract.objectArray(dict, keys: ["messages", "comments", "replies"]) ?? []
+        let tagObj = JSONExtract.object(dict, keys: ["tag"])
+        let userObj = JSONExtract.object(dict, keys: ["user"])
+        let assignedObj = JSONExtract.object(dict, keys: ["assignedUser"])
+
+        let rawMessages = JSONExtract.objectArray(
+            dict,
+            keys: ["ticketComments", "comments", "messages", "replies"]
+        ) ?? []
         let messages = rawMessages.enumerated().map { idx, m in
-            let authorObj = JSONExtract.object(m, keys: ["author", "user"])
-            return SupportTicketMessage(
-                id: JSONExtract.string(m, keys: ["id"]) ?? "msg-\(idx)",
-                authorName: JSONExtract.string(m, keys: ["authorName", "senderName"])
-                    ?? authorObj.flatMap { JSONExtract.string($0, keys: ["name", "fullName", "email"]) }
-                    ?? "Hỗ trợ",
-                content: PortalHTMLCleaner.stripToPlainText(JSONExtract.string(m, keys: ["content", "message", "body"]) ?? ""),
-                createdAt: JSONExtract.date(m, keys: ["createdAt"]),
-                isStaff: JSONExtract.bool(m, keys: ["isStaff", "isFromStaff"])
-                    ?? (JSONExtract.string(m, keys: ["senderRole"])?.uppercased() != "STUDENT")
+            parseSupportComment(from: m, fallbackIndex: idx)
+        }
+
+        let rawHistory = JSONExtract.objectArray(dict, keys: ["ticketHistory", "history"]) ?? []
+        let history = rawHistory.enumerated().map { idx, h in
+            let actorObj = JSONExtract.object(h, keys: ["user"])
+            return SupportTicketHistoryEntry(
+                id: JSONExtract.string(h, keys: ["id"]) ?? "hist-\(idx)",
+                actorName: actorObj.flatMap { JSONExtract.string($0, keys: ["fullName", "name"]) } ?? "Hệ thống",
+                oldStatus: JSONExtract.string(h, keys: ["oldStatus"]),
+                newStatus: JSONExtract.string(h, keys: ["newStatus"]),
+                notes: JSONExtract.string(h, keys: ["notes"]).map(PortalHTMLCleaner.stripToPlainText),
+                createdAt: JSONExtract.date(h, keys: ["createdAt"])
             )
         }
 
+        let ticketNumber = JSONExtract.int(dict, keys: ["ticketNumber"])
+        let code: String = if let ticketNumber {
+            "#\(ticketNumber)"
+        } else {
+            JSONExtract.string(dict, keys: ["code", "number"]) ?? "#\(fallbackIndex + 1)"
+        }
+        let rawImages = (dict["images"] as? [String]) ?? []
+
         return SupportTicketItem(
             id: JSONExtract.string(dict, keys: ["id"]) ?? "ticket-\(fallbackIndex)",
-            code: JSONExtract.string(dict, keys: ["ticketNumber", "code", "number"]) ?? "#\(fallbackIndex + 1)",
+            ticketNumber: ticketNumber,
+            code: code,
             title: JSONExtract.string(dict, keys: ["title", "subject"]) ?? "Yêu cầu hỗ trợ",
             description: JSONExtract.string(dict, keys: ["description", "content"]).map(PortalHTMLCleaner.stripToPlainText),
-            status: JSONExtract.string(dict, keys: ["status"]) ?? "OPEN",
+            status: JSONExtract.string(dict, keys: ["status"]) ?? "PENDING",
             priority: JSONExtract.string(dict, keys: ["priority"]),
+            tagID: JSONExtract.string(dict, keys: ["tagId"]) ?? tagObj.flatMap { JSONExtract.string($0, keys: ["id"]) },
+            tagName: tagObj.flatMap { JSONExtract.string($0, keys: ["name"]) },
+            tagColorHex: tagObj.flatMap { JSONExtract.string($0, keys: ["color"]) },
+            departmentID: JSONExtract.string(dict, keys: ["departmentId"]) ?? deptObj.flatMap { JSONExtract.string($0, keys: ["id"]) },
             departmentName: JSONExtract.string(dict, keys: ["departmentName"])
                 ?? deptObj.flatMap { JSONExtract.string($0, keys: ["name"]) },
+            assignedUserName: assignedObj.flatMap { JSONExtract.string($0, keys: ["fullName", "name"]) },
+            creatorName: userObj.flatMap { JSONExtract.string($0, keys: ["fullName", "name"]) },
+            imageURLs: rawImages.compactMap(normalizeSupportAssetURL),
             createdAt: JSONExtract.date(dict, keys: ["createdAt"]),
             updatedAt: JSONExtract.date(dict, keys: ["updatedAt"]),
-            messages: messages
+            messages: messages,
+            history: history
         )
     }
 
@@ -1015,8 +1457,10 @@ public struct NativePortalEndpoints: Sendable {
         scope: NativePortalScope,
         baseURL: URL,
         path: String,
+        queryItems: [URLQueryItem] = [],
         method: HTTPMethod,
-        body: Data? = nil
+        body: Data? = nil,
+        contentType: String = "application/json"
     ) async throws -> HTTPResponse {
         guard let provider = cookieProvider else {
             throw HTTPError.httpStatus(code: 401, message: "Chưa kết nối phiên đăng nhập", body: Data())
@@ -1031,15 +1475,16 @@ public struct NativePortalEndpoints: Sendable {
                 "Referer": "\(origin)/",
             ]
             if body != nil {
-                headers["Content-Type"] = "application/json"
+                headers["Content-Type"] = contentType
             }
             let req = try HTTPRequest.make(
                 baseURL: baseURL,
                 path: path,
                 method: method,
+                queryItems: queryItems,
                 headers: headers,
                 body: body,
-                timeoutInterval: 20,
+                timeoutInterval: 25,
                 followRedirects: false
             )
             return try await client.executeRaw(req)

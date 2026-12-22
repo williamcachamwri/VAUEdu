@@ -463,69 +463,309 @@ public struct VoiceFeedbackPage: Codable, Hashable, Sendable {
 
 // MARK: - 6. Trung tâm hỗ trợ (support.vau.edu.vn)
 
+public enum SupportTicketPriority: String, CaseIterable, Codable, Hashable, Sendable {
+    case low = "LOW"
+    case normal = "NORMAL"
+    case high = "HIGH"
+    case urgent = "URGENT"
+
+    public func label(language: AppLanguage) -> String {
+        switch self {
+        case .low: language == .en ? "Low" : "Thấp"
+        case .normal: language == .en ? "Normal" : "Bình thường"
+        case .high: language == .en ? "High" : "Cao"
+        case .urgent: language == .en ? "Urgent" : "Khẩn cấp"
+        }
+    }
+}
+
 public struct SupportTag: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let name: String
     public let colorHex: String?
     public let departmentID: String?
+    public let departmentName: String?
+    public let isActive: Bool
 
-    public init(id: String, name: String, colorHex: String? = nil, departmentID: String? = nil) {
+    public init(
+        id: String,
+        name: String,
+        colorHex: String? = nil,
+        departmentID: String? = nil,
+        departmentName: String? = nil,
+        isActive: Bool = true
+    ) {
         self.id = id
         self.name = name
         self.colorHex = colorHex
         self.departmentID = departmentID
+        self.departmentName = departmentName
+        self.isActive = isActive
     }
 }
 
 public struct SupportTicketMessage: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let authorName: String
+    public let authorRole: String?
+    public let departmentName: String?
     public let content: String
+    public let imageURLs: [URL]
     public let createdAt: Date?
     public let isStaff: Bool
+    public let isInternal: Bool
 
-    public init(id: String, authorName: String, content: String, createdAt: Date? = nil, isStaff: Bool = false) {
+    public init(
+        id: String,
+        authorName: String,
+        authorRole: String? = nil,
+        departmentName: String? = nil,
+        content: String,
+        imageURLs: [URL] = [],
+        createdAt: Date? = nil,
+        isStaff: Bool = false,
+        isInternal: Bool = false
+    ) {
         self.id = id
         self.authorName = authorName
+        self.authorRole = authorRole
+        self.departmentName = departmentName
         self.content = content
+        self.imageURLs = imageURLs
         self.createdAt = createdAt
         self.isStaff = isStaff
+        self.isInternal = isInternal
+    }
+}
+
+public struct SupportTicketHistoryEntry: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let actorName: String
+    public let oldStatus: String?
+    public let newStatus: String?
+    public let notes: String?
+    public let createdAt: Date?
+
+    public init(
+        id: String,
+        actorName: String,
+        oldStatus: String? = nil,
+        newStatus: String? = nil,
+        notes: String? = nil,
+        createdAt: Date? = nil
+    ) {
+        self.id = id
+        self.actorName = actorName
+        self.oldStatus = oldStatus
+        self.newStatus = newStatus
+        self.notes = notes
+        self.createdAt = createdAt
     }
 }
 
 public struct SupportTicketItem: Codable, Hashable, Sendable, Identifiable {
     public let id: String
+    public let ticketNumber: Int?
     public let code: String
     public let title: String
     public let description: String?
     public let status: String
     public let priority: String?
+    public let tagID: String?
+    public let tagName: String?
+    public let tagColorHex: String?
+    public let departmentID: String?
     public let departmentName: String?
+    public let assignedUserName: String?
+    public let creatorName: String?
+    public let imageURLs: [URL]
     public let createdAt: Date?
     public let updatedAt: Date?
     public let messages: [SupportTicketMessage]
+    public let history: [SupportTicketHistoryEntry]
+
+    public var canEditOrDelete: Bool {
+        status.uppercased() == "PENDING"
+    }
+
+    public var canReply: Bool {
+        status.uppercased() != "REJECTED"
+    }
 
     public init(
         id: String,
+        ticketNumber: Int? = nil,
         code: String,
         title: String,
         description: String? = nil,
         status: String,
         priority: String? = nil,
+        tagID: String? = nil,
+        tagName: String? = nil,
+        tagColorHex: String? = nil,
+        departmentID: String? = nil,
         departmentName: String? = nil,
+        assignedUserName: String? = nil,
+        creatorName: String? = nil,
+        imageURLs: [URL] = [],
         createdAt: Date? = nil,
         updatedAt: Date? = nil,
-        messages: [SupportTicketMessage] = []
+        messages: [SupportTicketMessage] = [],
+        history: [SupportTicketHistoryEntry] = []
     ) {
         self.id = id
+        self.ticketNumber = ticketNumber
         self.code = code
         self.title = title
         self.description = description
         self.status = status
         self.priority = priority
+        self.tagID = tagID
+        self.tagName = tagName
+        self.tagColorHex = tagColorHex
+        self.departmentID = departmentID
         self.departmentName = departmentName
+        self.assignedUserName = assignedUserName
+        self.creatorName = creatorName
+        self.imageURLs = imageURLs
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.messages = messages
+        self.history = history
+    }
+}
+
+public struct SupportAnnouncement: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let content: String
+    public let type: String
+
+    public init(id: String, title: String, content: String, type: String = "INFO") {
+        self.id = id
+        self.title = title
+        self.content = content
+        self.type = type
+    }
+}
+
+public struct SupportNotificationItem: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let sourceType: String
+    public let sourceID: String
+    public let title: String
+    public let message: String
+    public let href: String?
+    public let createdAt: Date?
+
+    public init(
+        id: String,
+        sourceType: String,
+        sourceID: String,
+        title: String,
+        message: String,
+        href: String? = nil,
+        createdAt: Date? = nil
+    ) {
+        self.id = id
+        self.sourceType = sourceType
+        self.sourceID = sourceID
+        self.title = title
+        self.message = message
+        self.href = href
+        self.createdAt = createdAt
+    }
+}
+
+public struct SupportHelpArticleSummary: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let slug: String
+    public let categorySlug: String
+    public let categoryName: String
+    public let locked: Bool
+
+    public init(
+        id: String,
+        title: String,
+        slug: String,
+        categorySlug: String,
+        categoryName: String,
+        locked: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.slug = slug
+        self.categorySlug = categorySlug
+        self.categoryName = categoryName
+        self.locked = locked
+    }
+}
+
+public struct SupportHelpUpcomingFeature: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let expectedDate: Date?
+
+    public init(id: String, name: String, expectedDate: Date? = nil) {
+        self.id = id
+        self.name = name
+        self.expectedDate = expectedDate
+    }
+}
+
+public struct SupportHelpCategory: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let slug: String
+    public let articleCount: Int
+    public let articles: [SupportHelpArticleSummary]
+    public let upcomingFeatures: [SupportHelpUpcomingFeature]
+
+    public init(
+        id: String,
+        name: String,
+        slug: String,
+        articleCount: Int,
+        articles: [SupportHelpArticleSummary],
+        upcomingFeatures: [SupportHelpUpcomingFeature] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.slug = slug
+        self.articleCount = articleCount
+        self.articles = articles
+        self.upcomingFeatures = upcomingFeatures
+    }
+}
+
+public struct SupportHelpArticleDetail: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let slug: String
+    public let categoryName: String
+    public let categorySlug: String
+    public let content: String
+    public let fileURLs: [URL]
+    public let updatedAt: Date?
+
+    public init(
+        id: String,
+        title: String,
+        slug: String,
+        categoryName: String,
+        categorySlug: String,
+        content: String,
+        fileURLs: [URL] = [],
+        updatedAt: Date? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.slug = slug
+        self.categoryName = categoryName
+        self.categorySlug = categorySlug
+        self.content = content
+        self.fileURLs = fileURLs
+        self.updatedAt = updatedAt
     }
 }
