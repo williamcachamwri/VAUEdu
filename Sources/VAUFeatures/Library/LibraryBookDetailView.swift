@@ -18,7 +18,14 @@ public struct LibraryBookCoverView: View {
             }
         }
 
-        var cornerRadius: CGFloat { dimensions.width * 0.035 }
+        var cornerRadius: CGFloat {
+            switch self {
+            case .compact: 7
+            case .standard: 8
+            case .shelf: 10
+            case .hero: 12
+            }
+        }
 
         var maxPixelSize: Int {
             switch self {
@@ -32,8 +39,6 @@ public struct LibraryBookCoverView: View {
 
     @Environment(\.vauPalette) private var palette
     private let book: LibraryBook
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var lean: CGFloat = 0
     private let size: Size
 
     @State private var loadedImage: VAUPlatformCoverImage?
@@ -65,8 +70,9 @@ public struct LibraryBookCoverView: View {
                 Image(vauPlatformCoverImage: activeImage)
                     .resizable()
                     .scaledToFill()
+                    .transition(.opacity)
             } else {
-                monographPlaceholder
+                fallbackSurface
             }
         }
         .frame(width: dims.width, height: dims.height)
@@ -74,38 +80,12 @@ public struct LibraryBookCoverView: View {
         .overlay {
             shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
-        .overlay(alignment: .leading) {
-            LinearGradient(stops: [
-                .init(color: .black.opacity(0.42), location: 0),
-                .init(color: .white.opacity(0.27), location: 0.22),
-                .init(color: .black.opacity(0.26), location: 0.56),
-                .init(color: .white.opacity(0.12), location: 0.69),
-                .init(color: .clear, location: 1)
-            ], startPoint: .leading, endPoint: .trailing)
-            .frame(width: dims.width * 0.105)
-        }
-        .clipShape(shape)
-        .background {
-            let depth = dims.width * 0.052
-            ZStack {
-                shape.fill(spineAccentColor(for: book.id)).offset(x: depth + 1, y: depth * 0.6 + 1)
-                ForEach(1...5, id: \.self) { layer in
-                    let shift = CGFloat(6 - layer) * depth / 5
-                    shape.fill(Color(white: layer.isMultiple(of: 2) ? 0.78 : 0.96))
-                        .offset(x: shift, y: shift * 0.6)
-                }
-            }.padding(.vertical, 1)
-        }
-        .compositingGroup()
-        .rotation3DEffect(.degrees(reduceMotion ? 0 : -13 + lean), axis: (0, 1, 0), perspective: 0.42)
-        .shadow(color: .black.opacity(0.21), radius: dims.width * 0.055, x: 3, y: 5)
-        .offset(x: -dims.width * 0.025)
-        .padding(.bottom, dims.width * 0.035)
-        .simultaneousGesture(DragGesture(minimumDistance: 8).updating($lean) { value, angle, transaction in
-            transaction.animation = .interactiveSpring()
-            angle = min(20, max(-22, value.translation.width * 0.28))
-        }, including: size == .hero && !reduceMotion ? .all : .subviews)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: lean)
+        .shadow(
+            color: .black.opacity(palette.isDark ? 0.28 : 0.12),
+            radius: size == .hero ? 12 : 6,
+            x: 0,
+            y: size == .hero ? 6 : 3
+        )
         .task(id: book.coverURL) {
             guard let coverURL = book.coverURL else {
                 loadedImage = nil
@@ -122,53 +102,14 @@ public struct LibraryBookCoverView: View {
         }
     }
 
-    private var monographPlaceholder: some View {
-        let spineWidth: CGFloat = size == .hero ? 10 : 6
-        let accentColor = spineAccentColor(for: book.id)
-
-        return ZStack(alignment: .leading) {
+    private var fallbackSurface: some View {
+        ZStack {
             palette.elevatedSurface
-
-            Rectangle()
-                .fill(accentColor.opacity(palette.isDark ? 0.34 : 0.24))
-                .frame(width: spineWidth)
-
-            VAUSchoolLogo(height: size == .hero ? 22 : 12)
-                .opacity(palette.isDark ? 0.22 : 0.18)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(size == .hero ? 14 : 6)
-
-            VStack(alignment: .leading, spacing: size == .hero ? 8 : 3) {
-                if let year = book.publicationYear {
-                    Text(String(year))
-                        .font(.system(size: size == .hero ? 13 : 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(accentColor)
-                }
-
-                Text(book.title)
-                    .font(.system(size: size == .hero ? 15 : 10, weight: .semibold))
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(size == .hero ? 5 : 3)
-                    .multilineTextAlignment(.leading)
-
-                if size == .hero, let author = book.author, !author.isEmpty {
-                    Spacer(minLength: 4)
-                    Text(author)
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(2)
-                }
-            }
-            .padding(.leading, spineWidth + (size == .hero ? 12 : 6))
-            .padding(.trailing, size == .hero ? 12 : 6)
-            .padding(.vertical, size == .hero ? 14 : 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Image(systemName: "book.closed")
+                .font(.system(size: size == .hero ? 30 : (size == .shelf ? 24 : 18), weight: .regular))
+                .foregroundStyle(palette.tertiaryInk)
+                .accessibilityHidden(true)
         }
-    }
-
-    private func spineAccentColor(for bookID: String) -> Color {
-        let hash = bookID.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }
-        return abs(hash) % 2 == 0 ? palette.accentCopper : palette.accentBlue
     }
 }
 

@@ -1096,16 +1096,22 @@ public struct LibraryEndpoints: Sendable {
             return nil
         }
 
+        let coverList = (dict["coverUrls"] as? [String])?
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty } ?? []
+        let primaryIndex = JSONExtract.int(dict, keys: ["primaryCoverIndex"])
+        let indexedCover = primaryIndex.flatMap { idx in
+            coverList.indices.contains(idx) ? coverList[idx] : nil
+        }
         let coverRaw = JSONExtract.string(dict, keys: ["coverUrl", "coverURL"])
-            ?? (dict["coverUrls"] as? [String])?
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first(where: { !$0.isEmpty })
+            ?? indexedCover
+            ?? coverList.first
         let coverURL = coverRaw.flatMap { raw -> URL? in
             if let direct = URL(string: raw), direct.scheme != nil {
-                return direct
+                return resolveLiveCoverURL(direct)
             }
             let path = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
-            return environment.libraryBaseURL.appending(path: path)
+            return environment.libraryWebBaseURL.appending(path: path)
         }
 
         let physicalDescription = JSONExtract.string(dict, keys: ["physicalDescription"])
@@ -1125,6 +1131,22 @@ public struct LibraryEndpoints: Sendable {
             pageCount: pageCount,
             hasPDF: JSONExtract.bool(dict, keys: ["hasPdf", "hasPDF"]) ?? true
         )
+    }
+
+    private func resolveLiveCoverURL(_ url: URL) -> URL {
+        guard let devHost = environment.libraryBaseURL.host?.lowercased(),
+              let prodHost = environment.libraryWebBaseURL.host?.lowercased(),
+              devHost != prodHost,
+              url.host?.lowercased() == devHost,
+              url.path.hasPrefix("/uploads/")
+        else {
+            return url
+        }
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.scheme = environment.libraryWebBaseURL.scheme ?? url.scheme
+        components?.host = environment.libraryWebBaseURL.host
+        components?.port = environment.libraryWebBaseURL.port
+        return components?.url ?? url
     }
 
     private func parsePageCount(fromPhysicalDescription raw: String) -> Int? {

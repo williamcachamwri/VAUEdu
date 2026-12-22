@@ -488,6 +488,20 @@ struct LibraryMapProfileTests {
         #expect(await bridge.copiedTexts == [full.basic.studentID])
     }
 
+    @Test func bookCoverImageCacheNormalizesLegacyDevLibraryCoverHostToProduction() throws {
+        let legacy = try #require(
+            URL(string: "https://dev-library.vau.edu.vn/uploads/books/covers/sample.jpg")
+        )
+        let normalized = BookCoverImageCache.normalizedCoverURL(legacy)
+        #expect(
+            normalized.absoluteString
+                == "https://library.vau.edu.vn/uploads/books/covers/sample.jpg"
+        )
+
+        let unrelated = try #require(URL(string: "https://cdn.example.com/uploads/books/covers/sample.jpg"))
+        #expect(BookCoverImageCache.normalizedCoverURL(unrelated) == unrelated)
+    }
+
     @Test func profileStoreHydratesCacheAndSkipsRedundantTabReloads() async throws {
         actor CountingProfileRepository: StudentDataRepository {
             let base = StubStudentRepository()

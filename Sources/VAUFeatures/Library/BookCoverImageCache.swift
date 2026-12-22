@@ -90,26 +90,43 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
         let config = URLSessionConfiguration.default
         config.urlCache = diskCache
         config.requestCachePolicy = .returnCacheDataElseLoad
-        config.httpMaximumConnectionsPerHost = 4
-        config.timeoutIntervalForRequest = 4
-        config.timeoutIntervalForResource = 6
+        config.httpMaximumConnectionsPerHost = 6
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 20
         self.session = URLSession(configuration: config)
+    }
+
+    /// Rewrites stale `dev-library.vau.edu.vn/uploads/...` URLs (which hang on the staging host)
+    /// to production `library.vau.edu.vn/uploads/...`, including previously persisted reading-progress entries.
+    public static func normalizedCoverURL(_ url: URL) -> URL {
+        guard url.host?.lowercased() == "dev-library.vau.edu.vn",
+              url.path.hasPrefix("/uploads/")
+        else {
+            return url
+        }
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.scheme = "https"
+        components?.host = "library.vau.edu.vn"
+        return components?.url ?? url
     }
 
     /// Synchronous O(1) memory-cache hit for frame-0 rendering without placeholder flicker.
     public func cachedImage(for url: URL, maxPixelSize: Int) -> VAUPlatformCoverImage? {
-        memoryCache.object(forKey: cacheKey(for: url, maxPixelSize: maxPixelSize))
+        let normalized = Self.normalizedCoverURL(url)
+        let clampedPixels = max(64, min(maxPixelSize, 720))
+        return memoryCache.object(forKey: cacheKey(for: normalized, maxPixelSize: clampedPixels))
     }
 
     public func image(for url: URL, maxPixelSize: Int) async -> VAUPlatformCoverImage? {
+        let normalized = Self.normalizedCoverURL(url)
         let clampedPixels = max(64, min(maxPixelSize, 720))
-        let key = cacheKey(for: url, maxPixelSize: clampedPixels)
+        let key = cacheKey(for: normalized, maxPixelSize: clampedPixels)
         if let hit = memoryCache.object(forKey: key) {
             return hit
         }
 
         let keyString = key as String
-        if await flightCoordinator.shouldSkip(url: url) {
+        if await flightCoordinator.shouldSkip(url: normalized) {
             return nil
         }
 
@@ -117,12 +134,12 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
             if let hit = self.memoryCache.object(forKey: keyString as NSString) {
                 return hit
             }
-            if await self.flightCoordinator.shouldSkip(url: url) {
+            if await self.flightCoordinator.shouldSkip(url: normalized) {
                 return nil
             }
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: normalized)
             request.cachePolicy = .returnCacheDataElseLoad
-            request.timeoutInterval = 4
+            request.timeoutInterval = 12
 
             do {
                 let (data, response) = try await self.session.data(for: request)
@@ -131,11 +148,11 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
                       !data.isEmpty,
                       let decoded = Self.downsampleImage(data: data, maxPixelSize: clampedPixels)
                 else {
-                    await self.flightCoordinator.recordFailure(url: url, timedOut: false)
+                    await self.flightCoordinator.recordFailure(url: normalized, timedOut: false)
                     return nil
                 }
 
-                await self.flightCoordinator.recordSuccess(url: url)
+                await self.flightCoordinator.recordSuccess(url: normalized)
                 let estimatedCost = clampedPixels * clampedPixels * 4
                 self.memoryCache.setObject(decoded, forKey: keyString as NSString, cost: estimatedCost)
                 return decoded
@@ -143,7 +160,7 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
                 let nsError = error as NSError
                 let isTimeout = nsError.domain == NSURLErrorDomain
                     && (nsError.code == NSURLErrorTimedOut || nsError.code == NSURLErrorCannotConnectToHost)
-                await self.flightCoordinator.recordFailure(url: url, timedOut: isTimeout)
+                await self.flightCoordinator.recordFailure(url: normalized, timedOut: isTimeout)
                 return nil
             }
         }

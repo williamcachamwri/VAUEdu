@@ -187,7 +187,7 @@ struct LibraryEndpointsTests {
         #expect(firstBook.description == "348 trang")
         #expect(
             firstBook.coverURL?.absoluteString
-                == "https://dev-library.vau.edu.vn/uploads/books/covers/1797579819050-09229d4449b2e7e1.jpg"
+                == "https://library.vau.edu.vn/uploads/books/covers/1797579819050-09229d4449b2e7e1.jpg"
         )
 
         // Paginated object response shape observed on dev-library.vau.edu.vn/api/books?page=1&pageSize=2&onlyPublished=true.
@@ -221,7 +221,7 @@ struct LibraryEndpointsTests {
         #expect(paginated.items[0].pageCount == 324)
         #expect(
             paginated.items[0].coverURL?.absoluteString
-                == "https://dev-library.vau.edu.vn/uploads/books/covers/1797499207106-07945e2b14cf6990.png"
+                == "https://library.vau.edu.vn/uploads/books/covers/1797499207106-07945e2b14cf6990.png"
         )
 
         let requests = await publicMock.requests()
