@@ -157,6 +157,13 @@ public struct PersonalTabView: View {
                     )
                     ObsidianDivider(inset: 52)
                     routeRow(
+                        title: L10n.string("home.utility_discipline", language: language),
+                        symbol: "medal",
+                        tint: palette.accentCopper,
+                        route: .disciplineResults
+                    )
+                    ObsidianDivider(inset: 52)
+                    routeRow(
                         title: L10n.string("home.utility_attendance", language: language),
                         symbol: "checkmark.circle",
                         tint: palette.success,

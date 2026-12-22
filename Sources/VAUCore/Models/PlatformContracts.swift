@@ -102,6 +102,7 @@ public enum AppRoute: Codable, Hashable, Sendable {
     case semesterGrades(semesterID: String)
     case gpaWhatIf
     case attendance
+    case disciplineResults
     case surveys
     case tuition
     case news

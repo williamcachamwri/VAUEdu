@@ -159,6 +159,14 @@ public struct StudentAppRootView<
                 language: sessionStore.language
             )
 
+        case .disciplineResults:
+            DisciplineResultsView(
+                environment: sessionStore.environment,
+                platformBridge: sessionStore.platformBridge,
+                language: sessionStore.language,
+                pdfContent: pdfReaderContent
+            )
+
         case .tuition:
             TuitionExtensionView(
                 store: tuitionStore,
