@@ -1,34 +1,42 @@
-PROPRIETARY SOURCE-AVAILABLE LICENSE (ALL RIGHTS RESERVED)
+PERSONAL NON-COMMERCIAL LICENSE (ALL OTHER RIGHTS RESERVED)
 
 Copyright (c) 2026 williamcachamwri
 All Rights Reserved.
 
-1. No License Granted
-This repository is made publicly visible solely for reading, educational
-inspection, and reference. Except for the minimal rights required by the
-GitHub Terms of Service to view and fork a public repository on GitHub,
-NO license or permission of any kind is granted under copyright, patent,
-or any other intellectual property law.
+1. Permitted Personal Non-Commercial Use
+Subject to the terms and restrictions below, the copyright holder grants
+natural persons (individuals) a limited, non-exclusive, non-transferable,
+revocable license to:
+
+  (a) view, read, study, and fork this repository on GitHub (in accordance
+      with GitHub's Terms of Service); and
+  (b) clone, compile, run, and test the Software on their own personal
+      devices strictly for personal, educational, or portfolio-evaluation
+      purposes, on a strictly non-commercial basis.
 
 2. Prohibited Uses Without Prior Written Permission
-Without prior express written permission from the copyright holder, NO
-party — including any individual, company, commercial or non-commercial
-organization, educational institution, university, or government, public,
-or state entity — may:
+All other rights are strictly reserved. Without prior express written
+permission from the copyright holder, NO party may:
 
-  (a) use, compile, execute, or deploy the Software or any portion of it;
-  (b) copy, reproduce, redistribute, publish, or transmit the Software;
-  (c) modify, adapt, translate, reverse-engineer, or create derivative
-      works based on the Software;
-  (d) integrate, bundle, or incorporate any part of the Software into any
-      product, application, service, or internal system; or
-  (e) sell, rent, lease, sublicense, or commercially exploit the Software.
+  (a) redistribute, publish, distribute binaries/IPAs, upload to any app
+      store (including the Apple App Store or TestFlight), or otherwise
+      make the Software or any derivative work available to third parties;
+  (b) modify or adapt the Software for redistribution, public release, or
+      deployment to other users;
+  (c) use, deploy, integrate, or incorporate the Software (or any portion
+      thereof) for any commercial purpose or within any business or
+      commercial organization; or
+  (d) use, compile, deploy, integrate, or adopt the Software (or any
+      portion thereof) on behalf of or within any educational institution,
+      university, non-profit organization, or government, public, or state
+      agency or entity.
 
-3. Licensing Inquiries
-Any individual, institution, university, or government body wishing to use,
-modify, deploy, or license this Software must first obtain explicit written
-authorization from the copyright holder via the GitHub repository
-(https://github.com/williamcachamwri/VAUEdu).
+3. Licensing & Permission Requests
+Any individual wishing to redistribute or publish derivative works, and
+any company, educational institution, university, or government/state
+entity wishing to use, deploy, modify, or integrate this Software, must
+first obtain explicit written authorization from the copyright holder via
+the GitHub repository (https://github.com/williamcachamwri/VAUEdu).
 
 4. Third-Party Trademarks, Assets, and Services
 This is an independent, unofficial student project and is not affiliated

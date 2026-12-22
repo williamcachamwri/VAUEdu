@@ -70,9 +70,10 @@ Configure your Apple Development signing team and bundle identifier in Xcode bef
 
 ## License
 
-**All Rights Reserved** — see [LICENSE](LICENSE) for full terms.
+**Personal Non-Commercial License (All Other Rights Reserved)** — see [LICENSE](LICENSE) for full terms.
 
-This repository is source-available for viewing only. No individual, company, educational institution, university, or government/state entity may use, copy, modify, compile, deploy, or redistribute any part of this codebase without prior express written permission from the copyright holder.
+- **Individuals:** May view, clone, build, and run this project on their own devices strictly for personal, non-commercial study or evaluation (no redistribution, app store uploads, or publishing modified builds).
+- **Organizations, Universities & Government Entities:** Any use, deployment, modification, integration, or redistribution by or on behalf of any company, educational institution, university, or government/state agency requires **prior express written permission** from the copyright holder.
 
 ## Disclaimer
 
