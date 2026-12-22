@@ -48,7 +48,10 @@ public struct LoginView: View {
 
     private let sessionStore: AppSessionStore
 
-    public init(sessionStore: AppSessionStore) {
+    private let animateEntrance: Bool
+    public init(sessionStore: AppSessionStore, animateEntrance: Bool = true) {
+        self.animateEntrance = animateEntrance
+        self._appeared = State(initialValue: !animateEntrance)
         self.sessionStore = sessionStore
     }
 
@@ -67,7 +70,7 @@ public struct LoginView: View {
                     .padding(.horizontal, 22).padding(.top, 12)
                     .frame(maxWidth: 560)
 
-                    DepartureArtwork(departing: sessionStore.isAuthenticating)
+                    DepartureArtwork(departing: sessionStore.isAuthenticating, animateEntrance: animateEntrance)
                         .frame(maxWidth: 480)
                         .frame(height: focusedField == nil ? height : 12)
                         .opacity(focusedField == nil ? 1 : 0)
@@ -75,8 +78,15 @@ public struct LoginView: View {
 
                     VStack(spacing: 10) {
                         brandHeader.padding(.bottom, 10)
-                        credentialCard
-                        optionsRow
+                        VStack(spacing: 10) {
+                            credentialCard
+                            optionsRow
+                        }
+                        .rotation3DEffect(.degrees(sessionStore.isAuthenticating && !reduceMotion ? -12 : 0),
+                                          axis: (1, 0, 0), anchor: .bottom, perspective: 0.5)
+                        .opacity(sessionStore.isAuthenticating ? 0.56 : 1)
+                        .disabled(sessionStore.isAuthenticating)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: sessionStore.isAuthenticating)
                         if let errorMessage = sessionStore.authErrorMessage {
                             errorNotice(errorMessage)
                         }

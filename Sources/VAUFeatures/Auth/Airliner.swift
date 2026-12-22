@@ -74,15 +74,16 @@ struct DepartureArtwork: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
     let departing: Bool
+    var animateEntrance = true
 
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
-            let offset = departing ? 1.1 : arrived ? 0.0 : -0.85
+            let offset = departing ? 1.1 : (arrived || !animateEntrance) ? 0.0 : -0.85
             Airliner()
                 .frame(width: width * 0.71)
                 .shadow(color: Color.blue.opacity(0.13), radius: 9, y: 10)
-                .rotationEffect(.degrees(reduceMotion ? -6 : departing ? -16 : arrived ? -7 : 1))
+                .rotationEffect(.degrees(reduceMotion ? -6 : departing ? -16 : (arrived || !animateEntrance) ? -7 : 1))
                 .position(x: width * 0.5, y: proxy.size.height * 0.52)
                 .offset(x: reduceMotion ? 0 : width * offset, y: reduceMotion ? 0 : -offset * 46)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.85), value: arrived)
