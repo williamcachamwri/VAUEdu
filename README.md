@@ -1,79 +1,130 @@
-# VAUEdu
+<div align="center">
 
-A native iOS 26+ SwiftUI student client for **Vietnam Aerospace University (VAU)**, built with Apple Human Interface Guidelines, an Obsidian/Flight design system, and zero third-party dependencies.
+<h1>VAUEdu</h1>
 
-## Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/home.png" width="260" alt="Home Screen with Student Boarding Pass" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/schedule.png" width="260" alt="Timetable Month & Agenda View" />
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/profile.png" width="260" alt="Student Profile & Academic Utilities" />
+<p>
+  Native iOS 26+ SwiftUI student client for <strong>Vietnam Aerospace University (VAU)</strong>.<br />
+  Built to Apple Human Interface Guidelines in Swift 6.2 with zero third-party dependencies.
 </p>
 
-## Features
+<p>
+  <code>iOS 26.0+</code> &nbsp;&middot;&nbsp; <code>Swift 6.2</code> &nbsp;&middot;&nbsp; <code>SwiftUI</code> &nbsp;&middot;&nbsp; <code>WidgetKit</code> &nbsp;&middot;&nbsp; <code>SceneKit</code> &nbsp;&middot;&nbsp; <code>PDFKit</code>
+</p>
 
-- **Home & Student ID Pass**: Boarding-pass inspired student card with live QR code, cached profile avatar, daily class agenda status, quick utilities grid, and latest announcements.
-- **Timetable & Reminders**: Interactive week and month calendar views, semester switcher, room deep-links to Campus Map, LMS course links, and local class reminders.
-- **Academic Results & Attendance**: Semester-by-semester transcript ledger, cumulative GPA/credit summaries, GPA what-if calculator, attendance history, and attendance complaint submission.
-- **Tuition & Finance**: Per-semester tuition extension overview and deadline management.
-- **Digital Library & Fast PDF Reader**: Paginated book search with Vietnamese diacritic-insensitive filtering, direct HTTP Keycloak SSO with Keychain cookie persistence, streaming downloads to a 1 GB LRU disk cache, and a memory-mapped PDFKit reader with page scrubber, TOC outline, in-book search, bookmarks, and Day/Sepia/Dark themes.
-- **Campus Map**: Interactive 2D vector floor plans, 3D SceneKit view, MapKit campus overview, room search, floor scrubber, and walking directions.
-- **100% Native University Portals**:
-  - **Training Days (`nrl.vau.edu.vn`)**: Earned training days tracker, history, and event registration.
-  - **Degree Lookup (`vbcc.vau.edu.vn`)**: Native certificate and degree verification with live server verification image.
-  - **Student Services (`dichvusinhvien.vau.edu.vn`)**: Bilingual service catalog, dynamic form schemas, and personal application tracking.
-  - **Student Handbook**: Direct PDF fetch, offline caching, and native PDFKit viewer.
-  - **Voice Feedback (`voice.vau.edu.vn`)**: Community forum, department filtering, topic creation, and reactions.
-  - **Support Center (`support.vau.edu.vn`)**: Support ticket list, ticket detail threads, and new ticket submission.
-  - **Admissions & Onboarding**: Program directory, hotline/VR tour access, and automatic AES-256-GCM student code onboarding launch.
-- **Security & Auth**: Keycloak OIDC + PKCE authentication, single-flight token refresh, Keychain token/credential vault, and Face ID / Touch ID biometric gate.
+</div>
 
-## Architecture
+---
 
-The codebase is organized as a modular Swift 6.2 workspace (`Package.swift`) with zero external SPM dependencies, paired with a thin iOS app host (`App/`):
+## Interface
 
-| Module | Responsibility |
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/home.png" alt="Home Screen with Student Boarding Pass" width="260" /><br />
+        <sub><strong>Home</strong> &mdash; Boarding pass, daily status &amp; utilities</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/student-pass.png" alt="Tearable Student ID Pass" width="260" /><br />
+        <sub><strong>Student ID Pass</strong> &mdash; Code 128 barcode &amp; QR sheet</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/schedule.png" alt="Timetable Week and Month View" width="260" /><br />
+        <sub><strong>Timetable</strong> &mdash; Week/month switch, room &amp; LMS links</sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/library.png" alt="Digital Library Catalog" width="260" /><br />
+        <sub><strong>Digital Library</strong> &mdash; Catalog search &amp; PDFKit reader</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/profile.png" alt="Student Profile and Academic Utilities" width="260" /><br />
+        <sub><strong>Profile</strong> &mdash; Full academic record &amp; portal directory</sub>
+      </td>
+      <td align="center" width="33%">
+        <img src="docs/screenshots/login.png" alt="Keycloak OIDC Sign In" width="260" /><br />
+        <sub><strong>Sign In</strong> &mdash; Keycloak OIDC + PKCE &amp; Face ID</sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+### Home Screen Widgets
+
+`VAUScheduleWidget` renders boarding-pass class cards across `systemSmall`, `systemMedium`, and `systemLarge` sizes. Timeline entries roll over automatically at class start, class end, and midnight from an App Group snapshot that contains only room, subject, and time fields (no credentials, student ID, or seat numbers).
+
+<div align="center">
+  <img src="docs/screenshots/widgets.png" alt="VAUEdu iOS Home Screen Widgets in Large, Medium, and Small sizes" width="760" />
+</div>
+
+---
+
+## Native Portals & Backends
+
+Every student workflow speaks directly to VAU's production backends in native SwiftUI rather than wrapping web views:
+
+| Feature | Host | Integration |
+| --- | --- | --- |
+| Core Student BFF (Profile, Timetable, Grades, Attendance, Tuition, News) | `portal.vau.edu.vn` | Keycloak OIDC + PKCE, Bearer JWT, single-flight refresh, offline `LocalCacheStore` |
+| Digital Library & PDF Reader | `lib.vau.edu.vn` | Direct HTTP SSO cookie exchange, streaming downloads to 1 GB LRU disk cache, memory-mapped `PDFKit` reader |
+| Exam Portal (VAA Exam) | `thi.vau.edu.vn` / `thi-api.vau.edu.vn` | PKCE `vaa-exam-web` SSO callback, live schedules, scores, and room deep-links |
+| Training Days (Ngày rèn luyện) | `nrl.vau.edu.vn` | Native earned-days ledger, history, and event registration |
+| Student Services (Dịch vụ sinh viên công) | `dichvusinhvien.vau.edu.vn` | Bilingual service catalog, dynamic form schemas, application tracking |
+| Support Center | `support.vau.edu.vn` | Support ticket list, threaded replies, and new ticket creation |
+| Voice Feedback (Tiếng nói của bạn) | `voice.vau.edu.vn` | Student feedback feed, department/topic filters, posting, and reactions |
+| Degree Lookup | `vbcc.vau.edu.vn` | Native certificate/degree verification with live server verification image |
+| Student Handbook & Admissions | `portal.vau.edu.vn` | Cached handbook PDF viewer, program directory, AES-256-GCM student code onboarding |
+
+---
+
+## Architecture & Engineering Notes
+
+- **Auth & Security**: Keycloak OIDC + PKCE sign-in, single-flight `TokenRefreshCoordinator` that prevents concurrent refresh races, Keychain token/credential storage, and Face ID / Touch ID gated offline refresh tokens.
+- **Performance**: `ProfileStore` hydrates immediately from `LocalCacheStore` and pre-warms at the app root upon sign-in so switching to the Personal tab never triggers redundant network loads. Large textbooks (300+ pages) stream directly to an LRU disk cache and open memory-mapped in `PDFKit` with page scrubber, TOC outline, in-book search, bookmarks, and Day/Sepia/Dark reader themes.
+- **Campus Navigation**: `VAUMapEngine` normalizes VAU room codes across both campuses, powers 2D vector floor plans and a `SceneKit` 3D map, and computes walking routes with Apple Maps handoff.
+- **Zero External Packages**: Pure Apple SDKs and Swift 6.2 strict concurrency across 7 internal SwiftPM modules plus a thin iOS host app and widget extension.
+
+| Target | Responsibility |
 | --- | --- |
-| `VAUCore` | Domain models, environment endpoints, localization (Vietnamese & English), platform contracts |
-| `VAUCrypto` | PKCE generator, Base64URL, and AES-256-GCM admission code encryption |
-| `VAUStorage` | Keychain vault, local cache store, reading progress store, 1 GB LRU PDF disk cache |
-| `VAUNetworking` | HTTP client, OIDC endpoints, BFF envelope decoding, live student repository, native portal clients |
-| `VAUMapEngine` | Campus graph, floor layouts, room lookup, and routing engine |
-| `VAUDesignSystem` | Obsidian & Flight palette, typography, spacing, charts, controls, and motion primitives |
+| `VAUCore` | Domain models, environment endpoints, localization (`vi` / `en`), `WidgetAgenda`, platform contracts |
+| `VAUCrypto` | PKCE, Base64URL, and AES-256-GCM admission code encryption |
+| `VAUStorage` | Keychain vault, offline `LocalCacheStore`, reading progress store, 1 GB LRU PDF disk cache |
+| `VAUNetworking` | `HTTPClient`, OIDC endpoints, BFF envelope decoding, `LiveStudentRepository`, native portal clients |
+| `VAUMapEngine` | Campus graph, floor layouts, room-code normalization, and walking route solver |
+| `VAUDesignSystem` | Obsidian & Flight color tokens, typography, spacing, charts, and motion primitives |
 | `VAUFeatures` | SwiftUI feature views and `@Observable` stores for all student workflows |
-| `App/` | iOS app entry point, XcodeGen spec (`App/project.yml`), PDFKit reader, SceneKit 3D map, SSO & platform bridges |
+| `App/` | `VAUEdu` iOS host target, `VAUScheduleWidget` extension, XcodeGen spec (`App/project.yml`), `PDFKit`, `SceneKit`, and platform bridges |
 
-## Requirements
-
-- macOS with Xcode 26+ (Swift 6.2 toolchain)
-- iOS 26.0+ device or simulator
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to generate `VAUEdu.xcodeproj`)
+---
 
 ## Build & Test
 
-Run the Swift Package unit test suite across all modules:
+Requires macOS with **Xcode 26+** (Swift 6.2 toolchain), **iOS 26.0+**, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+Run the unit test suite across all 7 Swift packages:
 
 ```bash
 swift test
 ```
 
-Generate the Xcode project and open it:
+Generate the Xcode project at the repository root and open it:
 
 ```bash
-xcodegen generate --spec App/project.yml
+xcodegen generate --spec App/project.yml --project .
 open VAUEdu.xcodeproj
 ```
 
-Configure your Apple Development signing team and bundle identifier in Xcode before deploying to a physical iPhone.
+Configure your own Apple Development signing team and bundle identifier in Xcode before deploying to a physical device.
+
+---
 
 ## License
 
-**Personal Non-Commercial License (All Other Rights Reserved)** — see [LICENSE](LICENSE) for full terms.
+**Personal Non-Commercial License (All Other Rights Reserved)** &mdash; see [LICENSE](LICENSE) for full terms.
 
-- **Individuals:** May view, clone, build, and run this project on their own devices strictly for personal, non-commercial study or evaluation (no redistribution, app store uploads, or publishing modified builds).
-- **Organizations, Universities & Government Entities:** Any use, deployment, modification, integration, or redistribution by or on behalf of any company, educational institution, university, or government/state agency requires **prior express written permission** from the copyright holder.
+- **Individuals**: May view, clone, build, and run this project on their own devices strictly for personal, non-commercial study or evaluation (no redistribution, app store uploads, or publishing modified builds).
+- **Organizations, Universities & Government Entities**: Any use, deployment, modification, integration, or redistribution by or on behalf of any company, educational institution, university, or government/state agency requires **prior express written permission** from the copyright holder.
 
 ## Disclaimer
 
