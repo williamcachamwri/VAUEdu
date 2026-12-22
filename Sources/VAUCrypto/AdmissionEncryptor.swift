@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-public enum AdmissionEncryptionError: Error, Equatable, Sendable {
+public enum AdmissionEncryptionError: Error, LocalizedError, Equatable, Sendable {
     case emptyStudentCode
     case invalidKeyEncoding
     case invalidKeyLength(actual: Int, expected: Int)
@@ -11,6 +11,20 @@ public enum AdmissionEncryptionError: Error, Equatable, Sendable {
     case encryptionFailed
     case decryptionFailed
     case invalidPlaintextUTF8
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyStudentCode: "Missing student code"
+        case .invalidKeyEncoding: "Invalid AES key encoding"
+        case let .invalidKeyLength(actual, expected): "Invalid AES key length (\(actual), expected \(expected))"
+        case let .invalidNonceLength(actual, expected): "Invalid AES-GCM nonce length (\(actual), expected \(expected))"
+        case .invalidCiphertextEncoding: "Invalid ciphertext encoding"
+        case .malformedPayload: "Malformed encrypted payload"
+        case .encryptionFailed: "Failed to encrypt admission code"
+        case .decryptionFailed: "Failed to decrypt admission code"
+        case .invalidPlaintextUTF8: "Decrypted payload is not valid UTF-8"
+        }
+    }
 }
 
 public enum AdmissionEncryptor: Sendable {

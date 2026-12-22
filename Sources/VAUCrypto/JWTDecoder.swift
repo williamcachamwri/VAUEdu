@@ -1,7 +1,7 @@
 import Foundation
 import VAUCore
 
-public enum JWTError: Error, Equatable, Sendable {
+public enum JWTError: Error, LocalizedError, Equatable, Sendable {
     case malformedToken
     case invalidBase64Payload
     case invalidJSONPayload
@@ -9,6 +9,18 @@ public enum JWTError: Error, Equatable, Sendable {
     case missingNonce
     case nonceMismatch
     case missingAccountID
+
+    public var errorDescription: String? {
+        switch self {
+        case .malformedToken: "Malformed JWT token"
+        case .invalidBase64Payload: "Invalid JWT base64 payload"
+        case .invalidJSONPayload: "Invalid JWT JSON payload"
+        case let .unknownUserRole(role): "Unknown user role: \(role ?? "none")"
+        case .missingNonce: "Missing OIDC nonce in ID token"
+        case .nonceMismatch: "OIDC nonce mismatch"
+        case .missingAccountID: "Missing account identifier in access token"
+        }
+    }
 }
 
 public struct JWTClaims: Equatable, Sendable {

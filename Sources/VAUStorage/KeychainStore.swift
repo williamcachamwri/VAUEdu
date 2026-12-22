@@ -3,12 +3,22 @@ import os
 import Security
 import Synchronization
 
-public enum KeychainError: Error, Equatable, Sendable {
+public enum KeychainError: Error, LocalizedError, Equatable, Sendable {
     case unexpectedStatus(Int32)
     case invalidUTF8Data
     case encodingFailed
     case decodingFailed
     case accessControlCreationFailed
+
+    public var errorDescription: String? {
+        switch self {
+        case let .unexpectedStatus(status): "Keychain error (OSStatus \(status))"
+        case .invalidUTF8Data: "Invalid UTF-8 data in Keychain"
+        case .encodingFailed: "Failed to encode Keychain payload"
+        case .decodingFailed: "Failed to decode Keychain payload"
+        case .accessControlCreationFailed: "Failed to create biometric Keychain access control"
+        }
+    }
 }
 
 public enum KeychainProtection: Equatable, Sendable {

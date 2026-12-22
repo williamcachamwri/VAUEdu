@@ -1,7 +1,7 @@
 import Foundation
 import VAUCore
 
-public enum LibraryEndpointError: Error, Equatable, Sendable {
+public enum LibraryEndpointError: Error, LocalizedError, Equatable, Sendable {
     case invalidBookID
     case invalidMobilePath(String)
     case invalidReadSession
@@ -9,6 +9,18 @@ public enum LibraryEndpointError: Error, Equatable, Sendable {
     case invalidDuration(Int)
     case invalidPDFPayload
     case pdfTooLarge(Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidBookID: "Mã tài liệu không hợp lệ."
+        case let .invalidMobilePath(path): "Đường dẫn đọc tài liệu không hợp lệ (\(path))."
+        case .invalidReadSession: "Không thể khởi tạo phiên đọc tài liệu."
+        case .invalidReadEndResponse: "Không thể ghi nhận kết thúc phiên đọc."
+        case let .invalidDuration(seconds): "Thời lượng phiên đọc không hợp lệ (\(seconds)s)."
+        case .invalidPDFPayload: "Tệp PDF trả về không hợp lệ."
+        case let .pdfTooLarge(bytes): "Tệp PDF vượt quá dung lượng cho phép (\(bytes) bytes)."
+        }
+    }
 }
 
 public struct LibraryEndpoints: Sendable {

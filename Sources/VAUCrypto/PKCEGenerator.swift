@@ -3,13 +3,24 @@ import Foundation
 import Security
 import VAUCore
 
-public enum PKCEError: Error, Equatable, Sendable {
+public enum PKCEError: Error, LocalizedError, Equatable, Sendable {
     case randomGenerationFailed(Int32)
     case invalidAuthorizationURL
     case invalidCallbackURL
     case stateMismatch
     case missingAuthorizationCode
     case oauthError(error: String, description: String?)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .randomGenerationFailed(status): "Secure random generation failed (\(status))"
+        case .invalidAuthorizationURL: "Invalid OIDC authorization URL"
+        case .invalidCallbackURL: "Invalid OIDC callback URL"
+        case .stateMismatch: "OIDC state mismatch"
+        case .missingAuthorizationCode: "Missing authorization code"
+        case let .oauthError(error, description): description ?? error
+        }
+    }
 }
 
 public enum PKCEGenerator: Sendable {

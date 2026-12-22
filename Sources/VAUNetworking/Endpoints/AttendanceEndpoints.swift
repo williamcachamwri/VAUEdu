@@ -1,9 +1,16 @@
 import Foundation
 import VAUCore
 
-public enum AttendanceEndpointError: Error, Equatable, Sendable {
+public enum AttendanceEndpointError: Error, LocalizedError, Equatable, Sendable {
     case emptyRecordID
     case invalidComplaintContent
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyRecordID: "Thiếu mã bản ghi điểm danh."
+        case .invalidComplaintContent: "Nội dung khiếu nại không hợp lệ."
+        }
+    }
 }
 
 public struct AttendanceEndpoints: Sendable {

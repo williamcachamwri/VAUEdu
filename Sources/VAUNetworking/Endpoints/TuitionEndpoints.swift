@@ -1,9 +1,16 @@
 import Foundation
 import VAUCore
 
-public enum TuitionEndpointError: Error, Equatable, Sendable {
+public enum TuitionEndpointError: Error, LocalizedError, Equatable, Sendable {
     case emptyStudentCode
     case emptyItems
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyStudentCode: "Không xác định được mã sinh viên."
+        case .emptyItems: "Vui lòng chọn ít nhất một học phần để gia hạn."
+        }
+    }
 }
 
 public struct TuitionEndpoints: Sendable {

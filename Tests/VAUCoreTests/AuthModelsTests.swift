@@ -92,4 +92,39 @@ struct AuthModelsTests {
         #expect(!blocked.isAuthenticated)
         #expect(blocked.context == nil)
     }
+
+    @Test func authErrorsProvideHumanReadableDescriptionsNeverRawNSErrorCodes() {
+        let samples: [AuthError] = [
+            .emptyUsername,
+            .emptyPassword,
+            .invalidCredentials,
+            .accountLocked,
+            .accountDisabled,
+            .accountActionRequired(nil),
+            .ssoConfigurationError("bad client"),
+            .invalidState,
+            .missingAuthorizationCode,
+            .invalidNonce,
+            .offlineAccessRequired,
+            .unknownUserRole("guest"),
+            .unsupportedRole(.staff),
+            .missingAccountID,
+            .noRefreshToken,
+            .refreshFailed("invalid_grant"),
+            .sessionExpired("No active access token"),
+            .biometricUnavailable,
+            .biometricDisabled,
+            .biometricFailed("Face ID cancelled"),
+            .biometricPersistenceFailed("Keychain locked"),
+            .cancelled,
+            .networkError("Offline"),
+        ]
+
+        for error in samples {
+            let description = error.localizedDescription
+            #expect(!description.isEmpty)
+            #expect(!description.contains("VAUCore.AuthError"))
+            #expect(!description.contains("error 5"))
+        }
+    }
 }

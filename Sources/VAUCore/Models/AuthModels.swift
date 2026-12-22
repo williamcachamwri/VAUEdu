@@ -218,7 +218,7 @@ public struct OIDCAuthorizationTransaction: Equatable, Sendable {
     }
 }
 
-public enum AuthError: Error, Equatable, Sendable {
+public enum AuthError: Error, LocalizedError, Equatable, Sendable {
     case emptyUsername
     case emptyPassword
     case invalidCredentials
@@ -242,4 +242,56 @@ public enum AuthError: Error, Equatable, Sendable {
     case biometricPersistenceFailed(String)
     case cancelled
     case networkError(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyUsername:
+            return "Vui lòng nhập Mã số sinh viên (MSSV)."
+        case .emptyPassword:
+            return "Vui lòng nhập mật khẩu."
+        case .invalidCredentials:
+            return "Tài khoản hoặc mật khẩu không chính xác."
+        case .accountLocked:
+            return "Tài khoản đang bị tạm khóa. Vui lòng thử lại sau."
+        case .accountDisabled:
+            return "Tài khoản hiện đang bị vô hiệu hóa."
+        case .accountActionRequired:
+            return "Tài khoản cần xác minh hoặc đổi mật khẩu trên cổng SSO."
+        case let .ssoConfigurationError(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Cấu hình đăng nhập SSO không hợp lệ." : "Lỗi cấu hình SSO: \(trimmed)"
+        case .invalidState, .missingAuthorizationCode, .invalidNonce, .missingAccountID:
+            return "Không thể hoàn tất phiên đăng nhập SSO. Vui lòng thử lại."
+        case .offlineAccessRequired:
+            return "Vui lòng đăng nhập lại bằng mật khẩu để cấp mới phiên truy cập."
+        case let .unknownUserRole(raw):
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Không xác định được vai trò tài khoản." : "Vai trò tài khoản không hợp lệ (\(trimmed))."
+        case let .unsupportedRole(role):
+            return "Ứng dụng hiện chỉ hỗ trợ tài khoản sinh viên (nhận vai trò \(role.rawValue))."
+        case .noRefreshToken:
+            return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+        case let .refreshFailed(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Không thể gia hạn phiên đăng nhập. Vui lòng đăng nhập lại." : "Không thể gia hạn phiên đăng nhập: \(trimmed)"
+        case let .sessionExpired(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." : "Phiên đăng nhập đã hết hạn (\(trimmed)). Vui lòng đăng nhập lại."
+        case .biometricUnavailable:
+            return "Thiết bị không hỗ trợ Face ID hoặc Touch ID."
+        case .biometricDisabled:
+            return "Đăng nhập sinh trắc học chưa được bật."
+        case let .biometricFailed(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Xác thực sinh trắc học không thành công." : trimmed
+        case let .biometricPersistenceFailed(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Không thể lưu phiên sinh trắc học vào Keychain." : trimmed
+        case .cancelled:
+            return "Đã hủy đăng nhập."
+        case let .networkError(detail):
+            let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Không thể kết nối máy chủ. Vui lòng kiểm tra mạng." : "Lỗi kết nối: \(trimmed)"
+        }
+    }
 }
