@@ -33,3 +33,4 @@ App/LocalSecrets.xcconfig
 .LSOverride
 *.swp
 *~
+*.bundle
