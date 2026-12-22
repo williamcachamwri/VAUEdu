@@ -68,6 +68,12 @@ open VAUEdu.xcodeproj
 
 Configure your Apple Development signing team and bundle identifier in Xcode before deploying to a physical iPhone.
 
+## License
+
+**All Rights Reserved** — see [LICENSE](LICENSE) for full terms.
+
+This repository is source-available for viewing only. No individual, company, educational institution, university, or government/state entity may use, copy, modify, compile, deploy, or redistribute any part of this codebase without prior express written permission from the copyright holder.
+
 ## Disclaimer
 
-This is an independent, unofficial native iOS client created for VAU students. All university trademarks, logos, and backend services belong to Vietnam Aerospace University.
+This is an independent, unofficial, non-commercial student project and is not affiliated with, endorsed by, or officially connected with Vietnam Aerospace University (VAU). All university trademarks, logos, and backend services belong to Vietnam Aerospace University. If you are a rights holder and would like any asset or reference removed, please open an issue or contact the repository owner for prompt action.
