@@ -1,0 +1,156 @@
+import Foundation
+import os
+import UserNotifications
+import VAUCore
+
+nonisolated struct StudyReminderScheduler: Sendable {
+    private static let logger = Logger(
+        subsystem: "com.vinhkhang.vau.edu",
+        category: "StudyReminderScheduler"
+    )
+    private static let identifierPrefix = "vau.study.reminder."
+    private static let maxScheduledCount = 48
+
+    private enum PayloadKey {
+        static let reminderID = "reminder_id"
+        static let scheduleEntryID = "schedule_entry_id"
+        static let subjectName = "subject_name"
+        static let roomCode = "room_code"
+        static let classStartTimestamp = "class_start_timestamp"
+        static let triggerTimestamp = "trigger_timestamp"
+        static let leadMinutes = "lead_minutes"
+        static let isExam = "is_exam"
+    }
+
+    func syncReminders(_ reminders: [LocalStudyReminder]) async throws {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+
+        let authorized: Bool
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            authorized = true
+        case .notDetermined:
+            authorized = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+        case .denied:
+            authorized = false
+        @unknown default:
+            authorized = false
+        }
+
+        await cancelAllReminders()
+        guard authorized else {
+            Self.logger.notice("Skipping study reminder scheduling because notification permission was not granted")
+            return
+        }
+
+        let now = Date()
+        let calendar = Calendar.current
+        let upcoming = reminders
+            .filter { $0.triggerDate > now }
+            .sorted { $0.triggerDate < $1.triggerDate }
+            .prefix(Self.maxScheduledCount)
+
+        for reminder in upcoming {
+            let content = UNMutableNotificationContent()
+            content.title = reminder.isExam
+                ? "Lịch thi sắp diễn ra"
+                : "Sắp đến giờ học"
+            content.subtitle = reminder.subjectName
+
+            if let room = reminder.roomCode?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !room.isEmpty
+            {
+                content.body = "Phòng \(room) · Còn \(reminder.leadMinutes) phút"
+            } else {
+                content.body = "Bắt đầu sau \(reminder.leadMinutes) phút"
+            }
+
+            content.sound = .default
+            content.userInfo = makeUserInfo(for: reminder)
+
+            let triggerComponents = calendar.dateComponents(
+                [.year, .month, .day, .hour, .minute, .second],
+                from: reminder.triggerDate
+            )
+            let trigger = UNCalendarNotificationTrigger(
+                dateMatching: triggerComponents,
+                repeats: false
+            )
+            let request = UNNotificationRequest(
+                identifier: "\(Self.identifierPrefix)\(reminder.id)",
+                content: content,
+                trigger: trigger
+            )
+            try await center.add(request)
+        }
+
+        Self.logger.info("Scheduled \(upcoming.count, privacy: .public) study reminders")
+    }
+
+    func listScheduledReminders() async -> [LocalStudyReminder] {
+        let center = UNUserNotificationCenter.current()
+        let requests = await center.pendingNotificationRequests()
+        let reminders = requests.compactMap { request -> LocalStudyReminder? in
+            guard request.identifier.hasPrefix(Self.identifierPrefix) else {
+                return nil
+            }
+            return parseReminder(from: request)
+        }
+        return reminders.sorted { $0.triggerDate < $1.triggerDate }
+    }
+
+    func cancelAllReminders() async {
+        let center = UNUserNotificationCenter.current()
+        let requests = await center.pendingNotificationRequests()
+        let ownedIDs = requests
+            .map(\.identifier)
+            .filter { $0.hasPrefix(Self.identifierPrefix) }
+        guard !ownedIDs.isEmpty else { return }
+        center.removePendingNotificationRequests(withIdentifiers: ownedIDs)
+    }
+
+    private func makeUserInfo(for reminder: LocalStudyReminder) -> [AnyHashable: Any] {
+        var info: [AnyHashable: Any] = [
+            PayloadKey.reminderID: reminder.id,
+            PayloadKey.scheduleEntryID: reminder.scheduleEntryID,
+            PayloadKey.subjectName: reminder.subjectName,
+            PayloadKey.classStartTimestamp: reminder.classStartDate.timeIntervalSince1970,
+            PayloadKey.triggerTimestamp: reminder.triggerDate.timeIntervalSince1970,
+            PayloadKey.leadMinutes: reminder.leadMinutes,
+            PayloadKey.isExam: reminder.isExam,
+        ]
+        if let roomCode = reminder.roomCode, !roomCode.isEmpty {
+            info[PayloadKey.roomCode] = roomCode
+        }
+        return info
+    }
+
+    private func parseReminder(from request: UNNotificationRequest) -> LocalStudyReminder? {
+        let info = request.content.userInfo
+        guard
+            let reminderID = info[PayloadKey.reminderID] as? String,
+            let scheduleEntryID = info[PayloadKey.scheduleEntryID] as? String,
+            let subjectName = info[PayloadKey.subjectName] as? String,
+            let classStartTimestamp = info[PayloadKey.classStartTimestamp] as? Double,
+            let triggerTimestamp = info[PayloadKey.triggerTimestamp] as? Double
+        else {
+            return nil
+        }
+
+        let leadMinutes = info[PayloadKey.leadMinutes] as? Int ?? 30
+        let isExam = info[PayloadKey.isExam] as? Bool ?? false
+        let roomCode = info[PayloadKey.roomCode] as? String
+
+        return LocalStudyReminder(
+            id: reminderID,
+            scheduleEntryID: scheduleEntryID,
+            subjectName: subjectName,
+            roomCode: roomCode,
+            classStartDate: Date(timeIntervalSince1970: classStartTimestamp),
+            triggerDate: Date(timeIntervalSince1970: triggerTimestamp),
+            leadMinutes: leadMinutes,
+            isExam: isExam
+        )
+    }
+}
