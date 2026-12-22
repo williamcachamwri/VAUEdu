@@ -16,7 +16,7 @@ public final class ProfileStore {
     private let cacheStore: LocalCacheStore?
     private let pdfDiskCache: LibraryPDFDiskCache?
     private let includeSystemCaches: Bool
-    private let platformBridge: (any PlatformBridge)?
+    let platformBridge: (any PlatformBridge)?
     public let fallbackIdentity: StudentIdentity?
 
     private let onThemeChanged: ((AppThemePreference) -> Void)?
@@ -159,8 +159,6 @@ public final class ProfileStore {
             if includeBiometricCheck, let platformBridge = self.platformBridge {
                 self.biometricAvailable = await platformBridge.isBiometricAuthenticationAvailable()
             }
-            self.cacheSizeBytes = await self.computeTotalCacheBytes()
-
             await self.fetchProfiles()
             self.hasLoadedOnce = true
 

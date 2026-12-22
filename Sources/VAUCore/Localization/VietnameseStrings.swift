@@ -305,6 +305,9 @@ public enum VietnameseStrings: Sendable {
 
         // Personal & 10-Section Profile
         "personal.title": "Cá nhân",
+        "personal.grades_short": "Bảng điểm",
+        "personal.conduct_short": "Rèn luyện",
+        "personal.exam_portal": "Cổng thi VAU",
         "personal.full_profile": "Hồ sơ sinh viên đầy đủ",
         "personal.appearance": "Giao diện",
         "personal.theme_system": "Hệ thống",

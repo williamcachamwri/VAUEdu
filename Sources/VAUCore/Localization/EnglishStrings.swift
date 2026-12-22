@@ -305,6 +305,9 @@ public enum EnglishStrings: Sendable {
 
         // Personal & 10-Section Profile
         "personal.title": "Personal",
+        "personal.grades_short": "Grades",
+        "personal.conduct_short": "Conduct",
+        "personal.exam_portal": "VAU Exam Portal",
         "personal.full_profile": "Full Student Profile",
         "personal.appearance": "Appearance",
         "personal.theme_system": "System",

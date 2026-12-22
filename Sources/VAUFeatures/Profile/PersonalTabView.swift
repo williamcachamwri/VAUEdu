@@ -4,13 +4,13 @@ import VAUDesignSystem
 
 public struct PersonalTabView: View {
     @Environment(\.vauPalette) private var palette
-
-    @Bindable private var store: ProfileStore
-    private let onNavigate: ((AppRoute) -> Void)?
-
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var qrTransition
+    @State private var showsQR = false
     @State private var showsClearCacheConfirm = false
     @State private var showsLogoutConfirm = false
-    @State private var preferenceHapticTick = 0
+    private let store: ProfileStore
+    private let onNavigate: ((AppRoute) -> Void)?
 
     public init(
         store: ProfileStore,
@@ -20,31 +20,34 @@ public struct PersonalTabView: View {
         self.onNavigate = onNavigate
     }
 
-    private var language: AppLanguage {
-        store.language
-    }
+    private var language: AppLanguage { store.language }
+    private func text(_ key: String) -> String { L10n.string(key, language: language) }
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                if let envelope = store.summaryEnvelope, envelope.isStale {
-                    StaleDataBanner(
-                        cachedAt: envelope.cachedAt,
-                        message: L10n.string("common.stale_data_title", language: language),
-                        refreshTitle: L10n.string("common.refresh", language: language)
-                    ) {
-                        Task { await store.refresh() }
+            LazyVStack(alignment: .leading, spacing: 24) {
+                VStack(spacing: 14) {
+                    heading
+                    if let envelope = store.summaryEnvelope, envelope.isStale {
+                        StaleDataBanner(
+                            cachedAt: envelope.cachedAt,
+                            message: text("common.stale_data_title"),
+                            refreshTitle: text("common.refresh"),
+                            isRefreshing: store.isLoading
+                        ) {
+                            Task { await store.refresh() }
+                        }
                     }
+                    identity
                 }
-
-                FlightHeading(L10n.string("personal.title", language: language), symbol: "person")
-                studentIdentityCard
-                academicSection
-                preferencesSection
-                portalsSection
-                dangerZoneSection
+                PersonalLinks(language: language, group: .academic, onNavigate: onNavigate)
+                PersonalPreferences(store: store, onNavigate: onNavigate)
+                PersonalLinks(language: language, group: .portals, onNavigate: onNavigate)
+                systemSection
                 versionFooter
             }
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, VAUSpacing.screenHorizontal)
             .padding(.vertical, VAUSpacing.md)
         }
@@ -52,509 +55,444 @@ public struct PersonalTabView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .refreshable {
-            await store.refresh()
-        }
+        .refreshable { await store.refresh() }
         .task(id: ObjectIdentifier(store)) {
-            await store.loadIfNeeded()
-        }
-        .onAppear {
-            Task {
+            // A full load already measures cache usage. Only rescan on a return visit.
+            if store.hasLoadedOnce && store.summary != nil {
                 await store.refreshCacheSize()
+            } else {
+                await store.loadIfNeeded()
             }
         }
-        .vauSensoryFeedback(trigger: preferenceHapticTick, style: .selection)
-        .confirmationDialog(
-            L10n.string("common.clear_cache_confirm_title", language: language),
-            isPresented: $showsClearCacheConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.string("common.clear_cache", language: language), role: .destructive) {
+        .sheet(isPresented: $showsQR) {
+            if let profile = store.summary, let bridge = store.platformBridge {
+                let pass = StudentIDPassView(profile: profile, avatarData: store.avatarData,
+                                             language: language, platformBridge: bridge,
+                                             initiallyShowingQR: true)
+                    .presentationDragIndicator(.visible)
+                #if os(iOS)
+                if reduceMotion {
+                    pass
+                } else {
+                    pass.navigationTransition(.zoom(sourceID: "personal-qr", in: qrTransition))
+                }
+                #else
+                pass
+                #endif
+            }
+        }
+        .confirmationDialog(text("common.clear_cache_confirm_title"),
+                            isPresented: $showsClearCacheConfirm, titleVisibility: .visible) {
+            Button(text("common.clear_cache"), role: .destructive) {
                 Task { await store.clearCache() }
             }
-            Button(L10n.string("common.cancel", language: language), role: .cancel) {}
+            Button(text("common.cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.string("common.clear_cache_confirm_content", language: language))
+            Text(text("common.clear_cache_confirm_content"))
         }
-        .confirmationDialog(
-            L10n.string("personal.logout_confirm_title", language: language),
-            isPresented: $showsLogoutConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.string("personal.logout", language: language), role: .destructive) {
+        .confirmationDialog(text("personal.logout_confirm_title"),
+                            isPresented: $showsLogoutConfirm, titleVisibility: .visible) {
+            Button(text("personal.logout"), role: .destructive) {
                 Task { await store.signOut() }
             }
-            Button(L10n.string("common.cancel", language: language), role: .cancel) {}
+            Button(text("common.cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.string("personal.logout_confirm_content", language: language))
+            Text(text("personal.logout_confirm_content"))
         }
     }
 
-    @ViewBuilder
-    private var studentIdentityCard: some View {
-        let cardContent = VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VAUSchoolLogo(height: 26)
-                Spacer()
-                StatusPill(
-                    L10n.string("common.live_badge", language: language),
-                    tone: .success, compact: true
-                )
-            }
-            HStack(spacing: 14) {
-                StudentAvatarView(
-                    imageData: store.avatarData,
-                    fullName: store.displayName ?? "VAU",
-                    size: 58
-                )
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(store.displayName ?? L10n.string("brand.short_name", language: language))
-                        .font(VAUType.title).foregroundStyle(palette.primaryInk)
-                    if let studentCode = store.displayStudentCode {
-                        Text(studentCode).font(VAUType.codeLarge).foregroundStyle(palette.accentCopper)
-                    }
+    private var heading: some View {
+        HStack(spacing: 12) {
+            Text(text("personal.title"))
+                .vauTextStyle(.displayLarge)
+                .foregroundStyle(palette.primaryInk)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if store.summary?.hasValidQRCode == true, store.platformBridge != nil {
+                Button { showsQR = true } label: {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(palette.primaryInk)
+                        .frame(width: 44, height: 44)
+                        .background(palette.surface, in: Circle())
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").foregroundStyle(palette.primaryInk)
-            }
-            if let summary = store.summary {
-                TicketSeam().padding(.horizontal, -18)
-                HStack {
-                    Text(summary.major).font(VAUType.subheadline)
-                    Spacer()
-                    Text(summary.className).font(VAUType.code)
-                }
-                .foregroundStyle(palette.secondaryInk)
+                .accessibilityLabel(text("home.student_card_qr"))
+                .buttonStyle(.obsidianPressable)
+                #if os(iOS)
+                .matchedTransitionSource(id: "personal-qr", in: qrTransition)
+                #endif
             }
         }
-        .multilineTextAlignment(.leading)
-        .padding(18)
-        .background(palette.surface, in: .rect(cornerRadius: 22))
-        .contentShape(Rectangle())
+        .frame(minHeight: 44)
+    }
 
-        if let onNavigate {
-            Button {
-                onNavigate(.fullProfile)
-            } label: {
-                cardContent
+    @ViewBuilder private var identity: some View {
+        if store.summary?.hasValidQRCode == true, store.platformBridge != nil {
+            QRStubPass(language: language, isPresented: showsQR, onOpenQR: { showsQR = true }) { pull in
+                profileLink(pull: pull, hasQR: true)
             }
-            .buttonStyle(.obsidianPressable)
         } else {
-            NavigationLink {
-                AccountFullProfileView(store: store)
-            } label: {
-                cardContent
-            }
-            .buttonStyle(.obsidianPressable)
+            profileLink(pull: 0, hasQR: false)
         }
     }
 
-    private var academicSection: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-            SectionHeader(L10n.string("personal.section_academic", language: language))
-            ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
-                VStack(spacing: 0) {
-                    routeRow(
-                        title: L10n.string("home.utility_grades", language: language),
-                        symbol: "chart.bar.doc.horizontal",
-                        tint: palette.accentBlue,
-                        route: .grades
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("home.utility_discipline", language: language),
-                        symbol: "medal",
-                        tint: palette.accentCopper,
-                        route: .disciplineResults
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("home.utility_attendance", language: language),
-                        symbol: "checkmark.circle",
-                        tint: palette.success,
-                        route: .attendance
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("home.utility_surveys", language: language),
-                        symbol: "checklist",
-                        tint: palette.accentBlue,
-                        route: .surveys
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("home.utility_tuition", language: language),
-                        symbol: "creditcard",
-                        tint: palette.accentCopper,
-                        route: .tuition
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("home.utility_library", language: language),
-                        symbol: "books.vertical",
-                        tint: palette.accentBlue,
-                        route: .library
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("home.utility_campus_map", language: language),
-                        symbol: "map",
-                        tint: palette.accentCopper,
-                        route: .campusMap(focusRoom: nil)
-                    )
-                }
-            }
-        }
-    }
-
-    private var preferencesSection: some View {
-        let themeBinding = Binding<AppThemePreference>(
-            get: { store.themePreference },
-            set: { next in
-                preferenceHapticTick += 1
-                Task { await store.setTheme(next) }
-            }
+    @ViewBuilder private func profileLink(pull: CGFloat, hasQR: Bool) -> some View {
+        let card = PersonalIdentity(
+            name: store.displayName ?? text("brand.short_name"),
+            code: store.displayStudentCode, portrait: store.avatarData,
+            summary: store.summary, language: language, pull: pull, hasQR: hasQR
         )
-        let languageBinding = Binding<AppLanguage>(
-            get: { store.language },
-            set: { next in
-                preferenceHapticTick += 1
-                Task { await store.setLanguage(next) }
-            }
-        )
-        let biometricBinding = Binding<Bool>(
-            get: { store.biometricEnabled },
-            set: { next in
-                preferenceHapticTick += 1
-                Task { await store.setBiometricEnabled(next) }
-            }
-        )
-
-        return VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-            SectionHeader(L10n.string("personal.section_preferences", language: language))
-
-            ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
-                VStack(spacing: 0) {
-                    VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                        Label(
-                            L10n.string("personal.appearance", language: language),
-                            systemImage: "circle.lefthalf.filled"
-                        )
-                        .vauTextStyle(.subheadline)
-                        .foregroundStyle(palette.primaryInk)
-
-                        Picker(L10n.string("personal.appearance", language: language), selection: themeBinding) {
-                            Text(L10n.string("personal.theme_obsidian", language: language)).tag(AppThemePreference.obsidian)
-                            Text(L10n.string("personal.theme_daylight", language: language)).tag(AppThemePreference.daylight)
-                            Text(L10n.string("personal.theme_system", language: language)).tag(AppThemePreference.system)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                    }
-                    .padding(VAUSpacing.md)
-
-                    ObsidianDivider(inset: VAUSpacing.md)
-
-                    HStack {
-                        Label(
-                            L10n.string("personal.language", language: language),
-                            systemImage: "globe"
-                        )
-                        .vauTextStyle(.subheadline)
-                        .foregroundStyle(palette.primaryInk)
-
-                        Spacer()
-
-                        Picker(
-                            L10n.string("personal.language", language: language),
-                            selection: languageBinding
-                        ) {
-                            ForEach(AppLanguage.allCases, id: \.self) { lang in
-                                Text(lang.displayName).tag(lang)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .tint(palette.accentBlue)
-                    }
-                    .padding(.horizontal, VAUSpacing.md)
-                    .padding(.vertical, VAUSpacing.sm)
-
-                    ObsidianDivider(inset: VAUSpacing.md)
-
-                    Toggle(isOn: biometricBinding) {
-                        Label(
-                            L10n.string("personal.face_id", language: language),
-                            systemImage: "faceid"
-                        )
-                        .vauTextStyle(.subheadline)
-                        .foregroundStyle(palette.primaryInk)
-                    }
-                    .tint(palette.accentBlue)
-                    .disabled(!store.biometricAvailable)
-                    .opacity(store.biometricAvailable ? 1.0 : 0.5)
-                    .padding(.horizontal, VAUSpacing.md)
-                    .padding(.vertical, VAUSpacing.sm)
-
-                    ObsidianDivider(inset: VAUSpacing.md)
-
-                    settingsRow(
-                        title: L10n.string("personal.reminders", language: language),
-                        trailing: store.preferences.studyRemindersEnabled
-                            ? L10n.string(
-                                "schedule.reminders_lead",
-                                language: language,
-                                arguments: ["minutes": "\(store.preferences.reminderLeadMinutes)"]
-                            )
-                            : L10n.string("common.no", language: language),
-                        symbol: "bell.badge",
-                        destination: .reminders
-                    ) {
-                        ReminderSettingsView(store: store)
-                    }
-
-                    ObsidianDivider(inset: VAUSpacing.md)
-
-                    settingsRow(
-                        title: L10n.string("personal.bell_schedule", language: language),
-                        trailing: "1-15",
-                        symbol: "clock",
-                        destination: .bellSchedule
-                    ) {
-                        BellScheduleEditorView(store: store)
-                    }
-                }
-            }
+        if let onNavigate {
+            Button { onNavigate(.fullProfile) } label: { card }
+                .buttonStyle(.obsidianPressable(scale: 0.985))
+        } else {
+            NavigationLink { AccountFullProfileView(store: store) } label: { card }
+                .buttonStyle(.obsidianPressable(scale: 0.985))
         }
     }
 
-    private var portalsSection: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-            SectionHeader(L10n.string("personal.section_portals", language: language))
-
-            ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
-                VStack(spacing: 0) {
-                    routeRow(
-                        title: L10n.string("home.utility_training_days", language: language),
-                        symbol: "flag",
-                        tint: palette.accentBlue,
-                        route: .webPortal(.trainingDays)
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: language == .en ? "Exam Portal (VAA Exam)" : "Cổng thi VAU",
-                        symbol: "checklist.checked",
-                        tint: palette.accentBlue,
-                        route: .webPortal(.examPortal)
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("personal.support", language: language),
-                        symbol: "lifepreserver",
-                        tint: palette.accentBlue,
-                        route: .webPortal(.support)
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("personal.voice", language: language),
-                        symbol: "bubble.left.and.text.bubble.right",
-                        tint: palette.accentCopper,
-                        route: .webPortal(.voice)
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("personal.admissions", language: language),
-                        symbol: "airplane.departure",
-                        tint: palette.accentCopper,
-                        route: .admissionsDirectory
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("personal.degree_lookup", language: language),
-                        symbol: "doc.text.magnifyingglass",
-                        tint: palette.secondaryInk,
-                        route: .webPortal(.degreeLookup)
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("personal.student_services", language: language),
-                        symbol: "building.columns",
-                        tint: palette.secondaryInk,
-                        route: .webPortal(.studentServices)
-                    )
-                    ObsidianDivider(inset: 52)
-                    routeRow(
-                        title: L10n.string("personal.handbook", language: language),
-                        symbol: "book.closed",
-                        tint: palette.secondaryInk,
-                        route: .webPortal(.handbook)
-                    )
-                }
+    private var systemSection: some View {
+        PersonalGroup(title: text("personal.section_system")) {
+            Button { showsClearCacheConfirm = true } label: {
+                PersonalRow(title: text("common.clear_cache"), symbol: "internaldrive",
+                            detail: text("common.clear_cache_sub"), value: store.formattedCacheSize,
+                            disclosure: false)
             }
-        }
-    }
-
-    private var dangerZoneSection: some View {
-        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-            SectionHeader(L10n.string("personal.section_system", language: language))
-
-            ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
-                VStack(spacing: 0) {
-                    Button {
-                        showsClearCacheConfirm = true
-                    } label: {
-                        HStack(spacing: VAUSpacing.sm) {
-                            iconBadge(symbol: "internaldrive", tint: palette.warning)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.string("common.clear_cache", language: language))
-                                    .vauTextStyle(.subheadline)
-                                    .foregroundStyle(palette.primaryInk)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.84)
-                                Text(L10n.string("common.clear_cache_sub", language: language))
-                                    .vauTextStyle(.footnote)
-                                    .foregroundStyle(palette.secondaryInk)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.82)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Text(store.formattedCacheSize)
-                                .vauTextStyle(.code)
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .padding(.horizontal, VAUSpacing.md)
-                        .padding(.vertical, VAUSpacing.sm)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    ObsidianDivider(inset: 52)
-
-                    Button {
-                        showsLogoutConfirm = true
-                    } label: {
-                        HStack(spacing: VAUSpacing.sm) {
-                            iconBadge(symbol: "rectangle.portrait.and.arrow.right", tint: palette.danger)
-                            Text(L10n.string("personal.logout", language: language))
-                                .vauTextStyle(.bodyMedium)
-                                .foregroundStyle(palette.danger)
-                            Spacer()
-                        }
-                        .padding(.horizontal, VAUSpacing.md)
-                        .padding(.vertical, VAUSpacing.sm)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+            .buttonStyle(.obsidianPressable(scale: 0.985))
+            .disabled(store.isClearingCache)
+            ObsidianDivider(inset: 52)
+            Button(role: .destructive) { showsLogoutConfirm = true } label: {
+                PersonalRow(title: text("personal.logout"), symbol: "rectangle.portrait.and.arrow.right",
+                            disclosure: false, tint: palette.danger)
             }
+            .buttonStyle(.obsidianPressable(scale: 0.985))
         }
     }
 
     private var versionFooter: some View {
-        VStack(spacing: VAUSpacing.xs) {
-            VAUSchoolLogo(height: 24)
-            Text(L10n.string("brand.school_name", language: language))
-                .vauTextStyle(.footnoteMedium)
-                .foregroundStyle(palette.secondaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-            Text(store.appVersionDisplay)
-                .vauTextStyle(.timestamp)
-                .foregroundStyle(palette.tertiaryInk)
+        VStack(spacing: 6) {
+            Text(text("brand.school_name")).font(VAUType.footnoteMedium)
+            Text(store.appVersionDisplay).font(VAUType.timestamp)
         }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(palette.secondaryInk)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, VAUSpacing.sm)
+        .padding(.bottom, 18)
+    }
+}
+
+private struct PersonalGroup<Content: View>: View {
+    @Environment(\.vauPalette) private var palette
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(.title3, weight: .semibold))
+                .tracking(-0.35)
+                .foregroundStyle(palette.primaryInk)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 3)
+            ObsidianCard(padding: 0, cornerRadius: 20) {
+                VStack(spacing: 0, content: content)
+            }
+        }
+    }
+}
+
+private struct PersonalRow: View {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var type
+    let title: String
+    let symbol: String
+    var detail: String? = nil
+    var value: String? = nil
+    var disclosure = true
+    var tint: Color? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .frame(width: 24)
+                .foregroundStyle(tint ?? palette.secondaryInk)
+                .accessibilityHidden(true)
+            let layout = type >= .xLarge || (value?.count ?? 0) > 10
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body).foregroundStyle(tint ?? palette.primaryInk)
+                    if let detail {
+                        Text(detail).font(.footnote).foregroundStyle(palette.secondaryInk)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let value {
+                    Text(value).font(.subheadline.monospacedDigit())
+                        .foregroundStyle(palette.secondaryInk)
+                        .layoutPriority(1)
+                }
+            }
+            if disclosure {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.tertiaryInk)
+                    .accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
+struct PersonalLinks: View {
+    enum Group { case academic, portals }
+    private struct Link: Identifiable {
+        let key: String
+        let symbol: String
+        let route: AppRoute
+        var id: AppRoute { route }
+
+        init(_ key: String, _ symbol: String, _ route: AppRoute) {
+            self.key = key
+            self.symbol = symbol
+            self.route = route
+        }
     }
 
-    private func routeRow(
-        title: String,
-        symbol: String,
-        tint: Color,
-        route: AppRoute
-    ) -> some View {
-        Button {
-            onNavigate?(route)
-        } label: {
-            HStack(spacing: VAUSpacing.sm) {
-                iconBadge(symbol: symbol, tint: tint)
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var type
+    let language: AppLanguage
+    let group: Group
+    let onNavigate: ((AppRoute) -> Void)?
 
-                Text(title)
-                    .vauTextStyle(.subheadline)
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .allowsTightening(true)
+    private static let shortcuts = [
+        Link("home.utility_grades", "chart.bar.fill", .grades),
+        Link("home.utility_discipline", "medal.fill", .disciplineResults),
+        Link("home.utility_attendance", "checkmark.circle.fill", .attendance)
+    ]
+    private static let academics = [
+        Link("home.utility_tuition", "creditcard", .tuition),
+        Link("home.utility_surveys", "checklist", .surveys),
+        Link("home.utility_library", "books.vertical", .library),
+        Link("home.utility_campus_map", "map", .campusMap(focusRoom: nil))
+    ]
+    private static let portals = [
+        Link("home.utility_training_days", "flag", .webPortal(.trainingDays)),
+        Link("personal.exam_portal", "checklist.checked", .webPortal(.examPortal)),
+        Link("personal.support", "lifepreserver", .webPortal(.support)),
+        Link("personal.voice", "bubble.left.and.text.bubble.right", .webPortal(.voice)),
+        Link("personal.admissions", "airplane.departure", .admissionsDirectory),
+        Link("personal.degree_lookup", "doc.text.magnifyingglass", .webPortal(.degreeLookup)),
+        Link("personal.student_services", "building.columns", .webPortal(.studentServices)),
+        Link("personal.handbook", "book.closed", .webPortal(.handbook))
+    ]
 
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(VAUType.footnote)
-                    .foregroundStyle(palette.tertiaryInk)
+    var body: some View {
+        let academic = group == .academic
+        let links = academic ? Self.academics : Self.portals
+        PersonalGroup(title: L10n.string(academic ? "personal.section_academic" : "personal.section_portals",
+                                         language: language)) {
+            if academic {
+                if type >= .xxLarge {
+                    rows(Self.shortcuts)
+                } else {
+                    HStack(spacing: 0) {
+                        ForEach(Self.shortcuts) { link in
+                            if link.id != Self.shortcuts.first?.id {
+                                ObsidianDivider(axis: .vertical).frame(height: 32)
+                            }
+                            Button { onNavigate?(link.route) } label: {
+                                VStack(spacing: 8) {
+                                    Image(systemName: link.symbol)
+                                        .font(.system(size: 21, weight: .medium))
+                                        .foregroundStyle(palette.accentBlue)
+                                        .frame(height: 25)
+                                    Text(shortTitle(link))
+                                        .font(.footnote.weight(.medium))
+                                        .foregroundStyle(palette.primaryInk)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 64)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(L10n.string(link.key, language: language))
+                            .buttonStyle(.obsidianPressable)
+                        }
+                    }
+                }
+                ObsidianDivider()
             }
-            .padding(.horizontal, VAUSpacing.md)
-            .padding(.vertical, VAUSpacing.sm)
+            rows(links)
+        }
+    }
+
+    private func shortTitle(_ link: Link) -> String {
+        switch link.route {
+        case .grades: L10n.string("personal.grades_short", language: language)
+        case .disciplineResults: L10n.string("personal.conduct_short", language: language)
+        default: L10n.string(link.key, language: language)
+        }
+    }
+
+    private func rows(_ links: [Link]) -> some View {
+        ForEach(links) { link in
+            if link.id != links.first?.id { ObsidianDivider(inset: 52) }
+            Button { onNavigate?(link.route) } label: {
+                PersonalRow(title: L10n.string(link.key, language: language), symbol: link.symbol)
+            }
+            .buttonStyle(.obsidianPressable(scale: 0.985))
+        }
+    }
+}
+
+struct PersonalPreferences: View {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+    @State private var hapticTick = 0
+    let store: ProfileStore
+    let onNavigate: ((AppRoute) -> Void)?
+
+    private func text(_ key: String) -> String { L10n.string(key, language: store.language) }
+
+    var body: some View {
+        PersonalGroup(title: text("personal.section_preferences")) {
+            appearance
+            ObsidianDivider(inset: 16)
+            languagePicker
+            ObsidianDivider(inset: 52)
+            Toggle(isOn: Binding(
+                get: { store.biometricEnabled },
+                set: { enabled in
+                    hapticTick += 1
+                    Task { await store.setBiometricEnabled(enabled) }
+                }
+            )) {
+                controlLabel("personal.face_id", symbol: "faceid")
+            }
+            .toggleStyle(.switch)
+            .tint(palette.accentBlue)
+            .disabled(!store.biometricAvailable)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(minHeight: 52)
+            ObsidianDivider(inset: 52)
+            setting(.reminders, title: "personal.reminders", symbol: "bell.badge",
+                    value: store.preferences.studyRemindersEnabled
+                        ? L10n.string("schedule.reminders_lead", language: store.language,
+                                      arguments: ["minutes": "\(store.preferences.reminderLeadMinutes)"])
+                        : text("common.no")) {
+                ReminderSettingsView(store: store)
+            }
+            ObsidianDivider(inset: 52)
+            setting(.bellSchedule, title: "personal.bell_schedule", symbol: "clock", value: "1–15") {
+                BellScheduleEditorView(store: store)
+            }
+        }
+        .vauSensoryFeedback(trigger: hapticTick, style: .selection)
+    }
+
+    private var appearance: some View {
+        let stacked = type >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout(spacing: 3))
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(text("personal.appearance")).font(.body).foregroundStyle(palette.primaryInk)
+            layout {
+                themeOption(.daylight, title: "personal.theme_daylight", symbol: "sun.max.fill")
+                themeOption(.obsidian, title: "personal.theme_obsidian", symbol: "moon.fill")
+                themeOption(.system, title: "personal.theme_system", symbol: "circle.lefthalf.filled")
+            }
+            .padding(3)
+            .background(palette.canvas, in: .rect(cornerRadius: 15))
+            .animation(reduceMotion ? nil : VAUAnimation.snappy, value: store.themePreference)
+        }
+        .padding(16)
+    }
+
+    private func themeOption(_ theme: AppThemePreference, title: String, symbol: String) -> some View {
+        let selected = store.themePreference == theme
+        return Button {
+            guard !selected else { return }
+            hapticTick += 1
+            Task { await store.setTheme(theme) }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).accessibilityHidden(true)
+                Text(text(title))
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(selected ? palette.primaryInk : palette.secondaryInk)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 12).fill(palette.elevatedSurface)
+                        .matchedGeometryEffect(id: "appearance", in: selection)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder
-    private func settingsRow<Destination: View>(
-        title: String,
-        trailing: String,
-        symbol: String,
-        destination: SettingsDestination,
-        @ViewBuilder localView: () -> Destination
-    ) -> some View {
-        let rowBody = HStack(spacing: VAUSpacing.sm) {
-            iconBadge(symbol: symbol, tint: palette.accentBlue)
-            Text(title)
-                .vauTextStyle(.subheadline)
-                .foregroundStyle(palette.primaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .allowsTightening(true)
-            Spacer(minLength: VAUSpacing.xs)
-            Text(trailing)
-                .vauTextStyle(.footnote)
+    private var languagePicker: some View {
+        let layout = type >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            controlLabel("personal.language", symbol: "globe")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            Picker(text("personal.language"), selection: Binding(
+                get: { store.language },
+                set: { next in
+                    hapticTick += 1
+                    Task { await store.setLanguage(next) }
+                }
+            )) {
+                ForEach(AppLanguage.allCases, id: \.self) { language in
+                    Text(language.displayName).tag(language)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .tint(palette.accentBlue)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(minHeight: 52)
+    }
+
+    private func controlLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .frame(width: 24)
                 .foregroundStyle(palette.secondaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.80)
-                .fixedSize(horizontal: true, vertical: false)
-            Image(systemName: "chevron.right")
-                .font(VAUType.footnote)
-                .foregroundStyle(palette.tertiaryInk)
+                .accessibilityHidden(true)
+            Text(text(title)).foregroundStyle(palette.primaryInk)
         }
-        .padding(.horizontal, VAUSpacing.md)
-        .padding(.vertical, VAUSpacing.sm)
-        .contentShape(Rectangle())
-
-        if let onNavigate {
-            Button {
-                onNavigate(.settingsDetail(destination))
-            } label: {
-                rowBody
-            }
-            .buttonStyle(.plain)
-        } else {
-            NavigationLink {
-                localView()
-            } label: {
-                rowBody
-            }
-            .buttonStyle(.plain)
-        }
+        .font(.body)
     }
 
-    private func iconBadge(symbol: String, tint: Color) -> some View {
-        let resolvedTint = tint == palette.danger || tint == palette.accentCopper ? tint : palette.secondaryInk
-        return Image(systemName: symbol)
-            .font(.system(size: 16, weight: .medium))
-            .foregroundStyle(resolvedTint)
-            .frame(width: 24, height: 24, alignment: .center)
-            .accessibilityHidden(true)
+    @ViewBuilder private func setting<Destination: View>(
+        _ route: SettingsDestination, title: String, symbol: String, value: String,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        let row = PersonalRow(title: text(title), symbol: symbol, value: value)
+        if let onNavigate {
+            Button { onNavigate(.settingsDetail(route)) } label: { row }
+                .buttonStyle(.obsidianPressable(scale: 0.985))
+        } else {
+            NavigationLink { destination() } label: { row }
+                .buttonStyle(.obsidianPressable(scale: 0.985))
+        }
     }
 }

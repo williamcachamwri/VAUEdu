@@ -75,13 +75,6 @@ struct StubPan: UIGestureRecognizerRepresentable {
 #endif
 
 public struct StudentIDCardPreview: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(iOS)
-    @State private var pull: CGFloat = 0
-    #else
-    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
-    #endif
-    @State private var released = false
     private let profile: StudentSummaryProfile
     private let avatarData: Data?
     private let language: AppLanguage
@@ -106,10 +99,29 @@ public struct StudentIDCardPreview: View {
     }
 
     public var body: some View {
-        CompactBoardingPass(
-            profile: profile, avatarData: avatarData, language: language,
-            progress: reduceMotion ? 0 : (released ? 1.4 : pull), onTap: onTap
-        )
+        QRStubPass(language: language, isPresented: isPresented, onOpenQR: onOpenQR) { progress in
+            CompactBoardingPass(profile: profile, avatarData: avatarData, language: language,
+                                progress: progress, onTap: onTap)
+        }
+    }
+}
+
+/// Both the home pass and the personal pass use the same stationary gesture target.
+struct QRStubPass<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @State private var pull: CGFloat = 0
+    #else
+    @GestureState(resetTransaction: Transaction(animation: .smooth(duration: 0.24))) private var pull: CGFloat = 0
+    #endif
+    @State private var released = false
+    let language: AppLanguage
+    let isPresented: Bool
+    let onOpenQR: () -> Void
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        content(reduceMotion ? 0 : (released ? 1.4 : pull))
         .overlay(alignment: .trailing) {
             // Keep the hit area still while the paper moves beneath the finger.
             Group {
