@@ -115,17 +115,29 @@ enum CampusLandmarkBuilder {
             elevation: descriptor.slidingGate.centerY,
             in: viewBox
         )
-        let fenceBox = SCNBox(
-            width: CGFloat(fenceLength),
-            height: CGFloat(descriptor.slidingGate.height),
-            length: CGFloat(descriptor.slidingGate.depth),
-            chamferRadius: 0.08
-        )
-        fenceBox.materials = [CampusSceneBuilder.makeMaterial(hex: descriptor.slidingGate.colorHex, roughness: 0.65)]
-        let fenceNode = SCNNode(geometry: fenceBox)
-        fenceNode.position = SCNVector3(Float(fencePos.x), Float(fencePos.y), Float(fencePos.z))
-        fenceNode.eulerAngles.y = structureYaw
-        root.addChildNode(fenceNode)
+        let fence = SCNNode()
+        let metal = CampusSceneBuilder.makeMaterial(hex: descriptor.slidingGate.colorHex, roughness: 0.48)
+        let h = descriptor.slidingGate.height
+        let depth = descriptor.slidingGate.depth
+        for y in [-h * 0.43, h * 0.43] {
+            let rail = SCNBox(width: fenceLength, height: 0.38, length: depth, chamferRadius: 0)
+            rail.materials = [metal]
+            let node = SCNNode(geometry: rail)
+            node.position.y = Float(y)
+            fence.addChildNode(node)
+        }
+        let count = max(2, Int(fenceLength / 1.7))
+        let slat = SCNBox(width: 0.29, height: h, length: depth * 0.72, chamferRadius: 0)
+        slat.materials = [metal]
+        for i in 0...count {
+            let node = SCNNode(geometry: slat)
+            node.position.x = Float(fenceLength * (Double(i) / Double(count) - 0.5))
+            fence.addChildNode(node)
+        }
+        let barrier = fence.flattenedClone()
+        barrier.position = SCNVector3(Float(fencePos.x), Float(fencePos.y), Float(fencePos.z))
+        barrier.eulerAngles.y = structureYaw
+        root.addChildNode(barrier)
 
         return root
     }
@@ -159,11 +171,12 @@ enum CampusLandmarkBuilder {
             height: CGFloat(descriptor.fuselageLength)
         )
         fuselage.radialSegmentCount = 24
-        fuselage.materials = [bodyMat, wingMat, wingMat]
+        fuselage.materials = [wingMat]
         let fuselageNode = SCNNode(geometry: fuselage)
         fuselageNode.eulerAngles.z = .pi / 2
         fuselageNode.position = SCNVector3(0, Float(descriptor.fuselageCenterY), 0)
         root.addChildNode(fuselageNode)
+        root.addChildNode(cabinSkin(descriptor, material: bodyMat))
 
         // 2. Aerodynamic nose radome.
         let nose = SCNSphere(radius: CGFloat(descriptor.fuselageRadius))
@@ -231,7 +244,7 @@ enum CampusLandmarkBuilder {
         let logoMat = SCNMaterial()
         logoMat.diffuse.contents = makeYak40TailLogoImage(tintHex: descriptor.tailLogoTintHex)
         logoMat.lightingModel = .constant
-        logoMat.isDoubleSided = true
+        logoMat.isDoubleSided = false
         logoPlane.materials = [logoMat]
 
         for side in [-1.0, 1.0] {
@@ -241,11 +254,24 @@ enum CampusLandmarkBuilder {
                 Float(descriptor.tailLogoLocalY),
                 Float(side * descriptor.tailLogoLateralOffsetZ)
             )
+            if side < 0 { emblem.eulerAngles.y = .pi }
             root.addChildNode(emblem)
         }
 
         // 7. Three rear jet engines (2 side pods + 1 dorsal center S-duct & tail exhaust).
         let pod = descriptor.sideEngines
+        let inletMat = CampusSceneBuilder.makeMaterial(hex: "#121d27", roughness: 0.85)
+        func inlet(radius: Double, x: Double, y: Double, z: Double) {
+            let fan = SCNCylinder(radius: radius * 0.87, height: 0.12)
+            fan.materials = [inletMat]
+            let node = SCNNode(geometry: fan)
+            node.eulerAngles.z = .pi / 2
+            node.position = SCNVector3(Float(x), Float(y), Float(z))
+            let spinner = SCNSphere(radius: radius * 0.22)
+            spinner.materials = [engineMat]
+            node.addChildNode(SCNNode(geometry: spinner))
+            root.addChildNode(node)
+        }
         for side in [-1.0, 1.0] {
             let nacelle = SCNCone(
                 topRadius: CGFloat(pod.rearRadius),
@@ -262,6 +288,8 @@ enum CampusLandmarkBuilder {
                 Float(side * pod.lateralOffsetZ)
             )
             root.addChildNode(podNode)
+            inlet(radius: pod.frontRadius, x: pod.localX - pod.length / 2, y: pod.localY,
+                  z: side * pod.lateralOffsetZ)
 
             let pylon = SCNBox(
                 width: CGFloat(pod.pylonSize.x),
@@ -279,20 +307,20 @@ enum CampusLandmarkBuilder {
             root.addChildNode(pylonNode)
         }
 
-        let centerIntake = SCNBox(
-            width: CGFloat(descriptor.centerEngineIntakeSize.x),
-            height: CGFloat(descriptor.centerEngineIntakeSize.y),
-            length: CGFloat(descriptor.centerEngineIntakeSize.z),
-            chamferRadius: 0.35
-        )
-        centerIntake.materials = [engineMat]
+        let duct = descriptor.centerEngineIntakeSize
+        let center = descriptor.centerEngineIntakePosition
+        let centerIntake = SCNCylinder(radius: duct.z / 2, height: duct.x)
+        centerIntake.materials = [wingMat]
         let intakeNode = SCNNode(geometry: centerIntake)
-        intakeNode.position = SCNVector3(
-            Float(descriptor.centerEngineIntakePosition.x),
-            Float(descriptor.centerEngineIntakePosition.y),
-            Float(descriptor.centerEngineIntakePosition.z)
-        )
+        intakeNode.eulerAngles.z = .pi / 2
+        intakeNode.position = SCNVector3(Float(center.x), Float(center.y), Float(center.z))
         root.addChildNode(intakeNode)
+        inlet(radius: duct.z / 2, x: center.x - duct.x / 2, y: center.y, z: center.z)
+        let registration = CampusSceneBuilder.makeBillboardLabelNode(
+            text: "VN-A446", background: CampusSceneBuilder.uiColor(hex: "#144569"),
+            foreground: .white, fontSize: 23, worldHeight: 4.0)
+        registration.position = SCNVector3(0, 13, 0)
+        root.addChildNode(registration)
 
         let exhaust = SCNCylinder(
             radius: CGFloat(descriptor.tailExhaustRadius),
@@ -393,6 +421,13 @@ enum CampusLandmarkBuilder {
         container.addChildNode(SCNNode(geometry: geometry))
 
         let seamMat = CampusSceneBuilder.makeMaterial(hex: descriptor.canopy.seamColorHex, roughness: 0.7)
+        // Expose the triangular plan of the wing from the orbit camera as well.
+        let trim = CampusSceneBuilder.makeMaterial(hex: "#376b91", roughness: 0.35)
+        for (a, b) in [(3, 4), (4, 5), (5, 3)] {
+            if let edge = makeSegmentBeam(from: vertices[a], to: vertices[b], radius: 0.3, material: trim) {
+                container.addChildNode(edge)
+            }
+        }
         for segment in descriptor.canopyUndersideSeams(in: viewBox) {
             let start = SCNVector3(Float(segment.start.x), Float(segment.start.y), Float(segment.start.z))
             let end = SCNVector3(Float(segment.end.x), Float(segment.end.y), Float(segment.end.z))
@@ -550,7 +585,7 @@ enum CampusLandmarkBuilder {
 
             let titleStyle = NSMutableParagraphStyle()
             titleStyle.alignment = .center
-            ("VAU" as NSString).draw(
+            ("VAA" as NSString).draw(
                 in: CGRect(x: 20, y: 36, width: size.width - 40, height: 64),
                 withAttributes: [
                     .font: UIFont.systemFont(ofSize: 52, weight: .black),
@@ -620,23 +655,60 @@ enum CampusLandmarkBuilder {
         }
     }
 
+    // A cylinder wraps U around its circumference. Map U along the cabin
+    // instead, with identical window stations on the port and starboard sides.
+    private static func cabinSkin(_ spec: Yak40Descriptor, material: SCNMaterial) -> SCNNode {
+        var vertices: [SCNVector3] = []
+        var normals: [SCNVector3] = []
+        var uv: [CGPoint] = []
+        var indices: [Int32] = []
+        let radius = spec.fuselageRadius + 0.025
+        for side in [-1.0, 1.0] {
+            for step in 0...12 {
+                let t = Double(step) / 12
+                let angle = Double.pi * (0.5 - t)
+                let y = sin(angle)
+                let z = side * cos(angle)
+                let base = Int32(vertices.count)
+                for u in [0.0, 1.0] {
+                    vertices.append(SCNVector3(Float((u - 0.5) * spec.fuselageLength),
+                                               Float(y * radius + spec.fuselageCenterY), Float(z * radius)))
+                    normals.append(SCNVector3(0, Float(y), Float(z)))
+                    uv.append(CGPoint(x: u, y: t))
+                }
+                if step < 12 {
+                    let order: [Int32] = side > 0 ? [0, 2, 1, 1, 2, 3] : [0, 1, 2, 1, 3, 2]
+                    indices += order.map { base + $0 }
+                }
+            }
+        }
+        let mesh = SCNGeometry(sources: [.init(vertices: vertices), .init(normals: normals),
+                                         .init(textureCoordinates: uv)],
+                               elements: [.init(indices: indices, primitiveType: .triangles)])
+        mesh.materials = [material]
+        return SCNNode(geometry: mesh)
+    }
+
     private static func makeYak40FuselageTexture(descriptor: Yak40Descriptor) -> UIImage {
-        let size = CGSize(width: 512, height: 256)
-        return UIGraphicsImageRenderer(size: size).image { ctx in
+        let size = CGSize(width: 768, height: 216)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             CampusSceneBuilder.uiColor(hex: descriptor.fuselageColorHex).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-
-            // VAU blue aviation cheatline along cabin sides.
-            let stripe = CampusSceneBuilder.uiColor(hex: descriptor.stripeColorHex)
-            stripe.setFill()
-            ctx.fill(CGRect(x: 0, y: 118, width: size.width, height: 20))
-
-            // Oval passenger cabin windows.
-            let windowColor = CampusSceneBuilder.uiColor(hex: descriptor.windowColorHex)
-            windowColor.setFill()
-            for index in 0..<10 {
-                let x = 76 + CGFloat(index) * 36
-                let oval = UIBezierPath(ovalIn: CGRect(x: x, y: 88, width: 18, height: 22))
+            CampusSceneBuilder.uiColor(hex: "#4599ce").setFill()
+            ctx.fill(CGRect(x: 0, y: 76, width: size.width, height: 33))
+            let swoop = UIBezierPath()
+            swoop.move(to: CGPoint(x: 70, y: 108))
+            swoop.addQuadCurve(to: CGPoint(x: 178, y: 208), controlPoint: CGPoint(x: 180, y: 124))
+            swoop.addLine(to: CGPoint(x: 222, y: 208))
+            swoop.addQuadCurve(to: CGPoint(x: 116, y: 108), controlPoint: CGPoint(x: 219, y: 139))
+            swoop.close()
+            swoop.fill()
+            CampusSceneBuilder.uiColor(hex: descriptor.windowColorHex).setFill()
+            for index in 0..<8 {
+                let x = 113 + CGFloat(index) * 67
+                let oval = UIBezierPath(ovalIn: CGRect(x: x, y: 80, width: 18, height: 24))
                 oval.fill()
             }
         }
@@ -648,7 +720,7 @@ enum CampusLandmarkBuilder {
             let tint = CampusSceneBuilder.uiColor(hex: tintHex)
             let style = NSMutableParagraphStyle()
             style.alignment = .center
-            ("VAU" as NSString).draw(
+            ("VAA" as NSString).draw(
                 in: CGRect(x: 8, y: 32, width: size.width - 16, height: 84),
                 withAttributes: [
                     .font: UIFont.systemFont(ofSize: 64, weight: .black),
