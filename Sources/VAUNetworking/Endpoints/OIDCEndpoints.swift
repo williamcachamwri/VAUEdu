@@ -80,7 +80,7 @@ public struct OIDCEndpoints: Sendable {
         guard bundle.hasRefreshToken else {
             throw AuthError.offlineAccessRequired
         }
-        if let scope = bundle.scope, !bundle.hasOfflineAccess {
+        if bundle.scope != nil, !bundle.hasOfflineAccess {
             throw AuthError.offlineAccessRequired
         }
 
