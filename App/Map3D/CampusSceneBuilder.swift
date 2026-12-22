@@ -18,6 +18,7 @@ final class CampusSceneIndex {
     let viewBox: MapViewBox
     let rootNode: SCNNode
     let routeContainerNode: SCNNode
+    let floorPins = SCNNode()
     let ambientLight: SCNLight
     let sunLight: SCNLight
     let fillLight: SCNLight
@@ -66,6 +67,7 @@ final class CampusSceneIndex {
         self.campus = campus
         self.viewBox = viewBox
         self.rootNode = rootNode
+        rootNode.addChildNode(floorPins)
         self.routeContainerNode = routeContainerNode
         self.ambientLight = ambientLight
         self.sunLight = sunLight
@@ -114,7 +116,9 @@ enum CampusSceneBuilder {
         sunLight.type = .directional
         sunLight.castsShadow = true
         sunLight.shadowMapSize = CGSize(width: 2048, height: 2048)
-        sunLight.shadowRadius = 2.5
+        sunLight.orthographicScale = CGFloat(viewBox.maxSpan * 0.82)
+        sunLight.zFar = CGFloat(viewBox.maxSpan * 2)
+        sunLight.shadowRadius = 3.5
         sunLight.shadowSampleCount = 4
         let sunNode = SCNNode()
         sunNode.light = sunLight
@@ -295,6 +299,24 @@ enum CampusSceneBuilder {
         let defaultTerraceColor = uiColor(hex: palette.buildingTerraceHex)
         let auditoriumColor = uiColor(hex: palette.auditoriumWallHex)
 
+        index.floorPins.childNodes.forEach { $0.removeFromParentNode() }
+        let rooms = controller.floorPlanRooms
+        if let building = controller.selectedBuilding {
+            for room in rooms {
+                guard let point = room.position else { continue }
+                let auditorium = building.blocks.contains { $0.isAuditorium && $0.contains(point) }
+                let slab = auditorium ? MapElevationConstants.auditoriumHeight
+                    : building.floorElevation(for: room.floor) + MapElevationConstants.slabHeight
+                let position = index.viewBox.worldPosition(for: point, elevation: slab + 7)
+                let selected = controller.selection?.id == room.id
+                let pin = makeBillboardLabelNode(text: room.code, background: uiColor(hex: selected ? "#0657ba" : "#143555"),
+                                                 foreground: .white, fontSize: 24, worldHeight: selected ? 12 : 9)
+                pin.position = SCNVector3(Float(position.x), Float(position.y), Float(position.z))
+                pin.name = "entity:room:\(room.id)"
+                index.floorPins.addChildNode(pin)
+            }
+        }
+
         SCNTransaction.begin()
         SCNTransaction.animationDuration = animated ? 0.35 : 0.0
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -303,6 +325,10 @@ enum CampusSceneBuilder {
             let vis = controller.visibleFloors(for: building)
             let isSelected = building.id == selectedBuildingID
             let records = index.buildingRecords[building.id] ?? []
+            let group = index.rootNode.childNode(withName: "entity:building:\(building.id)", recursively: false)
+            for badge in group?.childNodes ?? [] where badge.name == "roof-code" {
+                badge.isHidden = isSelected && !rooms.isEmpty
+            }
 
             for record in records {
                 if record.isAuditorium {
@@ -394,6 +420,18 @@ enum CampusSceneBuilder {
             root.addChildNode(roadNode)
         }
 
+        // Keep the ground network below the active route and merge its static pieces.
+        let paving = SCNNode()
+        let pathMaterial = makeMaterial(hex: isDark ? "#465868" : "#fdfcf7", roughness: 0.95)
+        for segment in CampusCatalog.walkGraph(for: info.id).segments {
+            paving.addChildNode(makeFlatStrip(from: segment.start, to: segment.end, viewBox: viewBox,
+                                              elevation: 0.23, width: 8, material: pathMaterial))
+        }
+        let walks = paving.flattenedClone()
+        walks.name = "walkways"
+        walks.castsShadow = false
+        root.addChildNode(walks)
+
         let courtLineMat = makeMaterial(
             color: UIColor.white.withAlphaComponent(isDark ? 0.55 : 0.85),
             roughness: 0.6
@@ -410,7 +448,9 @@ enum CampusSceneBuilder {
                 root.addChildNode(zoneNode)
             }
             if zone.isCourt {
-                for segment in zone.courtLines {
+                let perimeter = zip(zone.courtBoundary, zone.courtBoundary.dropFirst() + zone.courtBoundary.prefix(1))
+                    .map { MapLineSegment2D(start: $0, end: $1) }
+                for segment in zone.courtLines + perimeter {
                     let lineNode = makeFlatStrip(
                         from: segment.start,
                         to: segment.end,
@@ -426,17 +466,19 @@ enum CampusSceneBuilder {
 
         let trunkMat = makeMaterial(hex: "#5b4432", roughness: 0.92)
         let canopyMat = makeMaterial(
-            hex: isDark ? "#236240" : "#3b9d56",
+            hex: isDark ? "#285145" : "#38715b",
             roughness: 0.85
         )
-        for tree in info.trees {
+        let grove = SCNNode()
+        for (index, tree) in info.trees.enumerated() {
             let world = viewBox.worldPosition(for: tree.position, elevation: 0)
             let treeNode = SCNNode()
             treeNode.position = SCNVector3(Float(world.x), 0, Float(world.z))
 
-            let scaledRadius = max(3.5, CGFloat(tree.radius * 0.26))
+            let scaledRadius = max(3.5, CGFloat(tree.radius * 0.34))
             let trunkHeight = scaledRadius * 0.95
             let trunk = SCNCylinder(radius: max(0.7, scaledRadius * 0.14), height: trunkHeight)
+            trunk.radialSegmentCount = 8
             trunk.materials = [trunkMat]
             let trunkNode = SCNNode(geometry: trunk)
             trunkNode.position = SCNVector3(0, Float(trunkHeight * 0.5), 0)
@@ -450,8 +492,22 @@ enum CampusSceneBuilder {
             crownNode.position = SCNVector3(0, Float(trunkHeight + scaledRadius * 0.55), 0)
             treeNode.addChildNode(crownNode)
 
-            root.addChildNode(treeNode)
+            // Offset lobes create a sunlit, asymmetric crown from every camera angle.
+            let lobe = SCNSphere(radius: scaledRadius * 0.72)
+            lobe.segmentCount = 10
+            lobe.isGeodesic = true
+            lobe.materials = [greenMat]
+            for part in 0..<3 {
+                let angle = Double(index) * 2.4 + Double(part) * 2.094
+                let limb = SCNNode(geometry: lobe)
+                limb.position = SCNVector3(Float(cos(angle) * scaledRadius * 0.42),
+                                           Float(trunkHeight + scaledRadius * (part == 0 ? 1.06 : 0.73)),
+                                           Float(sin(angle) * scaledRadius * 0.42))
+                treeNode.addChildNode(limb)
+            }
+            grove.addChildNode(treeNode)
         }
+        root.addChildNode(grove.flattenedClone())
     }
 
     private struct BuiltBuilding {
@@ -593,8 +649,11 @@ enum CampusSceneBuilder {
                         baseElevation: baseElevation,
                         depth: slabH,
                         topMaterial: roofMat,
-                        sideMaterial: facadeMat
+                        sideMaterial: columnMat
                     ) {
+                        if let facade = windowBands(polygon: polygon, viewBox: viewBox, height: slabH, material: facadeMat) {
+                            floorNode.addChildNode(facade)
+                        }
                         container.addChildNode(floorNode)
                         records.append(
                             BuildingFloorRecord(
@@ -628,17 +687,18 @@ enum CampusSceneBuilder {
 
         // Crisp rooftop building code badge.
         for label in building.labels {
-            let topY = building.roofElevation(at: label.position) + 2.2
+            let topY = building.roofElevation(at: label.position) + 12
             let world = viewBox.worldPosition(for: label.position, elevation: topY)
             let badgeNode = makeBillboardLabelNode(
-                text: label.text,
+                text: label.compactText,
                 background: isDark
                     ? UIColor(red: 0.08, green: 0.10, blue: 0.14, alpha: 0.90)
                     : UIColor(red: 0.06, green: 0.14, blue: 0.27, alpha: 0.90),
                 foreground: .white,
                 fontSize: label.isProminent ? 28 : 22,
-                worldHeight: label.isProminent ? 10.5 : 8.5
+                worldHeight: label.isProminent ? 22 : 19
             )
+            badgeNode.name = "roof-code"
             badgeNode.position = SCNVector3(Float(world.x), Float(world.y), Float(world.z))
             container.addChildNode(badgeNode)
         }
@@ -753,11 +813,18 @@ enum CampusSceneBuilder {
 
         // Iconic spherical radome crown.
         let domeSphere = SCNSphere(radius: CGFloat(spec.domeRadius))
-        domeSphere.segmentCount = 32
+        domeSphere.isGeodesic = true
+        domeSphere.segmentCount = 24
         domeSphere.materials = [domeMat]
         let domeNode = SCNNode(geometry: domeSphere)
         domeNode.position = SCNVector3(0, Float(spec.topFloorElevation + spec.domeRadius * 0.37), 0)
         towerNode.addChildNode(domeNode)
+
+        let collar = SCNTorus(ringRadius: CGFloat(spec.domeRadius * 0.95), pipeRadius: 0.65)
+        collar.materials = [columnMat]
+        let rim = SCNNode(geometry: collar)
+        rim.position.y = -Float(spec.domeRadius * 0.34)
+        domeNode.addChildNode(rim)
 
         return (towerNode, records, domeNode)
     }
@@ -928,9 +995,9 @@ enum CampusSceneBuilder {
             background: UIColor(red: 0.16, green: 0.68, blue: 0.43, alpha: 0.96),
             foreground: .white,
             fontSize: 28,
-            worldHeight: 7.5
+            worldHeight: 14
         )
-        badge.position = SCNVector3(0, 12.0, 0)
+        badge.position = SCNVector3(0, 22.0, 0)
         container.addChildNode(badge)
         return container
     }
@@ -1069,46 +1136,77 @@ enum CampusSceneBuilder {
         mat.diffuse.contents = makeFacadeTexture(palette: palette, isDark: isDark)
         mat.diffuse.wrapS = .repeat
         mat.diffuse.wrapT = .repeat
-        mat.diffuse.contentsTransform = SCNMatrix4MakeScale(0.065, 0.085, 1.0)
+        mat.isDoubleSided = true
         mat.roughness.contents = isDark ? 0.58 : 0.65
         mat.metalness.contents = 0.12
         return mat
     }
 
+    // SCNShape normalizes its side UVs. Give each edge an integer number of bays
+    // instead so a long classroom block and a short return share a window pitch.
+    private static let baysPerTile = 16
+    private static func windowBands(polygon: [MapPoint2D], viewBox: MapViewBox,
+                                    height: Double, material: SCNMaterial) -> SCNNode? {
+        let edges = zip(polygon, polygon.dropFirst() + polygon.prefix(1))
+        let winding = edges.reduce(0.0) { $0 + $1.0.x * $1.1.y - $1.0.y * $1.1.x } > 0 ? 1.0 : -1.0
+        var vertices: [SCNVector3] = []
+        var normals: [SCNVector3] = []
+        var uv: [CGPoint] = []
+        var indices: [Int32] = []
+        let half = Float(height / 2 - 0.17)
+        for (a, b) in edges {
+            let length = a.distance(to: b)
+            guard length >= 6 else { continue }
+            let nx = winding * (b.y - a.y) / length
+            let nz = winding * (a.x - b.x) / length
+            let repeats = max(1, (length / 9).rounded()) / Double(baysPerTile)
+            let base = Int32(vertices.count)
+            for (point, u) in [(a, 0.0), (b, repeats)] {
+                let world = viewBox.worldPosition(for: point)
+                // Geometry is attached to the slab before its -90 degree X rotation.
+                let x = Float(world.x + nx * 0.16)
+                let y = -Float(world.z + nz * 0.16)
+                vertices += [SCNVector3(x, y, -half), SCNVector3(x, y, half)]
+                uv += [CGPoint(x: u, y: 1), CGPoint(x: u, y: 0)]
+                normals += Array(repeating: SCNVector3(Float(nx), -Float(nz), 0), count: 2)
+            }
+            let order: [Int32] = winding > 0 ? [0, 1, 2, 2, 1, 3] : [0, 2, 1, 2, 3, 1]
+            indices += order.map { base + $0 }
+        }
+        guard !vertices.isEmpty else { return nil }
+        let geometry = SCNGeometry(sources: [.init(vertices: vertices), .init(normals: normals),
+                                             .init(textureCoordinates: uv)],
+                                   elements: [.init(indices: indices, primitiveType: .triangles)])
+        geometry.materials = [material]
+        let node = SCNNode(geometry: geometry)
+        node.castsShadow = false
+        return node
+    }
+
     private static func makeFacadeTexture(palette: MapScenePalette, isDark: Bool) -> UIImage {
-        let size = CGSize(width: 256, height: 256)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        return renderer.image { ctx in
-            let wallColor = uiColor(hex: palette.buildingWallHex)
-            wallColor.setFill()
+        let size = CGSize(width: CGFloat(baysPerTile) * 64, height: 56)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            uiColor(hex: palette.buildingWallHex).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-
-            let glassColor = isDark
-                ? UIColor(red: 0.22, green: 0.36, blue: 0.56, alpha: 0.72)
-                : UIColor(red: 0.34, green: 0.52, blue: 0.76, alpha: 0.78)
-            let sillColor = isDark
-                ? UIColor.white.withAlphaComponent(0.10)
-                : UIColor(red: 0.14, green: 0.24, blue: 0.42, alpha: 0.18)
-
-            let cols = 4
-            let rows = 4
-            let cellW = size.width / CGFloat(cols)
-            let cellH = size.height / CGFloat(rows)
-
-            for row in 0..<rows {
-                for col in 0..<cols {
-                    let windowRect = CGRect(
-                        x: CGFloat(col) * cellW + 9,
-                        y: CGFloat(row) * cellH + 14,
-                        width: cellW - 18,
-                        height: cellH - 28
-                    )
-                    glassColor.setFill()
-                    UIBezierPath(roundedRect: windowRect, cornerRadius: 3).fill()
-
-                    sillColor.setFill()
-                    ctx.fill(CGRect(x: windowRect.minX - 2, y: windowRect.maxY, width: windowRect.width + 4, height: 3))
+            let frame = uiColor(hex: isDark ? "#1b2b3c" : "#547689")
+            frame.setFill()
+            ctx.fill(CGRect(x: 0, y: 49, width: size.width, height: 4))
+            for bay in 0..<baysPerTile {
+                let x = CGFloat(bay) * 64
+                let warm = isDark && [1, 5, 6, 11, 14].contains(bay)
+                frame.setFill()
+                ctx.fill(CGRect(x: x+6, y: 8, width: 52, height: 34))
+                uiColor(hex: warm ? "#ffd796" : isDark ? "#49708f" : "#8fb6c9").setFill()
+                for pane in 0..<3 {
+                    ctx.fill(CGRect(x: x+9+CGFloat(pane)*16, y: 10, width: 14, height: 28))
                 }
+                UIColor.black.withAlphaComponent(0.22).setFill()
+                ctx.fill(CGRect(x: x+5, y: 8, width: 54, height: 7))
+                UIColor.white.withAlphaComponent(0.65).setFill()
+                ctx.fill(CGRect(x: x+3, y: 41, width: 58, height: 2))
             }
         }
     }

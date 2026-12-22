@@ -108,6 +108,7 @@ struct SceneKitCampusView: UIViewRepresentable {
                 controller.selectedCampus.rawValue,
                 controller.selection?.id ?? "none",
                 controller.activeFloorLevel.map(String.init) ?? "all",
+                controller.floorPlanRooms.map(\.id).joined(separator: ","),
                 isDark ? "dark" : "light",
             ].joined(separator: "|")
 
