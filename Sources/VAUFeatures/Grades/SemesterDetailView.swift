@@ -120,21 +120,26 @@ public struct SemesterDetailView: View {
 
     private var conductAndRankStrip: some View {
         ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control, elevated: true) {
-            HStack(spacing: VAUSpacing.sm) {
+            HStack(spacing: VAUSpacing.xs) {
                 if let conductScore = semester.conductScore {
-                    HStack(spacing: VAUSpacing.xs) {
+                    HStack(spacing: VAUSpacing.xxs) {
                         Image(systemName: "shield.lefthalf.filled")
-                            .font(VAUType.subheadline)
+                            .font(VAUType.footnoteMedium)
                             .foregroundStyle(palette.accentCopper)
                             .accessibilityHidden(true)
 
                         Text(L10n.string("grade.conduct_score", language: language))
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .allowsTightening(true)
 
                         Text("\(conductScore)")
                             .vauTextStyle(.metricCompact)
                             .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if let conductRank = semester.conductRank, !conductRank.isEmpty {
@@ -196,11 +201,15 @@ private struct CourseScoreCard: View {
                     .vauTextStyle(.bodyMedium)
                     .foregroundStyle(palette.primaryInk)
                     .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: VAUSpacing.xs) {
                     Text(course.courseSectionCode)
                         .vauTextStyle(.code)
                         .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
                     Text("·")
                         .foregroundStyle(palette.tertiaryInk)
@@ -208,10 +217,11 @@ private struct CourseScoreCard: View {
                     Text("\(course.credits) \(L10n.string("grade.col_credits", language: language))")
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
-
-            Spacer(minLength: VAUSpacing.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .trailing, spacing: VAUSpacing.xxs) {
                 HStack(spacing: VAUSpacing.xs) {
@@ -219,6 +229,7 @@ private struct CourseScoreCard: View {
                         Text(String(format: "%.1f", total10))
                             .vauTextStyle(.metric)
                             .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
                     }
                     StatusPill(
                         displayedLetter,
@@ -235,6 +246,7 @@ private struct CourseScoreCard: View {
                         .accessibilityHidden(true)
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .contentShape(Rectangle())
     }
@@ -263,12 +275,16 @@ private struct CourseScoreCard: View {
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
 
                     Spacer(minLength: VAUSpacing.xxs)
 
                     Text(row.value)
                         .vauTextStyle(.metricCompact)
                         .foregroundStyle(row.value == "--" ? palette.tertiaryInk : palette.primaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, VAUSpacing.xs)
                 .padding(.vertical, 6)

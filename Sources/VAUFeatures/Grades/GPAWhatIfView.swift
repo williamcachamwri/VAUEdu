@@ -81,85 +81,113 @@ public struct GPAWhatIfView: View {
         let delta4Tone = deltaTone(projected.deltaGPA4)
         let delta10Tone = deltaTone(projected.deltaGPA10)
 
-        return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card, elevated: true) {
-            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(L10n.string("grade.what_if_projected", language: language))
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(palette.secondaryInk)
+        let shape = RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous)
+        return VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.xs) {
+                Text(L10n.string("grade.what_if_projected", language: language).uppercased())
+                    .font(VAUType.code)
+                    .tracking(0.8)
+                    .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.80)
 
-                    Spacer(minLength: VAUSpacing.xs)
+                Spacer(minLength: VAUSpacing.xs)
 
-                    StatusPill(projected.projectedRank, tone: .copper, compact: true)
+                StatusPill(projected.projectedRank, tone: .copper, compact: true)
+            }
+
+            HStack(alignment: .lastTextBaseline, spacing: VAUSpacing.md) {
+                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                    Text(String(format: "%.2f", projected.projectedGPA4))
+                        .font(.system(size: 40, weight: .bold, design: .default).monospacedDigit())
+                        .tracking(-0.8)
+                        .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentTransition(.numericText(value: projected.projectedGPA4))
+                        .animation(gpaAnimation, value: projected.projectedGPA4)
+
+                    HStack(spacing: VAUSpacing.xs) {
+                        Text(String(format: "%.2f", overview.cumulativeGPA4))
+                            .vauTextStyle(.timestamp)
+                            .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        StatusPill(
+                            formatDelta(projected.deltaGPA4),
+                            tone: delta4Tone,
+                            compact: true
+                        )
+                    }
                 }
 
-                HStack(alignment: .lastTextBaseline, spacing: VAUSpacing.md) {
-                    VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-                        Text(String(format: "%.2f", projected.projectedGPA4))
-                            .vauTextStyle(.metricHero)
-                            .foregroundStyle(palette.primaryInk)
-                            .contentTransition(.numericText(value: projected.projectedGPA4))
-                            .animation(gpaAnimation, value: projected.projectedGPA4)
+                ObsidianDivider(axis: .vertical)
+                    .frame(height: 50)
 
-                        HStack(spacing: VAUSpacing.xs) {
-                            Text(String(format: "%.2f", overview.cumulativeGPA4))
-                                .vauTextStyle(.timestamp)
-                                .foregroundStyle(palette.tertiaryInk)
-
-                            StatusPill(
-                                formatDelta(projected.deltaGPA4),
-                                tone: delta4Tone,
-                                compact: true
-                            )
-                        }
-                    }
-
-                    ObsidianDivider(axis: .vertical)
-                        .frame(height: 48)
-
-                    VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
-                        Text(L10n.string("grade.cumulative_gpa_10", language: language))
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(palette.secondaryInk)
-
-                        HStack(spacing: VAUSpacing.xs) {
-                            Text(String(format: "%.2f", projected.projectedGPA10))
-                                .vauTextStyle(.metricLarge)
-                                .foregroundStyle(palette.primaryInk)
-                                .contentTransition(.numericText(value: projected.projectedGPA10))
-                                .animation(gpaAnimation, value: projected.projectedGPA10)
-
-                            StatusPill(
-                                formatDelta(projected.deltaGPA10),
-                                tone: delta10Tone,
-                                compact: true
-                            )
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                }
-
-                ObsidianDivider()
-
-                HStack {
-                    Text(L10n.string("grade.cumulative_credits", language: language))
+                VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                    Text(L10n.string("grade.cumulative_gpa_10", language: language))
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
 
-                    Spacer(minLength: VAUSpacing.xs)
+                    HStack(spacing: VAUSpacing.xs) {
+                        Text(String(format: "%.2f", projected.projectedGPA10))
+                            .vauTextStyle(.metricLarge)
+                            .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .contentTransition(.numericText(value: projected.projectedGPA10))
+                            .animation(gpaAnimation, value: projected.projectedGPA10)
 
-                    Text("\(overview.cumulativeCredits) -> \(projected.projectedCredits)")
-                        .vauTextStyle(.metricCompact)
-                        .foregroundStyle(palette.primaryInk)
-                        .contentTransition(.numericText(value: Double(projected.projectedCredits)))
-                        .animation(gpaAnimation, value: projected.projectedCredits)
-
-                    if projected.addedCredits > 0 {
-                        StatusPill("+\(projected.addedCredits)", tone: .blue, compact: true)
+                        StatusPill(
+                            formatDelta(projected.deltaGPA10),
+                            tone: delta10Tone,
+                            compact: true
+                        )
                     }
                 }
+
+                Spacer(minLength: 0)
             }
+
+            ObsidianDivider()
+
+            HStack(spacing: VAUSpacing.xs) {
+                Text(L10n.string("grade.cumulative_credits", language: language))
+                    .vauTextStyle(.footnote)
+                    .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.80)
+
+                Spacer(minLength: VAUSpacing.xs)
+
+                Text("\(overview.cumulativeCredits) -> \(projected.projectedCredits)")
+                    .vauTextStyle(.metricCompact)
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .contentTransition(.numericText(value: Double(projected.projectedCredits)))
+                    .animation(gpaAnimation, value: projected.projectedCredits)
+
+                if projected.addedCredits > 0 {
+                    StatusPill("+\(projected.addedCredits)", tone: .blue, compact: true)
+                }
+            }
+        }
+        .padding(VAUSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.elevatedSurface, in: shape)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(palette.accentCopper.opacity(palette.isDark ? 0.85 : 0.72))
+                .frame(height: 1.5)
+        }
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
         }
     }
 
@@ -177,9 +205,13 @@ public struct GPAWhatIfView: View {
                         .font(VAUType.subheadline)
                     Text(L10n.string("grade.what_if_add_course", language: language))
                         .vauTextStyle(.footnoteMedium)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
                 }
                 .foregroundStyle(palette.accentBlue)
                 .frame(maxWidth: .infinity)
+                .padding(.horizontal, VAUSpacing.xs)
                 .padding(.vertical, VAUSpacing.sm)
                 .background(
                     palette.subtleBlueFill,
@@ -219,6 +251,8 @@ public struct GPAWhatIfView: View {
                         Text(L10n.string("grade.what_if_retake", language: language))
                             .vauTextStyle(.footnoteMedium)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.80)
+                            .allowsTightening(true)
                     }
                     .foregroundStyle(palette.accentCopper)
                     .padding(.horizontal, VAUSpacing.sm)
@@ -234,6 +268,7 @@ public struct GPAWhatIfView: View {
                                 lineWidth: VAURadius.hairline
                             )
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
             }
@@ -481,6 +516,8 @@ private struct WhatIfCourseEditorCard: View {
                     Text(language == .en ? "Previous grade" : "Điểm chữ trước đó")
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
                     Spacer(minLength: VAUSpacing.xs)
 
@@ -496,6 +533,7 @@ private struct WhatIfCourseEditorCard: View {
                         HStack(spacing: VAUSpacing.xxs) {
                             Text(course.previousGrade?.rawValue ?? VietnameseLetterGrade.c.rawValue)
                                 .vauTextStyle(.metricCompact)
+                                .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(VAUType.footnote)
                         }
@@ -503,6 +541,7 @@ private struct WhatIfCourseEditorCard: View {
                         .padding(.horizontal, VAUSpacing.sm)
                         .padding(.vertical, 6)
                         .background(palette.subtleCopperFill, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.obsidianPressable)
                 }
