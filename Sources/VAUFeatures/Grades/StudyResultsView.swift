@@ -40,6 +40,7 @@ public struct StudyResultsView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
+                FlightHeading(L10n.string("grade.page_title", language: language), symbol: "graduationcap")
                 if store.isStale, let cachedAt = store.cachedAt {
                     StaleDataBanner(
                         cachedAt: cachedAt,
@@ -56,9 +57,9 @@ public struct StudyResultsView: View {
             .padding(.vertical, VAUSpacing.md)
         }
         .background(palette.canvas.ignoresSafeArea())
-        .navigationTitle(L10n.string("grade.page_title", language: language))
+        .navigationTitle("")
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -151,7 +152,7 @@ public struct StudyResultsView: View {
             HStack(alignment: .lastTextBaseline, spacing: VAUSpacing.md) {
                 HStack(alignment: .lastTextBaseline, spacing: VAUSpacing.xxs) {
                     Text(String(format: "%.2f", overview.cumulativeGPA4))
-                        .font(.system(size: 42, weight: .bold, design: .default).monospacedDigit())
+                        .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
                         .tracking(-1.0)
                         .foregroundStyle(palette.primaryInk)
                         .lineLimit(1)
@@ -221,12 +222,12 @@ public struct StudyResultsView: View {
                         .contentTransition(.numericText(value: Double(percent)))
                 }
 
-                segmentedCreditBar(ratio: ratio, animation: heroAnimation)
+                RunwayProgress(ratio)
                     .accessibilityLabel(L10n.string("grade.progress_title", language: language))
                     .accessibilityValue("\(percent)%")
             }
 
-            ObsidianDivider()
+            TicketSeam().padding(.horizontal, -VAUSpacing.md)
 
             HStack(spacing: VAUSpacing.xs) {
                 creditStatItem(
@@ -253,30 +254,6 @@ public struct StudyResultsView: View {
         .padding(VAUSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surface, in: shape)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(palette.accentCopper.opacity(palette.isDark ? 0.85 : 0.72))
-                .frame(height: 1.5)
-        }
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-        }
-    }
-
-    private func segmentedCreditBar(ratio: Double, animation: Animation) -> some View {
-        let totalSegments = 20
-        let filledCount = Int((min(max(ratio, 0), 1) * Double(totalSegments)).rounded())
-
-        return HStack(spacing: 3) {
-            ForEach(0..<totalSegments, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(index < filledCount ? palette.accentCopper : palette.elevatedSurface)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 6)
-                    .animation(animation, value: filledCount)
-            }
-        }
     }
 
     private func creditStatItem(

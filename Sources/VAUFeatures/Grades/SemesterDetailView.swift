@@ -120,9 +120,9 @@ public struct SemesterDetailView: View {
 
     private var conductAndRankStrip: some View {
         ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control, elevated: true) {
-            HStack(spacing: VAUSpacing.xs) {
+            HStack(spacing: VAUSpacing.sm) {
                 if let conductScore = semester.conductScore {
-                    HStack(spacing: VAUSpacing.xxs) {
+                    HStack(spacing: VAUSpacing.xs) {
                         Image(systemName: "shield.lefthalf.filled")
                             .font(VAUType.footnoteMedium)
                             .foregroundStyle(palette.accentCopper)
@@ -140,10 +140,13 @@ public struct SemesterDetailView: View {
                             .foregroundStyle(palette.primaryInk)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                    }
 
-                    if let conductRank = semester.conductRank, !conductRank.isEmpty {
-                        StatusPill(conductRank, tone: conductScore >= 80 ? .copper : .neutral, compact: true)
+                        if let conductRank = semester.conductRank, !conductRank.isEmpty {
+                            Text("· \(conductRank)")
+                                .vauTextStyle(.footnoteMedium)
+                                .foregroundStyle(conductScore >= 80 ? palette.accentCopper : palette.secondaryInk)
+                                .lineLimit(1)
+                        }
                     }
                 }
 
@@ -171,6 +174,7 @@ public struct SemesterDetailView: View {
 
 private struct CourseScoreCard: View {
     @Environment(\.vauPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let course: CourseGrade
     let language: AppLanguage
@@ -186,8 +190,7 @@ private struct CourseScoreCard: View {
                 .buttonStyle(.obsidianPressable(scale: 0.99))
 
                 if isExpanded {
-                    ObsidianDivider()
-                    scoreGrid
+                    scoreLedger
                     footerMetadata
                 }
             }
@@ -195,8 +198,8 @@ private struct CourseScoreCard: View {
     }
 
     private var headerContent: some View {
-        HStack(alignment: .top, spacing: VAUSpacing.sm) {
-            VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+        HStack(alignment: .center, spacing: VAUSpacing.sm) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(course.subjectName)
                     .vauTextStyle(.bodyMedium)
                     .foregroundStyle(palette.primaryInk)
@@ -204,105 +207,157 @@ private struct CourseScoreCard: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: VAUSpacing.xs) {
-                    Text(course.courseSectionCode)
-                        .vauTextStyle(.code)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                HStack(spacing: 5) {
+                    if !course.courseSectionCode.isEmpty {
+                        Text(course.courseSectionCode)
+                            .vauTextStyle(.code)
+                            .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
 
-                    Text("·")
-                        .foregroundStyle(palette.tertiaryInk)
+                        Text("·")
+                            .foregroundStyle(palette.tertiaryInk)
+                    }
 
-                    Text("\(course.credits) \(L10n.string("grade.col_credits", language: language))")
+                    Text("\(course.credits) \(language == .en ? "cr" : "TC")")
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.secondaryInk)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
+
+                    if let status = resolvedPassStatus {
+                        Text("·")
+                            .foregroundStyle(palette.tertiaryInk)
+
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(status.passed ? palette.success : palette.danger)
+                                .frame(width: 5, height: 5)
+                            Text(status.label)
+                                .vauTextStyle(.timestamp)
+                                .foregroundStyle(status.passed ? palette.success : palette.danger)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(alignment: .trailing, spacing: VAUSpacing.xxs) {
-                HStack(spacing: VAUSpacing.xs) {
-                    if let total10 = course.totalScore10 {
-                        Text(String(format: "%.1f", total10))
-                            .vauTextStyle(.metric)
-                            .foregroundStyle(palette.primaryInk)
+            HStack(alignment: .center, spacing: VAUSpacing.xs) {
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(formatScore(course.totalScore10))
+                        .vauTextStyle(.metric)
+                        .foregroundStyle(course.totalScore10 == nil ? palette.tertiaryInk : palette.primaryInk)
+                        .lineLimit(1)
+
+                    if let score4 = course.score4 {
+                        Text(String(format: "%.2f", score4))
+                            .vauTextStyle(.code)
+                            .foregroundStyle(palette.tertiaryInk)
                             .lineLimit(1)
                     }
-                    StatusPill(
-                        displayedLetter,
-                        tone: gradeTone,
-                        compact: true
-                    )
                 }
+                .frame(minWidth: 34, alignment: .trailing)
 
-                HStack(spacing: VAUSpacing.xxs) {
-                    passStatusPill
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(VAUType.footnoteMedium)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .accessibilityHidden(true)
-                }
+                letterGradeMonogram
+
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.tertiaryInk)
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    .animation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion), value: isExpanded)
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
             }
             .fixedSize(horizontal: true, vertical: false)
         }
         .contentShape(Rectangle())
     }
 
-    private var scoreGrid: some View {
-        let rows: [(label: String, value: String)] = [
-            (L10n.string("grade.col_self_study", language: language), formatScore(course.selfStudyScore)),
-            (L10n.string("grade.col_midterm_1", language: language), formatScore(course.midterm1Score)),
-            (L10n.string("grade.col_midterm_2", language: language), formatScore(course.midterm2Score)),
-            (L10n.string("grade.col_process", language: language), formatScore(course.processScore)),
-            (L10n.string("grade.col_final", language: language), formatScore(course.finalExamScore)),
-            (L10n.string("grade.col_total", language: language), formatScore(course.totalScore10)),
-            (L10n.string("grade.col_4scale", language: language), formatScore(course.score4, decimals: 2)),
-            (L10n.string("grade.col_letter", language: language), displayedLetter),
+    private var letterGradeMonogram: some View {
+        let shape = RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
+        return Text(displayedLetter)
+            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+            .foregroundStyle(gradeTone.foreground(in: palette))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(width: 34, height: 32)
+            .background(gradeTone.background(in: palette), in: shape)
+            .overlay {
+                shape.strokeBorder(gradeTone.border(in: palette), lineWidth: VAURadius.hairline)
+            }
+    }
+
+    private var scoreLedger: some View {
+        let pairs: [((String, String), (String, String))] = [
+            (
+                (L10n.string("grade.col_self_study", language: language), formatScore(course.selfStudyScore)),
+                (L10n.string("grade.col_midterm_1", language: language), formatScore(course.midterm1Score))
+            ),
+            (
+                (L10n.string("grade.col_midterm_2", language: language), formatScore(course.midterm2Score)),
+                (L10n.string("grade.col_process", language: language), formatScore(course.processScore))
+            ),
+            (
+                (L10n.string("grade.col_final", language: language), formatScore(course.finalExamScore)),
+                (L10n.string("grade.col_total", language: language), formatScore(course.totalScore10))
+            ),
+            (
+                (L10n.string("grade.col_4scale", language: language), formatScore(course.score4, decimals: 2)),
+                (L10n.string("grade.col_letter", language: language), displayedLetter)
+            ),
         ]
 
-        let columns = [
-            GridItem(.flexible(), spacing: VAUSpacing.xs),
-            GridItem(.flexible(), spacing: VAUSpacing.xs),
-        ]
+        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
 
-        return LazyVGrid(columns: columns, spacing: VAUSpacing.xs) {
-            ForEach(rows, id: \.label) { row in
-                HStack(spacing: VAUSpacing.xs) {
-                    Text(row.label)
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                        .allowsTightening(true)
-
-                    Spacer(minLength: VAUSpacing.xxs)
-
-                    Text(row.value)
-                        .vauTextStyle(.metricCompact)
-                        .foregroundStyle(row.value == "--" ? palette.tertiaryInk : palette.primaryInk)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+        return VStack(spacing: 0) {
+            ForEach(Array(pairs.enumerated()), id: \.offset) { rowIndex, pair in
+                if rowIndex > 0 {
+                    ObsidianDivider()
                 }
-                .padding(.horizontal, VAUSpacing.xs)
-                .padding(.vertical, 6)
-                .background(
-                    palette.elevatedSurface,
-                    in: RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
-                )
+                HStack(spacing: 0) {
+                    ledgerCell(label: pair.0.0, value: pair.0.1)
+                    ObsidianDivider(axis: .vertical)
+                        .frame(height: 18)
+                    ledgerCell(label: pair.1.0, value: pair.1.1)
+                }
             }
         }
+        .background(palette.elevatedSurface.opacity(palette.isDark ? 0.65 : 0.9), in: shape)
+        .overlay {
+            shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
+        }
+    }
+
+    private func ledgerCell(label: String, value: String) -> some View {
+        HStack(spacing: VAUSpacing.xxs) {
+            Text(label)
+                .vauTextStyle(.footnote)
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.76)
+                .allowsTightening(true)
+
+            Spacer(minLength: 4)
+
+            Text(value)
+                .vauTextStyle(.metricCompact)
+                .foregroundStyle(value == "--" ? palette.tertiaryInk : palette.primaryInk)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, VAUSpacing.sm)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
     private var footerMetadata: some View {
         let hasFaculty = !(course.facultyName ?? "").isEmpty
         let hasNote = !(course.note ?? "").isEmpty
-        let hasRank = !(course.rank ?? "").isEmpty
 
-        if hasFaculty || hasNote || hasRank {
+        if hasFaculty || hasNote {
             VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
                 if let faculty = course.facultyName, !faculty.isEmpty {
                     HStack(spacing: VAUSpacing.xs) {
@@ -327,7 +382,7 @@ private struct CourseScoreCard: View {
                     }
                 }
             }
-            .padding(.top, VAUSpacing.xxs)
+            .padding(.top, 2)
         }
     }
 
@@ -349,13 +404,14 @@ private struct CourseScoreCard: View {
         }
     }
 
-    private var passStatusPill: some View {
-        let passed = course.isPassed ?? course.parsedLetterGrade?.isPassing ?? true
-        return StatusPill(
-            L10n.string(passed ? "grade.passed" : "grade.failed", language: language),
-            tone: passed ? .success : .danger,
-            compact: true
-        )
+    private var resolvedPassStatus: (passed: Bool, label: String)? {
+        if let isPassed = course.isPassed {
+            return (isPassed, L10n.string(isPassed ? "grade.passed" : "grade.failed", language: language))
+        }
+        if let parsed = course.parsedLetterGrade {
+            return (parsed.isPassing, L10n.string(parsed.isPassing ? "grade.passed" : "grade.failed", language: language))
+        }
+        return nil
     }
 
     private func formatScore(_ value: Double?, decimals: Int = 1) -> String {

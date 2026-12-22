@@ -83,7 +83,7 @@ public final class GradesStore {
     }
 
     public func load(forceRefresh: Bool = false) async {
-        if !forceRefresh, transcript != nil {
+        if !forceRefresh, let transcript, !transcript.semesters.isEmpty {
             return
         }
         if transcript == nil {
