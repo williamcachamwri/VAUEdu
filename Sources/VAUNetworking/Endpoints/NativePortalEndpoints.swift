@@ -2284,24 +2284,13 @@ public enum PortalHTMLCleaner: Sendable {
         guard html.contains("<") || html.contains("&") else {
             return html.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        var text = html
+        let stripped = html
+            .replacingOccurrences(of: #"(?is)<(script|style)[^>]*>[\s\S]*?</\1>"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: .regularExpression)
             .replacingOccurrences(of: #"</(?:div|p|li|tr)>"#, with: "\n", options: .regularExpression)
             .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
-        let entities: [(String, String)] = [
-            ("&nbsp;", " "),
-            ("&amp;", "&"),
-            ("&lt;", "<"),
-            ("&gt;", ">"),
-            ("&quot;", "\""),
-            ("&#39;", "'"),
-            ("&apos;", "'"),
-            ("&times;", "×"),
-        ]
-        for (entity, replacement) in entities {
-            text = text.replacingOccurrences(of: entity, with: replacement)
-        }
-        text = text.replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decoded = HTMLEntityDecoder.decode(stripped)
+            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+        return decoded.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

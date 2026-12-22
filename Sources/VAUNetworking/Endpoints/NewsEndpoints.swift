@@ -6,38 +6,6 @@ public struct NewsEndpoints: Sendable {
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
     )
 
-    private static let namedHTMLEntities: [String: String] = [
-        "nbsp": " ",
-        "amp": "&",
-        "lt": "<",
-        "gt": ">",
-        "quot": "\"",
-        "apos": "'",
-        "ndash": "–",
-        "mdash": "-",
-        "lsquo": "'",
-        "rsquo": "'",
-        "ldquo": "\"",
-        "rdquo": "\"",
-        "hellip": "...",
-        "agrave": "à", "Agrave": "À",
-        "aacute": "á", "Aacute": "Á",
-        "acirc": "â", "Acirc": "Â",
-        "atilde": "ã", "Atilde": "Ã",
-        "egrave": "è", "Egrave": "È",
-        "eacute": "é", "Eacute": "É",
-        "ecirc": "ê", "Ecirc": "Ê",
-        "igrave": "ì", "Igrave": "Ì",
-        "iacute": "í", "Iacute": "Í",
-        "ograve": "ò", "Ograve": "Ò",
-        "oacute": "ó", "Oacute": "Ó",
-        "ocirc": "ô", "Ocirc": "Ô",
-        "otilde": "õ", "Otilde": "Õ",
-        "ugrave": "ù", "Ugrave": "Ù",
-        "uacute": "ú", "Uacute": "Ú",
-        "yacute": "ý", "Yacute": "Ý",
-    ]
-
     public let environment: AppEnvironment
     public let client: AuthenticatedHTTPClient
     public let publicClient: HTTPClient
@@ -184,7 +152,7 @@ public struct NewsEndpoints: Sendable {
         }
 
         let id = JSONExtract.string(dict, keys: ["id", "newsId"]) ?? trimmed
-        let title = JSONExtract.string(dict, keys: ["title", "tieuDe"]) ?? ""
+        let title = HTMLEntityDecoder.decode(JSONExtract.string(dict, keys: ["title", "tieuDe"]) ?? "")
         let html = JSONExtract.string(dict, keys: ["content", "htmlContent", "body"]) ?? ""
         let plain: String
         if let explicitPlain = JSONExtract.string(dict, keys: ["plainTextContent", "summary", "excerpt"]) {
@@ -248,10 +216,11 @@ public struct NewsEndpoints: Sendable {
 
     private func parseSummary(from dict: [String: Any]) -> NewsArticleSummary? {
         guard let id = JSONExtract.string(dict, keys: ["id", "newsId"]),
-              let title = JSONExtract.string(dict, keys: ["title", "tieuDe"])
+              let rawTitle = JSONExtract.string(dict, keys: ["title", "tieuDe"])
         else {
             return nil
         }
+        let title = HTMLEntityDecoder.decode(rawTitle)
 
         let rawExcerpt = JSONExtract.string(dict, keys: ["excerpt", "summary", "shortDescription", "description"])
             ?? JSONExtract.string(dict, keys: ["content"])
@@ -289,52 +258,12 @@ public struct NewsEndpoints: Sendable {
     }
 
     private func stripHTMLTags(_ html: String) -> String {
-        let withoutTags = html
+        let withoutScripts = html
+            .replacingOccurrences(of: #"(?is)<(script|style)[^>]*>[\s\S]*?</\1>"#, with: " ", options: .regularExpression)
+        let withoutTags = withoutScripts
             .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        return decodeHTMLEntities(withoutTags)
+        return HTMLEntityDecoder.decode(withoutTags)
             .replacingOccurrences(of: "[\\s\\u00A0]+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func decodeHTMLEntities(_ text: String) -> String {
-        guard text.contains("&") else { return text }
-        let pattern = #/&(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z][A-Za-z0-9]+);/#
-        var result = ""
-        result.reserveCapacity(text.count)
-        var cursor = text.startIndex
-
-        for match in text.matches(of: pattern) {
-            result.append(contentsOf: text[cursor..<match.range.lowerBound])
-            let token = String(match.output.1)
-            if let decoded = decodeSingleHTMLEntity(token) {
-                result.append(decoded)
-            } else {
-                result.append(contentsOf: text[match.range])
-            }
-            cursor = match.range.upperBound
-        }
-
-        result.append(contentsOf: text[cursor..<text.endIndex])
-        return result
-    }
-
-    private func decodeSingleHTMLEntity(_ token: String) -> String? {
-        if token.hasPrefix("#x") || token.hasPrefix("#X") {
-            guard let codePoint = UInt32(token.dropFirst(2), radix: 16),
-                  let scalar = UnicodeScalar(codePoint)
-            else {
-                return nil
-            }
-            return String(scalar)
-        }
-        if token.hasPrefix("#") {
-            guard let codePoint = UInt32(token.dropFirst(), radix: 10),
-                  let scalar = UnicodeScalar(codePoint)
-            else {
-                return nil
-            }
-            return String(scalar)
-        }
-        return Self.namedHTMLEntities[token]
     }
 }

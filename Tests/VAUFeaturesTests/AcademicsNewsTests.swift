@@ -371,4 +371,37 @@ struct NewsStoreTests {
 
         await preferences.resetAll()
     }
+
+    @Test func decodesVietnameseNamedHTMLEntitiesAndBuildsRichBlocks() {
+        let html = """
+        <style>.x{color:red;}</style>
+        <p>Căn cứ <strong>Th&ocirc;ng tư</strong> số 40/2026 ng&agrave;y 15/5/2026 của Bộ Gi&aacute;o dục v&agrave; Đ&agrave;o tạo về c&ocirc;ng t&aacute;c sinh vi&ecirc;n;</p>
+        <ul><li>Ph&ograve;ng TS&amp;CTSV th&amp;ocirc;ng b&aacute;o hệ ch&iacute;nh quy r&egrave;n luyện v&agrave; ph&uacute;c khảo <a href="https://portal.vau.edu.vn/form">tại đây</a>.</li></ul>
+        <img src="/media/news/banner.png" alt="banner" />
+        """
+
+        let paragraphs = NewsHTMLFormatter.paragraphs(fromHTML: html, fallbackPlainText: "")
+        #expect(paragraphs.count == 2)
+        #expect(paragraphs[0] == "Căn cứ Thông tư số 40/2026 ngày 15/5/2026 của Bộ Giáo dục và Đào tạo về công tác sinh viên;")
+        #expect(paragraphs[1] == "Phòng TS&CTSV thông báo hệ chính quy rèn luyện và phúc khảo tại đây.")
+
+        let blocks = NewsHTMLFormatter.blocks(fromHTML: html, fallbackPlainText: "")
+        #expect(blocks.count == 3)
+        if case let .paragraph(p) = blocks[0] {
+            #expect(String(p.characters).contains("Thông tư"))
+            #expect(!String(p.characters).contains("&ocirc;"))
+        } else {
+            Issue.record("Expected paragraph block first")
+        }
+        if case let .bullet(b) = blocks[1] {
+            #expect(String(b.characters).contains("phúc khảo tại đây."))
+        } else {
+            Issue.record("Expected bullet block second")
+        }
+        if case let .image(url) = blocks[2] {
+            #expect(url == AppEnvironment.production.mediaBaseURL.appending(path: "media/news/banner.png"))
+        } else {
+            Issue.record("Expected image block third")
+        }
+    }
 }
