@@ -138,6 +138,8 @@ public struct NewsFeedView: View {
             Text(title)
                 .vauTextStyle(.footnoteMedium)
                 .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
                 .foregroundStyle(isSelected ? palette.accentBlue : palette.secondaryInk)
                 .padding(.horizontal, VAUSpacing.sm)
                 .padding(.vertical, VAUSpacing.xs)
@@ -154,6 +156,7 @@ public struct NewsFeedView: View {
                             lineWidth: VAURadius.hairline
                         )
                 }
+                .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.obsidianPressable)
     }
@@ -244,10 +247,12 @@ public struct NewsFeedView: View {
                 } label: {
                     Text(language == .en ? "Load More" : "Tải thêm")
                         .vauTextStyle(.footnoteMedium)
+                        .lineLimit(1)
                         .foregroundStyle(palette.accentBlue)
                         .padding(.horizontal, VAUSpacing.md)
                         .padding(.vertical, VAUSpacing.xs)
                         .background(palette.subtleBlueFill, in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.obsidianPressable)
             }
@@ -314,20 +319,26 @@ struct NewsArticleRowCard: View {
                     Text(article.publishedAt.formatted(date: .abbreviated, time: .omitted))
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 Text(article.title)
                     .vauTextStyle(isUnread ? .headline : .bodyMedium)
                     .foregroundStyle(palette.primaryInk)
                     .lineLimit(2)
+                    .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if let excerpt = article.excerpt, !excerpt.isEmpty {
                     Text(excerpt)
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.secondaryInk)
                         .lineLimit(2)
+                        .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

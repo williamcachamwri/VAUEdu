@@ -231,12 +231,14 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                         .vauTextStyle(.title)
                         .foregroundStyle(palette.primaryInk)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let author = book.author, !author.isEmpty {
                         Text(author)
                             .vauTextStyle(.subheadline)
                             .foregroundStyle(palette.secondaryInk)
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -285,12 +287,16 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                             )
                             .vauTextStyle(.timestamp)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
 
-                            Spacer()
+                            Spacer(minLength: VAUSpacing.xs)
 
                             Text("\(Int((progress.progressFraction * 100).rounded()))%")
                                 .vauTextStyle(.code)
                                 .foregroundStyle(palette.accentBlue)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
 
                         GeometryReader { proxy in
@@ -338,6 +344,9 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                     }
                     Text(ctaTitle)
                         .vauTextStyle(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .allowsTightening(true)
                 }
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
@@ -395,6 +404,9 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                         Text(row.label)
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         Spacer(minLength: VAUSpacing.sm)
 
@@ -412,6 +424,8 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                                     Text(row.value)
                                         .vauTextStyle(row.monospaced ? .code : .subheadline)
                                         .foregroundStyle(palette.primaryInk)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
                                     Image(systemName: "doc.on.doc")
                                         .font(.system(size: 12))
                                         .foregroundStyle(palette.accentBlue)
@@ -423,6 +437,8 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                                 .vauTextStyle(row.monospaced ? .code : .subheadline)
                                 .foregroundStyle(palette.primaryInk)
                                 .multilineTextAlignment(.trailing)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .padding(.horizontal, VAUSpacing.md)

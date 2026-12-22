@@ -137,13 +137,16 @@ public struct LibraryHomeView<PDFContent: View>: View {
                         .vauTextStyle(.subheadline)
                         .foregroundStyle(palette.primaryInk)
                         .lineLimit(2)
+                        .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if let author = progress.book.author, !author.isEmpty {
                         Text(author)
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
 
                     Spacer(minLength: 4)
@@ -160,6 +163,8 @@ public struct LibraryHomeView<PDFContent: View>: View {
                     )
                     .vauTextStyle(.timestamp)
                     .foregroundStyle(palette.accentBlue)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
 
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
@@ -288,9 +293,10 @@ public struct LibraryHomeView<PDFContent: View>: View {
                             .vauTextStyle(.headline)
                             .foregroundStyle(palette.primaryInk)
                             .lineLimit(2)
+                            .truncationMode(.tail)
                             .multilineTextAlignment(.leading)
-
-                        Spacer(minLength: VAUSpacing.xxs)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                         if saved {
                             Image(systemName: "bookmark.fill")
@@ -305,6 +311,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
 
                     HStack(spacing: VAUSpacing.xs) {
@@ -312,6 +319,8 @@ public struct LibraryHomeView<PDFContent: View>: View {
                             Text("\(year)")
                                 .vauTextStyle(.code)
                                 .foregroundStyle(palette.tertiaryInk)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
 
                         if let isbn = book.isbn, !isbn.isEmpty {
@@ -319,6 +328,8 @@ public struct LibraryHomeView<PDFContent: View>: View {
                                 .vauTextStyle(.code)
                                 .foregroundStyle(palette.tertiaryInk)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .truncationMode(.tail)
                         }
                     }
 

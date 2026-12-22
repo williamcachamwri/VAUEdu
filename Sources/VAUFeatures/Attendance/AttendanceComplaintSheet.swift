@@ -91,13 +91,16 @@ public struct AttendanceComplaintSheet: View {
                         Text(item.subjectName)
                             .vauTextStyle(.headline)
                             .foregroundStyle(palette.primaryInk)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Text(item.courseSectionCode)
                             .vauTextStyle(.code)
                             .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
-
-                    Spacer(minLength: VAUSpacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     statusPill(for: item.status)
                 }
@@ -182,23 +185,29 @@ public struct AttendanceComplaintSheet: View {
                 Text(entry.actorName)
                     .vauTextStyle(.subheadline)
                     .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Spacer(minLength: VAUSpacing.xs)
 
                 Text(entry.timestamp.formatted(date: .abbreviated, time: .shortened))
                     .vauTextStyle(.timestamp)
                     .foregroundStyle(palette.tertiaryInk)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
-            HStack(spacing: VAUSpacing.xs) {
-                if let previous = entry.previousStatus {
-                    statusPill(for: previous)
-                    Image(systemName: "arrow.right")
-                        .font(VAUType.footnote)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .accessibilityHidden(true)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: VAUSpacing.xs) {
+                    if let previous = entry.previousStatus {
+                        statusPill(for: previous)
+                        Image(systemName: "arrow.right")
+                            .font(VAUType.footnote)
+                            .foregroundStyle(palette.tertiaryInk)
+                            .accessibilityHidden(true)
+                    }
+                    statusPill(for: entry.newStatus)
                 }
-                statusPill(for: entry.newStatus)
             }
 
             if let note = entry.note, !note.isEmpty {
@@ -258,12 +267,16 @@ public struct AttendanceComplaintSheet: View {
                     Text(L10n.string("attendance.complaint_action", language: language))
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
                     Spacer(minLength: VAUSpacing.xs)
 
                     Text("\(trimmedLength)/\(AttendanceComplaint.maxContentLength)")
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(isOverLimit ? palette.danger : palette.secondaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 ZStack(alignment: .topLeading) {
@@ -322,6 +335,8 @@ public struct AttendanceComplaintSheet: View {
                         }
                         Text(L10n.string("attendance.complaint_submit", language: language))
                             .vauTextStyle(.bodyMedium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(canSubmit ? palette.warmIvory : palette.tertiaryInk)
                     .frame(maxWidth: .infinity)

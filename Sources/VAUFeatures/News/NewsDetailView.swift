@@ -184,6 +184,8 @@ public struct NewsDetailView: View {
                     Text(detail.publishedAt.formatted(date: .abbreviated, time: .shortened))
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
 
                 Text(detail.title)
@@ -225,6 +227,8 @@ public struct NewsDetailView: View {
                                     .font(VAUType.footnoteMedium)
                                 Text(language == .en ? "Open in Browser" : "Mở trên trình duyệt")
                                     .vauTextStyle(.footnoteMedium)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                                 Spacer(minLength: 0)
                                 Image(systemName: "arrow.up.right")
                                     .font(VAUType.footnote)
@@ -253,28 +257,28 @@ public struct NewsDetailView: View {
             ForEach(attachments) { attachment in
                 ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control) {
                     HStack(spacing: VAUSpacing.sm) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: VAURadius.compact, style: .continuous)
-                                .fill(palette.subtleBlueFill)
-                            Image(systemName: attachmentIcon(for: attachment))
-                                .font(VAUType.subheadline)
-                                .foregroundStyle(palette.accentBlue)
-                        }
-                        .frame(width: 36, height: 36)
-                        .accessibilityHidden(true)
+                        Image(systemName: attachmentIcon(for: attachment))
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(palette.accentBlue)
+                            .frame(width: 24, alignment: .center)
+                            .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(attachment.fileName)
                                 .vauTextStyle(.subheadline)
                                 .foregroundStyle(palette.primaryInk)
                                 .lineLimit(2)
+                                .truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             if let sizeBytes = attachment.fileSizeBytes {
                                 Text(formattedFileSize(sizeBytes))
                                     .vauTextStyle(.timestamp)
                                     .foregroundStyle(palette.secondaryInk)
+                                    .lineLimit(1)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         Spacer(minLength: VAUSpacing.xs)
 
@@ -345,7 +349,9 @@ public struct NewsDetailView: View {
                     .vauTextStyle(.subheadline)
                     .foregroundStyle(palette.primaryInk)
                     .lineLimit(2)
+                    .truncationMode(.tail)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Text(item.publishedAt.formatted(date: .abbreviated, time: .omitted))
                     .vauTextStyle(.timestamp)

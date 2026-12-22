@@ -93,6 +93,7 @@ public struct TuitionExtensionEditSheet: View {
                 Text(section.subjectName)
                     .vauTextStyle(.headline)
                     .foregroundStyle(palette.primaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: VAUSpacing.xs) {
                     Text(section.subjectCode)
@@ -111,16 +112,20 @@ public struct TuitionExtensionEditSheet: View {
                     ObsidianDivider()
                         .padding(.vertical, VAUSpacing.xxs)
 
-                    HStack {
+                    HStack(spacing: VAUSpacing.xs) {
                         Text(L10n.string("tuition.extension_deadline", language: language))
                             .vauTextStyle(.footnote)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
 
                         Spacer(minLength: VAUSpacing.xs)
 
                         Text(cutoff.formatted(date: .abbreviated, time: .omitted))
                             .vauTextStyle(.timestamp)
                             .foregroundStyle(palette.accentCopper)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
@@ -131,16 +136,20 @@ public struct TuitionExtensionEditSheet: View {
         let lowerBound = Calendar.current.startOfDay(for: Date())
         return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                HStack {
+                HStack(spacing: VAUSpacing.xs) {
                     Text(L10n.string("tuition.extension_date", language: language))
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
                     Spacer(minLength: VAUSpacing.xs)
 
                     Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
                         .vauTextStyle(.metricCompact)
                         .foregroundStyle(palette.accentBlue)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 if let upperBound = section.tuitionExtensionDeadline, upperBound >= lowerBound {
@@ -167,16 +176,20 @@ public struct TuitionExtensionEditSheet: View {
 
                 ObsidianDivider()
 
-                HStack {
+                HStack(spacing: VAUSpacing.xs) {
                     Text("ISO (+07:00)")
                         .vauTextStyle(.footnote)
                         .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: VAUSpacing.xs)
 
                     Text(TuitionStore.formatExtensionDateISO8601(selectedDate))
                         .vauTextStyle(.code)
                         .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.80)
                 }
             }
         }
@@ -262,6 +275,8 @@ public struct TuitionExtensionEditSheet: View {
                 }
                 Text(L10n.string("common.confirm", language: language))
                     .vauTextStyle(.bodyMedium)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .foregroundStyle(palette.warmIvory)
             .frame(maxWidth: .infinity)

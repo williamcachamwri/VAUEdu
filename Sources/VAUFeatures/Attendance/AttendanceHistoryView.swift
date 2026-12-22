@@ -145,6 +145,8 @@ public struct AttendanceHistoryView: View {
                     Text(L10n.string("attendance.rate", language: language))
                         .vauTextStyle(.headline)
                         .foregroundStyle(palette.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
                     Text(
                         store.selectedSubject
@@ -153,10 +155,12 @@ public struct AttendanceHistoryView: View {
                     .vauTextStyle(.footnoteMedium)
                     .foregroundStyle(palette.secondaryInk)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                     Text("\(stats.presentCount + stats.lateCount)/\(stats.totalMarkedSessions)")
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 0)
@@ -229,6 +233,8 @@ public struct AttendanceHistoryView: View {
             Text(title)
                 .vauTextStyle(.footnoteMedium)
                 .lineLimit(1)
+                .minimumScaleFactor(0.82)
+                .allowsTightening(true)
                 .foregroundStyle(isSelected ? palette.accentBlue : palette.secondaryInk)
                 .padding(.horizontal, VAUSpacing.sm)
                 .padding(.vertical, VAUSpacing.xs)
@@ -245,6 +251,7 @@ public struct AttendanceHistoryView: View {
                             lineWidth: VAURadius.hairline
                         )
                 }
+                .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.obsidianPressable)
     }
@@ -341,13 +348,17 @@ private struct AttendanceSessionRow: View {
                             .vauTextStyle(.bodyMedium)
                             .foregroundStyle(palette.primaryInk)
                             .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Text(formattedDateAndPeriods)
                             .vauTextStyle(.timestamp)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
-
-                    Spacer(minLength: VAUSpacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     StatusPill(
                         status.title,

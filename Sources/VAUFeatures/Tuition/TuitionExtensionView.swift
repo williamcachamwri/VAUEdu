@@ -107,6 +107,8 @@ public struct TuitionExtensionView: View {
                     .vauTextStyle(.subheadline)
                     .foregroundStyle(palette.primaryInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.80)
+                    .allowsTightening(true)
 
                     Image(systemName: "chevron.up.chevron.down")
                         .font(VAUType.footnote)
@@ -249,13 +251,17 @@ private struct TuitionSectionCard: View {
                             .vauTextStyle(.bodyMedium)
                             .foregroundStyle(palette.primaryInk)
                             .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         Text("\(section.subjectCode) · \(section.courseSectionCode)")
                             .vauTextStyle(.code)
                             .foregroundStyle(palette.tertiaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
                     }
-
-                    Spacer(minLength: VAUSpacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     StatusPill(
                         badge.title,
@@ -320,6 +326,9 @@ private struct TuitionSectionCard: View {
                                 )
                             )
                             .vauTextStyle(.footnoteMedium)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .allowsTightening(true)
                         }
                         .foregroundStyle(palette.accentBlue)
                         .frame(maxWidth: .infinity)
@@ -353,16 +362,20 @@ private struct TuitionSectionCard: View {
         date: Date,
         tone: StatusPillTone
     ) -> some View {
-        HStack {
+        HStack(spacing: VAUSpacing.xs) {
             Text(label)
                 .vauTextStyle(.footnote)
                 .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
 
             Spacer(minLength: VAUSpacing.xs)
 
             Text(date.formatted(date: .abbreviated, time: .omitted))
                 .vauTextStyle(.timestamp)
                 .foregroundStyle(tone == .neutral ? palette.primaryInk : tone.foreground(in: palette))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 

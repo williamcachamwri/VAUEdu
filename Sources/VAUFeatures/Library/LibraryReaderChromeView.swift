@@ -261,6 +261,8 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                                 .vauTextStyle(.metricCompact)
                                 .foregroundStyle(palette.primaryInk)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                                .allowsTightening(true)
 
                             GeometryReader { proxy in
                                 ZStack(alignment: .leading) {
@@ -323,7 +325,9 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                                         Text(item.title)
                                             .vauTextStyle(item.level == 0 ? .bodyMedium : .callout)
                                             .foregroundStyle(palette.primaryInk)
+                                            .lineLimit(2)
                                             .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
                                             .padding(.leading, CGFloat(min(item.level, 3)) * VAUSpacing.md)
 
                                         Spacer(minLength: VAUSpacing.xs)
@@ -335,6 +339,8 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                                                     ? palette.accentBlue
                                                     : palette.secondaryInk
                                             )
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
                                     }
                                     .padding(.horizontal, VAUSpacing.md)
                                     .padding(.vertical, VAUSpacing.sm)
@@ -413,6 +419,8 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                 } label: {
                     Text(L10n.string("common.confirm", language: language))
                         .vauTextStyle(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, VAUSpacing.sm)

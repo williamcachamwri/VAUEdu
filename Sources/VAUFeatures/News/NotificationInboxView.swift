@@ -300,6 +300,9 @@ public struct NotificationInboxView: View {
                                     )
                                 )
                                 .vauTextStyle(.footnoteMedium)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                                .allowsTightening(true)
                                 .foregroundStyle(
                                     isSelected ? palette.accentBlue : palette.secondaryInk
                                 )
@@ -353,11 +356,7 @@ public struct NotificationInboxView: View {
                     Spacer(minLength: VAUSpacing.xs)
 
                     StatusPill(
-                        L10n.string(
-                            "schedule.reminders_lead",
-                            language: language,
-                            arguments: ["minutes": "\(reminder.leadMinutes)"]
-                        ),
+                        "-\(reminder.leadMinutes)m",
                         tone: .neutral,
                         compact: true
                     )
@@ -366,6 +365,8 @@ public struct NotificationInboxView: View {
                 Text(reminder.subjectName)
                     .vauTextStyle(.bodyMedium)
                     .foregroundStyle(palette.primaryInk)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: VAUSpacing.sm) {
                     Label(
@@ -374,6 +375,8 @@ public struct NotificationInboxView: View {
                     )
                     .vauTextStyle(.timestamp)
                     .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
 
                     Spacer(minLength: VAUSpacing.xs)
 
@@ -383,6 +386,8 @@ public struct NotificationInboxView: View {
                     )
                     .vauTextStyle(.timestamp)
                     .foregroundStyle(palette.accentBlue)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
