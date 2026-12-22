@@ -425,6 +425,8 @@ public struct StudentAppRootView<
             repository: sessionStore.activeRepository,
             preferencesStore: sessionStore.preferencesStore,
             cacheStore: sessionStore.cacheStore,
+            pdfDiskCache: LibraryPDFDiskCache(),
+            includeSystemCaches: true,
             platformBridge: sessionStore.platformBridge,
             fallbackIdentity: sessionStore.currentIdentity,
             initialBiometricEnabled: sessionStore.biometricEnabled,

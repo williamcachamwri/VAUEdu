@@ -14,6 +14,8 @@ public final class ProfileStore {
     private let repository: any StudentDataRepository
     private let preferencesStore: UserPreferencesStore
     private let cacheStore: LocalCacheStore?
+    private let pdfDiskCache: LibraryPDFDiskCache?
+    private let includeSystemCaches: Bool
     private let platformBridge: (any PlatformBridge)?
     public let fallbackIdentity: StudentIdentity?
 
@@ -42,6 +44,8 @@ public final class ProfileStore {
         repository: any StudentDataRepository,
         preferencesStore: UserPreferencesStore = UserPreferencesStore(),
         cacheStore: LocalCacheStore? = nil,
+        pdfDiskCache: LibraryPDFDiskCache? = nil,
+        includeSystemCaches: Bool = false,
         platformBridge: (any PlatformBridge)? = nil,
         fallbackIdentity: StudentIdentity? = nil,
         initialBiometricEnabled: Bool = false,
@@ -54,6 +58,8 @@ public final class ProfileStore {
         self.repository = repository
         self.preferencesStore = preferencesStore
         self.cacheStore = cacheStore
+        self.pdfDiskCache = pdfDiskCache
+        self.includeSystemCaches = includeSystemCaches
         self.platformBridge = platformBridge
         self.fallbackIdentity = fallbackIdentity
         self.biometricEnabled = initialBiometricEnabled
@@ -133,6 +139,10 @@ public final class ProfileStore {
         preferences = await preferencesStore.loadSnapshot()
     }
 
+    public func refreshCacheSize() async {
+        cacheSizeBytes = await computeTotalCacheBytes()
+    }
+
     private func runCoalescedLoad(includeBiometricCheck: Bool) async {
         if let existing = inFlightLoadTask {
             await existing.value
@@ -149,16 +159,12 @@ public final class ProfileStore {
             if includeBiometricCheck, let platformBridge = self.platformBridge {
                 self.biometricAvailable = await platformBridge.isBiometricAuthenticationAvailable()
             }
-            if let cacheStore = self.cacheStore {
-                self.cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
-            }
+            self.cacheSizeBytes = await self.computeTotalCacheBytes()
 
             await self.fetchProfiles()
             self.hasLoadedOnce = true
 
-            if let cacheStore = self.cacheStore {
-                self.cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
-            }
+            self.cacheSizeBytes = await self.computeTotalCacheBytes()
         }
 
         inFlightLoadTask = task
@@ -248,14 +254,100 @@ public final class ProfileStore {
         do {
             if let cacheStore {
                 try await cacheStore.clearAll()
-                cacheSizeBytes = await cacheStore.approximateDiskSizeBytes()
-            } else {
-                cacheSizeBytes = 0
             }
+            if let pdfDiskCache {
+                try await pdfDiskCache.clearAll()
+            }
+            if includeSystemCaches {
+                BookCoverImageCache.shared.clearAll()
+                URLCache.shared.removeAllCachedResponses()
+                await Task.detached(priority: .utility) {
+                    Self.clearSystemCacheDirectories()
+                }.value
+            }
+            cacheSizeBytes = await computeTotalCacheBytes()
             statusMessage = L10n.string("common.clear_cache", language: preferences.language)
         } catch {
             Self.logger.error("Failed to clear offline cache: \(error.localizedDescription, privacy: .public)")
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func computeTotalCacheBytes() async -> Int64 {
+        let localStore = cacheStore
+        let pdfStore = pdfDiskCache
+        let includeSystem = includeSystemCaches
+
+        if !includeSystem {
+            var total: Int64 = 0
+            if let localStore {
+                total += await localStore.approximateDiskSizeBytes()
+            }
+            if let pdfStore {
+                total += await pdfStore.approximateDiskSizeBytes()
+            }
+            return total
+        }
+
+        var localDir: String?
+        if let localStore {
+            localDir = await localStore.directoryURL.standardizedFileURL.path
+        }
+        var pdfDir: String?
+        if let pdfStore {
+            pdfDir = await pdfStore.directoryURL.standardizedFileURL.path
+        }
+
+        return await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            var total: Int64 = 0
+            var countedRoots: [String] = []
+
+            if let cachesURL = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+                let path = cachesURL.standardizedFileURL.path
+                total += LibraryPDFDiskCache.recursiveDirectorySizeBytes(at: cachesURL, fileManager: fm)
+                countedRoots.append(path)
+            }
+
+            let tempURL = fm.temporaryDirectory
+            let tempPath = tempURL.standardizedFileURL.path
+            if !countedRoots.contains(where: { tempPath == $0 || tempPath.hasPrefix($0 + "/") }) {
+                total += LibraryPDFDiskCache.recursiveDirectorySizeBytes(at: tempURL, fileManager: fm)
+                countedRoots.append(tempPath)
+            }
+
+            for extraPath in [localDir, pdfDir].compactMap({ $0 }) {
+                if !countedRoots.contains(where: { extraPath == $0 || extraPath.hasPrefix($0 + "/") }) {
+                    total += LibraryPDFDiskCache.recursiveDirectorySizeBytes(
+                        at: URL(filePath: extraPath, directoryHint: .isDirectory),
+                        fileManager: fm
+                    )
+                    countedRoots.append(extraPath)
+                }
+            }
+            return total
+        }.value
+    }
+
+    private nonisolated static func clearSystemCacheDirectories() {
+        let fm = FileManager.default
+        if let cachesURL = fm.urls(for: .cachesDirectory, in: .userDomainMask).first,
+           let items = try? fm.contentsOfDirectory(at: cachesURL, includingPropertiesForKeys: nil)
+        {
+            for item in items {
+                let name = item.lastPathComponent
+                // Let URLCache.removeAllCachedResponses() manage its own open SQLite DB files.
+                if name == "com.vinhkhang.vau.edu.book-covers" || name == "com.vinhkhang.vau.edu" {
+                    continue
+                }
+                try? fm.removeItem(at: item)
+            }
+        }
+
+        if let tempItems = try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil) {
+            for item in tempItems {
+                try? fm.removeItem(at: item)
+            }
         }
     }
 

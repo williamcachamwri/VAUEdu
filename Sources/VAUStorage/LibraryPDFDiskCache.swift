@@ -110,6 +110,35 @@ public actor LibraryPDFDiskCache {
         }
     }
 
+    public func approximateDiskSizeBytes() -> Int64 {
+        Self.recursiveDirectorySizeBytes(at: directoryURL, fileManager: fileManager)
+    }
+
+    public nonisolated static func recursiveDirectorySizeBytes(
+        at url: URL,
+        fileManager: FileManager = .default
+    ) -> Int64 {
+        guard fileManager.fileExists(atPath: url.path) else { return 0 }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey]
+        guard let enumerator = fileManager.enumerator(
+            at: url,
+            includingPropertiesForKeys: Array(keys),
+            options: [],
+            errorHandler: { _, _ in true }
+        ) else {
+            return 0
+        }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: keys),
+                  values.isRegularFile == true
+            else { continue }
+            let bytes = values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0
+            total += Int64(bytes)
+        }
+        return total
+    }
+
     public nonisolated static func hasValidPDFHeader(at url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else {
             return false

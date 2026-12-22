@@ -58,6 +58,11 @@ public struct PersonalTabView: View {
         .task(id: ObjectIdentifier(store)) {
             await store.loadIfNeeded()
         }
+        .onAppear {
+            Task {
+                await store.refreshCacheSize()
+            }
+        }
         .vauSensoryFeedback(trigger: preferenceHapticTick, style: .selection)
         .confirmationDialog(
             L10n.string("common.clear_cache_confirm_title", language: language),

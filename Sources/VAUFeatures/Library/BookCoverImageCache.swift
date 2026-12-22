@@ -16,6 +16,7 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
     public static let shared = BookCoverImageCache()
 
     private let memoryCache: NSCache<NSString, VAUPlatformCoverImage>
+    private let diskCache: URLCache
     private let session: URLSession
     private let flightCoordinator = FlightCoordinator()
 
@@ -87,6 +88,7 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
             diskCapacity: 100 * 1024 * 1024,
             diskPath: "com.vinhkhang.vau.edu.book-covers"
         )
+        self.diskCache = diskCache
         let config = URLSessionConfiguration.default
         config.urlCache = diskCache
         config.requestCachePolicy = .returnCacheDataElseLoad
@@ -94,6 +96,11 @@ nonisolated public final class BookCoverImageCache: @unchecked Sendable {
         config.timeoutIntervalForRequest = 12
         config.timeoutIntervalForResource = 20
         self.session = URLSession(configuration: config)
+    }
+
+    public func clearAll() {
+        memoryCache.removeAllObjects()
+        diskCache.removeAllCachedResponses()
     }
 
     /// Rewrites stale `dev-library.vau.edu.vn/uploads/...` URLs (which hang on the staging host)

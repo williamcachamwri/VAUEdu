@@ -585,6 +585,40 @@ struct LibraryMapProfileTests {
         #expect(await repo.summaryCalls == 2)
     }
 
+    @Test func profileStoreCountsAndClearsLibraryPDFDiskCacheAlongsideOfflineCache() async throws {
+        let suiteName = "vau.test.profile.pdfcache.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "vau-profile-pdf-cache-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let offlineDir = root.appending(path: "offline", directoryHint: .isDirectory)
+        let pdfDir = root.appending(path: "pdfs", directoryHint: .isDirectory)
+        let cacheStore = LocalCacheStore(directoryURL: offlineDir)
+        let pdfDiskCache = LibraryPDFDiskCache(directoryURL: pdfDir)
+
+        try await cacheStore.save("snapshot", forKey: "home.snapshot")
+        var samplePDF = Data("%PDF-1.7\n".utf8)
+        samplePDF.append(Data(repeating: 0x41, count: 512 * 1024))
+        _ = try await pdfDiskCache.storeData(samplePDF, forBookID: "book-large-300p")
+
+        let store = ProfileStore(
+            repository: StubStudentRepository(),
+            preferencesStore: UserPreferencesStore(suiteName: suiteName),
+            cacheStore: cacheStore,
+            pdfDiskCache: pdfDiskCache,
+            includeSystemCaches: false
+        )
+
+        await store.refreshCacheSize()
+        #expect(store.cacheSizeBytes >= 512 * 1024)
+
+        await store.clearCache()
+        #expect(store.cacheSizeBytes == 0)
+        #expect(await pdfDiskCache.isCached(bookID: "book-large-300p") == false)
+    }
+
     @Test func admissionOnboardingLauncherValidatesKeyAndEncryptsStudentCode() async throws {
         let missingKeyBridge = TestPlatformBridge(storedAdmissionKey: nil)
         let missingResult = await AdmissionOnboardingLauncher.prepareLaunch(

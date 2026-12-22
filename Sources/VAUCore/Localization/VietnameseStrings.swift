@@ -29,9 +29,9 @@ public enum VietnameseStrings: Sendable {
         "common.cannot_open_link": "Không thể mở liên kết này",
         "common.cannot_open_attachment": "Không thể mở tệp đính kèm",
         "common.clear_cache": "Xóa bộ nhớ đệm",
-        "common.clear_cache_sub": "Xóa dữ liệu đã lưu trên thiết bị",
+        "common.clear_cache_sub": "Sách PDF, ảnh bìa và dữ liệu ngoại tuyến",
         "common.clear_cache_confirm_title": "Xóa toàn bộ dữ liệu đệm?",
-        "common.clear_cache_confirm_content": "Thao tác này sẽ xóa lịch học, bảng điểm, tin tức và dữ liệu đã lưu cục bộ trên thiết bị.",
+        "common.clear_cache_confirm_content": "Thao tác này sẽ xóa sách PDF đã tải, ảnh bìa, lịch học, bảng điểm, tin tức và dữ liệu tạm trên thiết bị.",
 
         // Global Errors
         "errors.network": "Không có kết nối mạng. Vui lòng kiểm tra lại Wi-Fi hoặc 4G/5G.",

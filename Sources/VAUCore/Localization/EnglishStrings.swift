@@ -29,9 +29,9 @@ public enum EnglishStrings: Sendable {
         "common.cannot_open_link": "Unable to open this link",
         "common.cannot_open_attachment": "Unable to open attachment",
         "common.clear_cache": "Clear cached data",
-        "common.clear_cache_sub": "Remove locally stored snapshots from this device",
+        "common.clear_cache_sub": "Downloaded PDFs, book covers, and offline data",
         "common.clear_cache_confirm_title": "Clear all cached data?",
-        "common.clear_cache_confirm_content": "This clears locally saved timetables, grades, notices, and offline snapshots on this device.",
+        "common.clear_cache_confirm_content": "This clears downloaded PDF books, cover images, timetables, grades, notices, and temporary files on this device.",
 
         // Global Errors
         "errors.network": "No network connection. Check Wi-Fi or cellular data and try again.",
