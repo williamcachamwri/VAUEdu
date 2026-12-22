@@ -233,6 +233,7 @@ private struct PartialFailureRepository: StudentDataRepository {
     var failLessons: Bool = false
     var failExams: Bool = false
     var failNews: Bool = false
+    var beforeLessons: (@Sendable () async -> Void)? = nil
 
     func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile> {
         if failProfile { throw StubFailure.unavailable }
@@ -259,6 +260,7 @@ private struct PartialFailureRepository: StudentDataRepository {
         isMonthly: Bool,
         language: AppLanguage
     ) async throws -> CacheEnvelope<[ScheduleEntry]> {
+        await beforeLessons?()
         if failLessons { throw StubFailure.unavailable }
         return try await base.fetchWeeklySchedule(date: date, isMonthly: isMonthly, language: language)
     }
@@ -784,6 +786,40 @@ struct HomeScheduleTests {
             now: reference
         )
         #expect(scheduleStore.displayedMonth > previousMonth)
+    }
+
+    @Test func olderWeekCannotOverwriteTheNewerPageOrAReset() async {
+        let calendar = ScheduleStore.academicCalendar
+        let first = makeFixedDate(year: 2026, month: 12, day: 7, hour: 8, minute: 0, calendar: calendar)
+        let next = calendar.date(byAdding: .day, value: 7, to: first)!
+        let bridge = MockPlatformBridge()
+        for reset in [false, true] {
+            let store = ScheduleStore(referenceDate: first, calendar: calendar)
+            let started = AsyncStream<Void>.makeStream()
+            let resume = AsyncStream<Void>.makeStream()
+            let slow = PartialFailureRepository(base: StubStudentRepository(referenceDate: first, calendar: calendar),
+                                                beforeLessons: {
+                started.continuation.finish()
+                for await _ in resume.stream {}
+            })
+            let older = Task {
+                await store.reloadSchedule(repository: slow, language: .vi, bellSchedule: .defaultVAU,
+                                           remindersEnabled: false, leadMinutes: 15, platformBridge: bridge)
+            }
+            for await _ in started.stream {}
+            if reset {
+                store.reset(referenceDate: next)
+            } else {
+                let fresh = StubStudentRepository(referenceDate: next, calendar: calendar)
+                await store.shiftWeek(by: 1, repository: fresh, language: .vi, bellSchedule: .defaultVAU,
+                                      remindersEnabled: false, leadMinutes: 15, platformBridge: bridge)
+            }
+            resume.continuation.finish()
+            await older.value
+            #expect(store.entries(on: first).isEmpty)
+            #expect(store.entries(on: next).count == (reset ? 0 : 2))
+            #expect(!store.isLoading && !store.isRefreshing)
+        }
     }
 
     @Test func homeAndScheduleStoresKeepSuccessfulDataWhenSiblingCallsFail() async {

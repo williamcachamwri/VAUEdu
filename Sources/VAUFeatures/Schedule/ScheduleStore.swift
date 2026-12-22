@@ -29,7 +29,10 @@ public final class ScheduleStore {
     public private(set) var selectedSemester: SemesterInfo?
     public private(set) var selectedDate: Date
     public private(set) var displayedMonth: Date
-    public private(set) var entries: [ScheduleEntry] = []
+    public private(set) var entries: [ScheduleEntry] = [] {
+        didSet { days = Self.index(entries, calendar: calendar) }
+    }
+    private var days: [Date: Day] = [:]
     private(set) var widgetUpdate: Date?
     public private(set) var staleCachedAt: Date?
     public private(set) var isLoading: Bool = false
@@ -39,6 +42,9 @@ public final class ScheduleStore {
     public private(set) var remindersSyncError: String?
 
     public let calendar: Calendar
+    // Older responses must never replace a more recent swipe or repopulate a reset store.
+    @ObservationIgnored private var loadRevision = 0
+    private(set) var isChangingRange = false
     private var isUsingExplicitSemester: Bool = false
     private var cachedLessons: [ScheduleEntry] = []
     private var cachedExams: [ScheduleEntry] = []
@@ -62,16 +68,20 @@ public final class ScheduleStore {
         platformBridge: any PlatformBridge,
         now: Date = Date()
     ) async {
-        if entries.isEmpty && semesters.isEmpty {
-            isLoading = true
-        }
-        defer { isLoading = false }
+        loadRevision &+= 1
+        let revision = loadRevision
+        isLoading = entries.isEmpty && semesters.isEmpty
+        isRefreshing = false
+        isChangingRange = false
+        defer { if revision == loadRevision { isLoading = false } }
+        let anchor = selectedDate
+        let monthly = viewMode == .month
 
         async let semestersOutcome = capture { try await repository.fetchSemesters() }
         async let lessonsOutcome = capture {
             try await repository.fetchWeeklySchedule(
-                date: selectedDate,
-                isMonthly: viewMode == .month,
+                date: anchor,
+                isMonthly: monthly,
                 language: language
             )
         }
@@ -80,6 +90,7 @@ public final class ScheduleStore {
         let semResult = await semestersOutcome
         let lesResult = await lessonsOutcome
         let exResult = await examsOutcome
+        guard revision == loadRevision else { return }
 
         var staleDates: [Date] = []
         var succeeded = 0
@@ -145,14 +156,17 @@ public final class ScheduleStore {
         isRefresh: Bool = false,
         now: Date = Date()
     ) async {
-        if isRefresh {
-            isRefreshing = true
-        } else if entries.isEmpty {
-            isLoading = true
-        }
+        loadRevision &+= 1
+        let revision = loadRevision
+        let monthly = viewMode == .month
+        isRefreshing = isRefresh
+        isChangingRange = !isRefresh
+        isLoading = false
         defer {
-            isLoading = false
-            isRefreshing = false
+            if revision == loadRevision {
+                isRefreshing = false
+                isChangingRange = false
+            }
         }
 
         let anchorDate = viewMode == .month ? displayedMonth : selectedDate
@@ -164,7 +178,7 @@ public final class ScheduleStore {
             }
             return try await repository.fetchWeeklySchedule(
                 date: anchorDate,
-                isMonthly: viewMode == .month,
+                isMonthly: monthly,
                 language: language
             )
         }
@@ -172,6 +186,7 @@ public final class ScheduleStore {
 
         let lesResult = await lessonsOutcome
         let exResult = await examsOutcome
+        guard revision == loadRevision else { return }
 
         var staleDates: [Date] = []
         var succeeded = 0
@@ -361,6 +376,7 @@ public final class ScheduleStore {
         now: Date = Date()
     ) async {
         selectedSemester = semester
+        let expectedRevision = loadRevision &+ 1
         isUsingExplicitSemester = !semester.isActive
 
         await reloadSchedule(
@@ -373,6 +389,7 @@ public final class ScheduleStore {
             now: now
         )
 
+        guard expectedRevision == loadRevision else { return }
         if !semester.isActive, let firstEntryDate = entries.first?.date {
             selectedDate = calendar.startOfDay(for: firstEntryDate)
             displayedMonth = Self.startOfMonth(for: selectedDate, calendar: calendar)
@@ -449,32 +466,38 @@ public final class ScheduleStore {
         return cells
     }
 
-    public func entries(on date: Date) -> [ScheduleEntry] {
-        entries
-            .filter { calendar.isDate($0.date, inSameDayAs: date) }
-            .sorted { lhs, rhs in
+    struct Day {
+        let entries: [ScheduleEntry]
+        let hasLesson: Bool
+        let hasExam: Bool
+    }
+
+    /// Index once per response. Both calendar modes look up the same local civil days.
+    static func index(_ entries: [ScheduleEntry], calendar: Calendar) -> [Date: Day] {
+        Dictionary(grouping: entries) { calendar.startOfDay(for: $0.date) }.mapValues { group in
+            let sorted = group.sorted { lhs, rhs in
                 if lhs.startPeriod != rhs.startPeriod { return lhs.startPeriod < rhs.startPeriod }
                 if lhs.endPeriod != rhs.endPeriod { return lhs.endPeriod < rhs.endPeriod }
                 if lhs.kind.isExam != rhs.kind.isExam { return lhs.kind.isExam }
                 return lhs.id < rhs.id
             }
+            return Day(entries: sorted, hasLesson: group.contains { !$0.kind.isExam },
+                       hasExam: group.contains { $0.kind.isExam })
+        }
+    }
+
+    public func entries(on date: Date) -> [ScheduleEntry] {
+        days[calendar.startOfDay(for: date)]?.entries ?? []
     }
 
     public func dayIndicators(for date: Date) -> (hasLesson: Bool, hasExam: Bool) {
-        var hasLesson = false
-        var hasExam = false
-        for entry in entries where calendar.isDate(entry.date, inSameDayAs: date) {
-            if entry.kind.isExam {
-                hasExam = true
-            } else {
-                hasLesson = true
-            }
-            if hasLesson && hasExam { break }
-        }
-        return (hasLesson, hasExam)
+        let day = days[calendar.startOfDay(for: date)]
+        return (day?.hasLesson ?? false, day?.hasExam ?? false)
     }
 
     public func reset(referenceDate: Date = Date()) {
+        loadRevision &+= 1
+        isChangingRange = false
         let normalized = calendar.startOfDay(for: referenceDate)
         viewMode = .week
         semesters = []

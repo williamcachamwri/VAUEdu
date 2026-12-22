@@ -26,27 +26,15 @@ public struct ScheduleRootView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                HStack(spacing: 8) {
-                    Text(sessionStore.localized("schedule.title"))
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(palette.primaryInk)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    Button {
-                        isRemindersSheetPresented = true
-                    } label: {
-                        Image(systemName: sessionStore.preferences.studyRemindersEnabled ? "bell.fill" : "bell.slash")
-                            .font(.body)
-                            .foregroundStyle(palette.primaryInk)
-                            .frame(width: 28, height: 32)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel(sessionStore.localized("schedule.reminders_title"))
-                    .accessibilityValue(sessionStore.preferences.studyRemindersEnabled
-                        ? "\(sessionStore.preferences.reminderLeadMinutes) min" : sessionStore.localized("common.no"))
-                }
-                modeAndSemesterControls
+                ScheduleToolbar(
+                    language: sessionStore.language, semester: scheduleStore.selectedSemester?.name,
+                    mode: scheduleStore.viewMode, reminders: sessionStore.preferences.studyRemindersEnabled,
+                    leadMinutes: sessionStore.preferences.reminderLeadMinutes,
+                    showReminders: { isRemindersSheetPresented = true },
+                    showSemesters: { isSemesterSheetPresented = true },
+                    changeMode: changeMode
+                )
+                .disabled(scheduleStore.isLoading)
 
                 if let staleDate = scheduleStore.staleCachedAt {
                     StaleDataBanner(
@@ -78,8 +66,10 @@ public struct ScheduleRootView: View {
                         .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: scheduleStore.viewMode)
                 }
             }
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, VAUSpacing.screenHorizontal)
-            .padding(.top, VAUSpacing.xs)
+            .padding(.top, VAUSpacing.md)
             .padding(.bottom, VAUSpacing.xxl)
         }
         .background(palette.canvas)
@@ -125,171 +115,68 @@ public struct ScheduleRootView: View {
         "\(sessionStore.sessionGeneration)-\(sessionStore.language.rawValue)-\(sessionStore.currentIdentity?.accountID ?? "")"
     }
 
-    private var modeAndSemesterControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                semesterButton.fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 0)
-                modePicker.frame(minWidth: 138, maxWidth: 180)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                semesterButton
-                modePicker
-            }
+    private func changeMode(_ mode: ScheduleStore.ViewMode) {
+        Task {
+            await scheduleStore.setViewMode(
+                mode, repository: sessionStore.activeRepository, language: sessionStore.language,
+                bellSchedule: sessionStore.preferences.fallbackBellSchedule,
+                remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
+                leadMinutes: sessionStore.preferences.reminderLeadMinutes,
+                platformBridge: sessionStore.platformBridge
+            )
         }
     }
 
-    private var semesterButton: some View {
-        Button {
-            isSemesterSheetPresented = true
-        } label: {
-            HStack(spacing: 6) {
-                Text(scheduleStore.selectedSemester?.name ?? sessionStore.localized("schedule.semester_picker"))
-                    .font(.subheadline.weight(.medium))
-                Image(systemName: "chevron.down").font(.caption.bold())
-            }
-            .foregroundStyle(palette.accentBlue)
-            .frame(minHeight: 44)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var modePicker: some View {
-        Picker(sessionStore.localized("schedule.title"), selection: Binding(
-            get: { scheduleStore.viewMode },
-            set: { newMode in
+    private var scheduleContent: some View {
+        SchedulePage(
+            store: scheduleStore, mode: scheduleStore.viewMode,
+            bellSchedule: sessionStore.preferences.fallbackBellSchedule, language: sessionStore.language,
+            select: { date in
                 Task {
-                    await scheduleStore.setViewMode(
-                        newMode,
-                        repository: sessionStore.activeRepository,
-                        language: sessionStore.language,
+                    await scheduleStore.selectDate(
+                        date, repository: sessionStore.activeRepository, language: sessionStore.language,
                         bellSchedule: sessionStore.preferences.fallbackBellSchedule,
                         remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
                         leadMinutes: sessionStore.preferences.reminderLeadMinutes,
                         platformBridge: sessionStore.platformBridge
                     )
                 }
-            }
-        )) {
-            ForEach(ScheduleStore.ViewMode.allCases, id: \.self) { mode in
-                Text(sessionStore.localized(mode == .week ? "schedule.week" : "schedule.month")).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .vauSensoryFeedback(trigger: scheduleStore.viewMode, style: .selection)
+            },
+            shift: shift,
+            today: {
+                Task {
+                    await scheduleStore.jumpToToday(
+                        repository: sessionStore.activeRepository, language: sessionStore.language,
+                        bellSchedule: sessionStore.preferences.fallbackBellSchedule,
+                        remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
+                        leadMinutes: sessionStore.preferences.reminderLeadMinutes,
+                        platformBridge: sessionStore.platformBridge
+                    )
+                }
+            },
+            open: { selectedEntry = $0 },
+            room: { router.openCampusRoom($0) },
+            lms: { router.openPortal(.lms(courseID: $0)) }
+        )
     }
 
-    @ViewBuilder
-    private var scheduleContent: some View {
-        switch scheduleStore.viewMode {
-        case .week:
-            WeekScheduleView(
-                scheduleStore: scheduleStore,
-                bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                language: sessionStore.language,
-                onSelectDate: { date in
-                    Task {
-                        await scheduleStore.selectDate(
-                            date,
-                            repository: sessionStore.activeRepository,
-                            language: sessionStore.language,
-                            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                            platformBridge: sessionStore.platformBridge
-                        )
-                    }
-                },
-                onShiftWeek: { delta in
-                    Task {
-                        await scheduleStore.shiftWeek(
-                            by: delta,
-                            repository: sessionStore.activeRepository,
-                            language: sessionStore.language,
-                            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                            platformBridge: sessionStore.platformBridge
-                        )
-                    }
-                },
-                onJumpToToday: {
-                    Task {
-                        await scheduleStore.jumpToToday(
-                            repository: sessionStore.activeRepository,
-                            language: sessionStore.language,
-                            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                            platformBridge: sessionStore.platformBridge
-                        )
-                    }
-                },
-                onSelectEntry: { entry in
-                    selectedEntry = entry
-                },
-                onOpenRoom: { room in
-                    router.openCampusRoom(room)
-                },
-                onOpenLMS: { courseID in
-                    router.openPortal(.lms(courseID: courseID))
-                }
-            )
-
-        case .month:
-            MonthScheduleView(
-                scheduleStore: scheduleStore,
-                bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                language: sessionStore.language,
-                onSelectDate: { date in
-                    Task {
-                        await scheduleStore.selectDate(
-                            date,
-                            repository: sessionStore.activeRepository,
-                            language: sessionStore.language,
-                            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                            platformBridge: sessionStore.platformBridge
-                        )
-                    }
-                },
-                onShiftMonth: { delta in
-                    Task {
-                        await scheduleStore.shiftMonth(
-                            by: delta,
-                            repository: sessionStore.activeRepository,
-                            language: sessionStore.language,
-                            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                            platformBridge: sessionStore.platformBridge
-                        )
-                    }
-                },
-                onJumpToToday: {
-                    Task {
-                        await scheduleStore.jumpToToday(
-                            repository: sessionStore.activeRepository,
-                            language: sessionStore.language,
-                            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
-                            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
-                            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
-                            platformBridge: sessionStore.platformBridge
-                        )
-                    }
-                },
-                onSelectEntry: { entry in
-                    selectedEntry = entry
-                },
-                onOpenRoom: { room in
-                    router.openCampusRoom(room)
-                },
-                onOpenLMS: { courseID in
-                    router.openPortal(.lms(courseID: courseID))
-                }
-            )
+    private func shift(_ step: Int) {
+        Task {
+            let prefs = sessionStore.preferences
+            switch scheduleStore.viewMode {
+            case .week:
+                await scheduleStore.shiftWeek(
+                    by: step, repository: sessionStore.activeRepository, language: sessionStore.language,
+                    bellSchedule: prefs.fallbackBellSchedule, remindersEnabled: prefs.studyRemindersEnabled,
+                    leadMinutes: prefs.reminderLeadMinutes, platformBridge: sessionStore.platformBridge
+                )
+            case .month:
+                await scheduleStore.shiftMonth(
+                    by: step, repository: sessionStore.activeRepository, language: sessionStore.language,
+                    bellSchedule: prefs.fallbackBellSchedule, remindersEnabled: prefs.studyRemindersEnabled,
+                    leadMinutes: prefs.reminderLeadMinutes, platformBridge: sessionStore.platformBridge
+                )
+            }
         }
     }
 
@@ -506,5 +393,91 @@ public struct ScheduleRootView: View {
             platformBridge: sessionStore.platformBridge,
             isRefresh: isRefresh
         )
+    }
+}
+
+struct ScheduleToolbar: View {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selection
+    let language: AppLanguage
+    let semester: String?
+    let mode: ScheduleStore.ViewMode
+    let reminders: Bool
+    let leadMinutes: Int
+    let showReminders: () -> Void
+    let showSemesters: () -> Void
+    let changeMode: (ScheduleStore.ViewMode) -> Void
+
+    private func text(_ key: String) -> String { L10n.string(key, language: language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Text(text("tab.schedule"))
+                    .vauTextStyle(.displayLarge)
+                    .foregroundStyle(palette.primaryInk)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button(action: showReminders) {
+                    Image(systemName: reminders ? "bell.fill" : "bell.slash")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(palette.primaryInk)
+                        .frame(width: 44, height: 44)
+                        .background(palette.surface, in: Circle())
+                }
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(text("schedule.reminders_title"))
+                .accessibilityValue(reminders
+                    ? L10n.string("schedule.reminders_lead", language: language, arguments: ["minutes": "\(leadMinutes)"])
+                    : text("common.no"))
+            }
+            let layout = type >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                Button(action: showSemesters) {
+                    HStack(spacing: 6) {
+                        Text(semester ?? text("schedule.semester_picker"))
+                            .font(.subheadline.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.obsidianPressable)
+                HStack(spacing: 0) {
+                    ForEach(ScheduleStore.ViewMode.allCases, id: \.self) { option in
+                        let active = mode == option
+                        Button {
+                            if !active { changeMode(option) }
+                        } label: {
+                            Text(text(option == .week ? "schedule.week" : "schedule.month"))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(active ? palette.canvas : palette.secondaryInk)
+                                .padding(.horizontal, 10)
+                                .frame(minWidth: 65, minHeight: 36)
+                                .background {
+                                    if active {
+                                        Capsule().fill(palette.primaryInk)
+                                            .matchedGeometryEffect(id: "scope", in: selection)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 4)
+                .background(palette.surface, in: Capsule())
+                .animation(reduceMotion ? nil : VAUAnimation.snappy, value: mode)
+            }
+        }
     }
 }
