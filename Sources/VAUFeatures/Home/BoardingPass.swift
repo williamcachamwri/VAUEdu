@@ -116,6 +116,31 @@ struct AirframePrint: View {
     }
 }
 
+private struct PassCompassEmblem: View {
+    let diameter: CGFloat
+    let span: CGFloat
+    var aligned: Bool = true
+    var animate: Bool = false
+
+    var body: some View {
+        ZStack {
+            ForEach([0.81, 1.08], id: \.self) { scale in
+                Circle()
+                    .stroke(.white.opacity(0.22), lineWidth: 0.55)
+                    .frame(width: diameter * scale, height: diameter * scale)
+            }
+            Circle()
+                .stroke(.white.opacity(0.46), style: StrokeStyle(lineWidth: 4, dash: [0.7, 5.4]))
+                .frame(width: diameter * 1.02, height: diameter * 1.02)
+            AirframePrint()
+                .frame(width: span, height: span)
+                .rotationEffect(.degrees(aligned || !animate ? 36 : 26))
+                .offset(x: aligned || !animate ? 0 : -8, y: aligned || !animate ? 0 : 11)
+                .animation(animate ? .smooth(duration: 0.62) : nil, value: aligned)
+        }
+    }
+}
+
 struct PassMasthead: View {
     let language: AppLanguage
     var compact = false
@@ -140,19 +165,12 @@ struct PassMasthead: View {
                 let diameter = compact ? 72.0 : min(161.0, proxy.size.width * 0.47)
                 let span = compact ? 44.0 : min(130.0, diameter)
                 let y = proxy.size.height * 0.5
-                ZStack {
-                    ForEach([0.81, 1.08], id: \.self) { scale in
-                        Circle().stroke(.white.opacity(0.22), lineWidth: 0.55)
-                            .frame(width: diameter * scale, height: diameter * scale)
-                    }
-                    Circle()
-                        .stroke(.white.opacity(0.46), style: StrokeStyle(lineWidth: 4, dash: [0.7, 5.4]))
-                        .frame(width: diameter * 1.02, height: diameter * 1.02)
-                    AirframePrint().frame(width: span, height: span)
-                        .rotationEffect(.degrees(aligned || reduceMotion || compact ? 36 : 26))
-                        .offset(x: aligned || reduceMotion || compact ? 0 : -8, y: aligned || reduceMotion || compact ? 0 : 11)
-                        .animation(reduceMotion || compact ? nil : .smooth(duration: 0.62), value: aligned)
-                }
+                PassCompassEmblem(
+                    diameter: diameter,
+                    span: span,
+                    aligned: aligned,
+                    animate: !reduceMotion && !compact
+                )
                 .position(x: center, y: y)
             }
         }
@@ -222,26 +240,17 @@ struct CompactBoardingPass: View {
                 .padding(.horizontal, 13)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                ZStack {
-                    ForEach([0.78, 1.08], id: \.self) { scale in
-                        Circle()
-                            .stroke(.white.opacity(0.2), lineWidth: 0.55)
-                            .frame(width: 56 * scale, height: 56 * scale)
+                PassCompassEmblem(diameter: 72, span: 44)
+                    .frame(width: stubWidth, height: 40)
+                    .clipped()
+                    .overlay(alignment: .leading) {
+                        Path { p in
+                            p.move(to: CGPoint(x: 0, y: 10))
+                            p.addLine(to: CGPoint(x: 0, y: 38))
+                        }
+                        .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .frame(width: 1)
                     }
-                    AirframePrint()
-                        .frame(width: 34, height: 34)
-                        .rotationEffect(.degrees(36))
-                }
-                .frame(width: stubWidth, height: 40)
-                .clipped()
-                .overlay(alignment: .leading) {
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: 10))
-                        p.addLine(to: CGPoint(x: 0, y: 38))
-                    }
-                    .stroke(.white.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .frame(width: 1)
-                }
             }
             .frame(height: 40)
             .background(PassPrint.blue)
