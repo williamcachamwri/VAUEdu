@@ -3,23 +3,24 @@ options:
   bundleIdPrefix: com.vinhkhang
   deploymentTarget:
     iOS: "26.0"
-  createIntermediateGroups: true
 
 packages:
   VAU:
-    path: ..
+    path: .
 
 targets:
   VAUEdu:
     type: application
     platform: iOS
     sources:
+      - path: Bridges
+      - path: Map3D
+      - path: Reader
       - path: "."
-        excludes:
-          - "project.yml"
-          - "LocalSecrets.xcconfig"
-          - "Info.plist"
-          - "*.xcodeproj"
+        group: ""
+        includes:
+          - "VAUEduApp.swift"
+          - "Assets.xcassets"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vinhkhang.vau.edu
