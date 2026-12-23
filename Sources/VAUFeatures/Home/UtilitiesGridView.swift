@@ -103,52 +103,112 @@ public struct UtilitiesGridView: View {
 
     @State private var tap = 0
 
-    private func tint(_ item: UtilityItem) -> Color {
-        switch item.id {
-        case "attendance": .green
-        case "tuition": .indigo
-        case "campus-map": .teal
-        case "library": .orange
-        case "training-days": .pink
-        case "portals": palette.primaryInk
-        default: palette.accentBlue
+    public var body: some View {
+        let columns = textSize >= .xxLarge || items.count < 2 ? 1 : 2
+        let rows = (items.count + columns - 1) / columns
+        if !items.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(0..<rows, id: \.self) { row in
+                    let start = row * columns
+                    let end = min(start + columns, items.count)
+                    HStack(spacing: columns == 2 ? 12 : 0) {
+                        ForEach(items[start..<end]) { item in
+                            shortcut(item)
+                        }
+                        if end - start < columns {
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                        }
+                    }
+                    if row < rows - 1 {
+                        HStack(spacing: 36) {
+                            ForEach(0..<columns, id: \.self) { _ in
+                                ObsidianDivider()
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+            .background(palette.surface, in: .rect(cornerRadius: 22))
+            .overlay {
+                if columns == 2 { UtilitySeam() }
+            }
+            .vauSensoryFeedback(trigger: tap, style: .selection)
         }
     }
 
-    public var body: some View {
-        let count = textSize.isAccessibilitySize ? 2 : 4
-        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: count)
-        LazyVGrid(columns: columns, alignment: .center, spacing: 18) {
-            ForEach(items) { item in
-                Button {
-                    tap += 1
-                    onSelect(item.route)
-                } label: {
-                    VStack(spacing: 8) {
-                        Image(systemName: item.systemImage)
-                            .font(.system(size: 23, weight: .medium))
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(tint(item))
-                            .frame(width: 54, height: 54)
-                            #if os(iOS)
-                            .glassEffect(.regular.tint(tint(item).opacity(0.09)).interactive(),
-                                         in: .rect(cornerRadius: 18))
-                            #else
-                            .background(tint(item).opacity(0.12), in: .rect(cornerRadius: 18))
-                            #endif
-                            .accessibilityHidden(true)
-                        Text(L10n.string(item.titleKey, language: language))
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(palette.primaryInk)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 94, alignment: .top)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+    private func shortcut(_ item: UtilityItem) -> some View {
+        Button {
+            tap += 1
+            onSelect(item.route)
+        } label: {
+            HStack(spacing: 10) {
+                UtilityMark(item: item)
+                    .frame(width: 27, height: 27)
+                    .accessibilityHidden(true)
+                Text(L10n.string(item.titleKey, language: language))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.primaryInk)
+                    .allowsTightening(true)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(UtilityPress())
+        .accessibilityIdentifier("home.utility.\(item.id)")
+    }
+}
+
+private struct UtilityPress: ButtonStyle {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(palette.subtleBlueFill)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+                    .opacity(configuration.isPressed ? 1 : 0)
+            }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
+            .animation(reduceMotion ? nil : VAUAnimation.press, value: configuration.isPressed)
+    }
+}
+
+private struct UtilitySeam: View {
+    @Environment(\.vauPalette) private var palette
+
+    var body: some View {
+        let cutout = palette.canvas
+        let line = palette.secondaryInk.opacity(0.38)
+        Canvas { context, size in
+            let x = size.width / 2
+            var path = Path()
+            path.move(to: CGPoint(x: x, y: 12))
+            path.addLine(to: CGPoint(x: x, y: size.height - 12))
+            context.stroke(path, with: .color(line), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            for y in [CGFloat.zero, size.height] {
+                context.fill(Path(ellipseIn: CGRect(x: x - 7, y: y - 7, width: 14, height: 14)),
+                             with: .color(cutout))
             }
         }
-        .vauSensoryFeedback(trigger: tap, style: .selection)
+        .overlay {
+            Image(systemName: "airplane")
+                .font(.system(size: 15, weight: .medium))
+                .rotationEffect(.degrees(-90))
+                .foregroundStyle(palette.secondaryInk)
+                .frame(width: 20, height: 30)
+                .background(palette.surface)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
