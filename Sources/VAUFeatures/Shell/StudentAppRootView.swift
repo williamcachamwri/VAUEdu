@@ -48,7 +48,7 @@ public struct StudentAppRootView<
 
         self._gradesStore = State(initialValue: GradesStore(repository: repository))
         self._disciplineFeed = State(initialValue: DisciplineResultsFeed(
-            environment: sessionStore.environment, platformBridge: sessionStore.platformBridge
+            endpoints: .init(portal: sessionStore.portalWeb)
         ))
         self._attendanceStore = State(initialValue: AttendanceStore(repository: repository))
         self._surveysStore = State(initialValue: SurveyStore(repository: repository))
@@ -173,10 +173,13 @@ public struct StudentAppRootView<
             )
 
         case .tuition:
-            TuitionExtensionView(
-                store: tuitionStore,
+            TuitionBillingView(
+                repository: sessionStore.activeRepository,
+                extensions: tuitionStore,
+                bridge: sessionStore.platformBridge,
                 language: sessionStore.language
             )
+            .id(ObjectIdentifier(tuitionStore))
 
         case .news:
             NewsFeedView(
@@ -372,7 +375,7 @@ public struct StudentAppRootView<
 
         gradesStore = GradesStore(repository: repository)
         disciplineFeed = DisciplineResultsFeed(
-            environment: sessionStore.environment, platformBridge: sessionStore.platformBridge
+            endpoints: .init(portal: sessionStore.portalWeb)
         )
         attendanceStore = AttendanceStore(repository: repository)
         surveysStore = SurveyStore(repository: repository)
