@@ -17,6 +17,7 @@ public struct StudentAppRootView<
     private let webPortalContent: (URL, WebPortalDestination, ExternalPortalState) -> WebPortalContent
 
     @State private var gradesStore: GradesStore
+    @State private var disciplineFeed: DisciplineResultsFeed
     @State private var attendanceStore: AttendanceStore
     @State private var surveysStore: SurveyStore
     @State private var tuitionStore: TuitionStore
@@ -46,6 +47,9 @@ public struct StudentAppRootView<
         let studentCode = sessionStore.currentIdentity?.studentCode
 
         self._gradesStore = State(initialValue: GradesStore(repository: repository))
+        self._disciplineFeed = State(initialValue: DisciplineResultsFeed(
+            environment: sessionStore.environment, platformBridge: sessionStore.platformBridge
+        ))
         self._attendanceStore = State(initialValue: AttendanceStore(repository: repository))
         self._surveysStore = State(initialValue: SurveyStore(repository: repository))
         self._tuitionStore = State(
@@ -99,6 +103,8 @@ public struct StudentAppRootView<
                 }
             }
         )
+        .environment(gradesStore)
+        .environment(disciplineFeed)
         .onChange(of: sessionIdentity) { _, _ in
             rebuildFeatureStores()
         }
@@ -161,8 +167,7 @@ public struct StudentAppRootView<
 
         case .disciplineResults:
             DisciplineResultsView(
-                environment: sessionStore.environment,
-                platformBridge: sessionStore.platformBridge,
+                feed: disciplineFeed,
                 language: sessionStore.language,
                 pdfContent: pdfReaderContent
             )
@@ -366,6 +371,9 @@ public struct StudentAppRootView<
         let studentCode = sessionStore.currentIdentity?.studentCode
 
         gradesStore = GradesStore(repository: repository)
+        disciplineFeed = DisciplineResultsFeed(
+            environment: sessionStore.environment, platformBridge: sessionStore.platformBridge
+        )
         attendanceStore = AttendanceStore(repository: repository)
         surveysStore = SurveyStore(repository: repository)
         tuitionStore = TuitionStore(repository: repository, studentCode: studentCode)

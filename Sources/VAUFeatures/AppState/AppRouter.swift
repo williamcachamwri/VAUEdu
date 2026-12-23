@@ -5,6 +5,7 @@ import VAUCore
 @Observable
 public final class AppRouter {
     public var selectedTab: AppTab
+    private(set) var homeScoreSource: AppRoute?
     public var homePath: [AppRoute] = []
     public var schedulePath: [AppRoute] = []
     public var personalPath: [AppRoute] = []
@@ -29,11 +30,17 @@ public final class AppRouter {
         switch tab {
         case .home:
             homePath = path
+            if path.isEmpty { homeScoreSource = nil }
         case .schedule:
             schedulePath = path
         case .personal:
             personalPath = path
         }
+    }
+
+    func openHomeScore(_ score: HomeScore) {
+        homeScoreSource = score.route
+        openRoute(score.route, in: .home)
     }
 
     public func openRoute(_ route: AppRoute, in tab: AppTab? = nil) {
@@ -80,6 +87,7 @@ public final class AppRouter {
 
     public func resetAll() {
         homePath = []
+        homeScoreSource = nil
         schedulePath = []
         personalPath = []
         presentedSheet = nil

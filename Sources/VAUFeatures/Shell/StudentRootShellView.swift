@@ -16,6 +16,7 @@ public struct StudentRootShellView<
     InboxView: View
 >: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var scoreTransition
     @State private var returnedFromSession = false
     @State private var showingLaunch: Bool
     @State private var homeStore: HomeStore
@@ -252,7 +253,16 @@ public struct StudentRootShellView<
                 )) {
                     tabRoot(tab)
                         .navigationDestination(for: AppRoute.self) { route in
-                            resolvedDestination(for: route)
+                            let destination = resolvedDestination(for: route)
+                            #if os(iOS)
+                            if tab == .home, router.homeScoreSource == route, !reduceMotion {
+                                destination.navigationTransition(.zoom(sourceID: route, in: scoreTransition))
+                            } else {
+                                destination
+                            }
+                            #else
+                            destination
+                            #endif
                         }
                 }
                 .tabItem {
@@ -275,7 +285,8 @@ public struct StudentRootShellView<
     private func tabRoot(_ tab: AppTab) -> some View {
         switch tab {
         case .home:
-            HomeView(sessionStore: sessionStore, router: router, homeStore: homeStore)
+            HomeView(sessionStore: sessionStore, router: router, homeStore: homeStore,
+                     scoreTransition: scoreTransition)
         case .schedule:
             ScheduleRootView(sessionStore: sessionStore, router: router, scheduleStore: scheduleStore)
         case .personal:

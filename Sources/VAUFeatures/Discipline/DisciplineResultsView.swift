@@ -29,7 +29,8 @@ public final class DisciplineStore {
         case failed(String)
     }
 
-    private let endpoints: DisciplineEndpoints
+    private let feed: DisciplineResultsFeed
+    private var endpoints: DisciplineEndpoints { feed.endpoints }
 
     public private(set) var state: LoadState = .idle
     public private(set) var isRefreshing = false
@@ -43,7 +44,15 @@ public final class DisciplineStore {
     public var selectedTab: DisciplineTab = .results
 
     public init(endpoints: DisciplineEndpoints) {
-        self.endpoints = endpoints
+        self.feed = DisciplineResultsFeed(endpoints: endpoints)
+    }
+
+    init(feed: DisciplineResultsFeed) {
+        self.feed = feed
+        if let recent = feed.recentResults {
+            results = recent
+            appeals = mergeAppeals(primary: [], from: recent)
+        }
     }
 
     public var latestResult: DisciplineResultItem? {
@@ -68,7 +77,7 @@ public final class DisciplineStore {
         defer { isRefreshing = false }
 
         do {
-            async let resultsTask = endpoints.fetchMyResults()
+            async let resultsTask = feed.load(force: force)
             async let tasksTask = fetchTasksBestEffort()
             async let appealsTask = fetchAppealsBestEffort()
 
@@ -278,13 +287,20 @@ public struct DisciplineResultsView<PDFContent: View>: View {
         language: AppLanguage = .vi,
         @ViewBuilder pdfContent: @escaping (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
     ) {
-        let endpoints = DisciplineEndpoints(
-            environment: environment,
-            cookieProvider: { force in
-                try await platformBridge.acquirePortalCookieHeader(for: .portalWeb, forceRefresh: force)
-            }
+        self.init(
+            feed: DisciplineResultsFeed(environment: environment, platformBridge: platformBridge),
+            language: language, pdfContent: pdfContent
         )
-        self._store = State(initialValue: DisciplineStore(endpoints: endpoints))
+    }
+
+    init(
+        feed: DisciplineResultsFeed,
+        language: AppLanguage,
+        @ViewBuilder pdfContent: @escaping (LibraryPDFReaderContext, Binding<Int>, ReaderTheme) -> PDFContent
+    ) {
+        let store = DisciplineStore(feed: feed)
+        self._store = State(initialValue: store)
+        self._hasAppeared = State(initialValue: !store.results.isEmpty)
         self.language = language
         self.pdfContent = pdfContent
     }
@@ -530,7 +546,11 @@ public struct DisciplineResultsView<PDFContent: View>: View {
     private var contentBody: some View {
         switch store.state {
         case .idle, .loading:
-            loadingSkeleton
+            if store.selectedTab == .results && !store.results.isEmpty {
+                resultsTabBody
+            } else {
+                loadingSkeleton
+            }
         case let .failed(message):
             VAUErrorRetryView(
                 title: L10n.string("common.error", language: language),
@@ -695,7 +715,7 @@ public struct DisciplineResultsView<PDFContent: View>: View {
     }
 }
 
-private enum DisciplineTone {
+enum DisciplineTone {
     static func forRank(code: String?, score: Double) -> StatusPillTone {
         switch (code ?? "").uppercased() {
         case "XUAT_SAC", "XS": return .success

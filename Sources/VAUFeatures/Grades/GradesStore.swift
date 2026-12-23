@@ -21,6 +21,9 @@ public final class GradesStore {
 
     private let repository: any StudentDataRepository
 
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    private(set) var refreshFailed = false
+
     public private(set) var loadState: LoadState = .idle
     public private(set) var transcriptEnvelope: CacheEnvelope<AcademicTranscript>?
     public private(set) var whatIfCourses: [WhatIfCourse] = []
@@ -83,18 +86,28 @@ public final class GradesStore {
     }
 
     public func load(forceRefresh: Bool = false) async {
-        if !forceRefresh, let transcript, !transcript.semesters.isEmpty {
-            return
+        if let pending { return await pending.value }
+        if !forceRefresh, !refreshFailed, let transcript, !transcript.semesters.isEmpty { return }
+        let request = Task {
+            defer { pending = nil }
+            await fetchTranscript()
         }
+        pending = request
+        await request.value
+    }
+
+    private func fetchTranscript() async {
         if transcript == nil {
             loadState = .loading
         }
 
         do {
             let envelope = try await repository.fetchAcademicTranscript()
+            refreshFailed = false
             transcriptEnvelope = envelope
             loadState = .loaded
         } catch {
+            refreshFailed = true
             Self.logger.error(
                 "Failed to load academic transcript: \(error.localizedDescription, privacy: .public)"
             )

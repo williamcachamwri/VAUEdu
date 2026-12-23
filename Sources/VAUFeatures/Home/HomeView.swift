@@ -5,6 +5,9 @@ import VAUDesignSystem
 public struct HomeView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(GradesStore.self) private var grades: GradesStore?
+    @Environment(DisciplineResultsFeed.self) private var conduct: DisciplineResultsFeed?
+    private let scoreTransition: Namespace.ID?
     private enum PassFace: Identifiable {
         case front, qr
         var id: Self { self }
@@ -20,11 +23,13 @@ public struct HomeView: View {
     public init(
         sessionStore: AppSessionStore,
         router: AppRouter,
-        homeStore: HomeStore
+        homeStore: HomeStore,
+        scoreTransition: Namespace.ID? = nil
     ) {
         self.sessionStore = sessionStore
         self.router = router
         self.homeStore = homeStore
+        self.scoreTransition = scoreTransition
         // A previously loaded tab must not hide its content while revalidating.
         self._hasAppeared = State(initialValue: homeStore.lastUpdatedAt != nil)
     }
@@ -72,16 +77,22 @@ public struct HomeView: View {
                     liveClassSection
                         .vauEntrance(visible: hasAppeared, index: 1)
 
-                    if homeStore.pendingSurveysCount > 0 {
-                        pendingSurveyCallout
+                    if let grades, let conduct {
+                        HomeScores(grades: grades, conduct: conduct, language: sessionStore.language,
+                                   visible: hasAppeared, transition: scoreTransition, onSelect: router.openHomeScore)
                             .vauEntrance(visible: hasAppeared, index: 2)
                     }
 
+                    if homeStore.pendingSurveysCount > 0 {
+                        pendingSurveyCallout
+                            .vauEntrance(visible: hasAppeared, index: 3)
+                    }
+
                     utilitiesSection
-                        .vauEntrance(visible: hasAppeared, index: 2)
+                        .vauEntrance(visible: hasAppeared, index: 4)
 
                     latestNoticesSection
-                        .vauEntrance(visible: hasAppeared, index: 3)
+                        .vauEntrance(visible: hasAppeared, index: 5)
                 }
             }
             .padding(.horizontal, VAUSpacing.screenHorizontal)
@@ -432,6 +443,7 @@ public struct HomeView: View {
     }
 
     private func reloadHome(isRefresh: Bool) async {
+        async let scores: Void = refreshScores(ifRequested: isRefresh)
         await homeStore.load(
             repository: sessionStore.activeRepository,
             language: sessionStore.language,
@@ -443,6 +455,14 @@ public struct HomeView: View {
         if !noticeIDs.isEmpty {
             await sessionStore.refreshUnreadNoticeCount(articleIDs: noticeIDs)
         }
+        await scores
+    }
+
+    private func refreshScores(ifRequested requested: Bool) async {
+        guard requested, let grades, let conduct else { return }
+        async let transcript: Void = grades.load(forceRefresh: true)
+        _ = try? await conduct.load(force: true)
+        await transcript
     }
 
     private func shortGreetingName(from fullName: String) -> String {
