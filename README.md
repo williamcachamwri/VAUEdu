@@ -80,7 +80,8 @@ Every student workflow speaks directly to VAU's production backends in native Sw
 
 | Feature | Host | Integration |
 | --- | --- | --- |
-| Core Student BFF (Profile, Timetable, Grades, Attendance, Tuition, News, Surveys) | `portal.vau.edu.vn` | Keycloak OIDC + PKCE, Bearer JWT, single-flight refresh, offline `LocalCacheStore`, batch survey submission |
+| Core Student BFF (Profile, Timetable, Grades, Attendance, News, Surveys) | `portal.vau.edu.vn` | Keycloak OIDC + PKCE, Bearer JWT, single-flight refresh, offline `LocalCacheStore`, batch survey submission |
+| Tuition (Học phí) | `portal.vau.edu.vn/bff/v1` | Shares the portal web session with Conduct for installment plans, extensions, debt lookup and transaction history. Reads can refresh once on HTTP 401. Payment and extension writes are never replayed automatically. |
 | Conduct Results & Appeals (Kết quả rèn luyện) | `portal.vau.edu.vn/bff/sams/v1` | PKCE `vaa-portal-web` session, 5-tier conduct scorecard, PDF export, self-evaluation, appeals & evidence upload |
 | Digital Library & PDF Reader | `lib.vau.edu.vn` | Direct HTTP SSO cookie exchange, streaming downloads to 1 GB LRU disk cache, memory-mapped `PDFKit` reader |
 | Exam Portal (VAA Exam) | `thi.vau.edu.vn` / `thi-api.vau.edu.vn` | PKCE `vaa-exam-web` SSO callback, live schedules, scores, and room deep-links |
