@@ -1,4 +1,5 @@
 import Foundation
+import os
 import VAUCore
 
 public enum TuitionEndpointError: Error, LocalizedError, Equatable, Sendable {
@@ -26,15 +27,35 @@ public struct TuitionEndpoints: Sendable {
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
     )
 
+    // Shared by copies within a single authenticated repository, reset on a successful read.
+    // Remember a successful negotiation for the extension endpoint only.
+    // Payment, debt and history requests keep their portal web session.
+    private let mobileExtension = OSAllocatedUnfairLock(initialState: false)
+    private static let logger = Logger(subsystem: "com.vinhkhang.vau.edu", category: "TuitionExtension")
+    private let overviewRejected = OSAllocatedUnfairLock(initialState: false)
+    var isOverviewRejected: Bool { overviewRejected.withLock { $0 } }
+
     public let environment: AppEnvironment
     public let client: AuthenticatedHTTPClient
+    private let portalWeb: PortalWebClient?
 
     public init(
         environment: AppEnvironment = .production,
-        client: AuthenticatedHTTPClient
+        client: AuthenticatedHTTPClient,
+        portalWeb: PortalWebClient? = nil
     ) {
         self.environment = environment
         self.client = client
+        self.portalWeb = portalWeb
+    }
+
+    func executeTuition(_ request: HTTPRequest, refreshOnUnauthorized: Bool) async throws -> HTTPResponse {
+        let mayRetry = request.method == .get && refreshOnUnauthorized
+        if let portalWeb {
+            return try await portalWeb.execute(request, retryUnauthorized: mayRetry)
+        }
+        // Repository configurations without a web bridge keep their mobile transport.
+        return try await client.execute(request, refreshOnUnauthorized: mayRetry)
     }
 
     public func fetchOverview(
@@ -42,20 +63,72 @@ public struct TuitionEndpoints: Sendable {
         semesterID: Int
     ) async throws -> TuitionOverview {
         let path = try extensionPath(forStudentCode: studentCode)
-        let request = try HTTPRequest.make(
+        var request = try HTTPRequest.make(
             baseURL: environment.portalBaseURL,
             path: path,
             queryItems: [URLQueryItem(name: "semesterId", value: "\(semesterID)")],
-            headers: ["Accept": "application/json"]
+            headers: ["Accept": "application/json"],
+            followRedirects: false
         )
 
-        let response = try await client.execute(request)
-        let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        request.handleCookies = false
+        let canRefresh = !isOverviewRejected
+        var mobile = portalWeb == nil || mobileExtension.withLock { $0 }
+        do {
+            let response: HTTPResponse
+            if let portalWeb, !mobile {
+                do {
+                    response = try await portalWeb.execute(
+                        request, retryUnauthorized: canRefresh, recognizeBearerChallenge: true
+                    )
+                } catch is PortalWebClient.BearerChallenge {
+                    try Task.checkCancellation()
+                    Self.logger.notice("Tuition extension GET requested Bearer authentication")
+                    // Use the standard app client for this exact URL only. Never
+                    // combine the two sessions or automatically replay a write.
+                    mobile = true
+                    response = try await client.execute(request, refreshOnUnauthorized: false)
+                }
+            } else {
+                response = try await client.execute(request, refreshOnUnauthorized: canRefresh)
+            }
+            let overview = try decodeOverview(response, studentCode: studentCode, semesterID: semesterID)
+            let usedMobile = mobile
+            mobileExtension.withLock { $0 = usedMobile }
+            overviewRejected.withLock { $0 = false }
+            return overview
+        } catch {
+            if Self.isAccessDenial(error) {
+                overviewRejected.withLock { $0 = true }
+                let transport = mobile ? "app" : "portal"
+                Self.logger.notice("Tuition extension GET denied, transport=\(transport, privacy: .public)")
+            }
+            throw error
+        }
+    }
+
+    private func decodeOverview(_ response: HTTPResponse, studentCode: String, semesterID: Int) throws -> TuitionOverview {
+        var (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
+        if let outer = payload as? [String: Any], outer["courseSections"] == nil,
+           outer["items"] == nil, outer["data"] != nil {
+            (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(
+                from: JSONSerialization.data(withJSONObject: outer)
+            )
+        }
         guard let dict = payload as? [String: Any] else {
             throw BFFDecodeError.decodingFailed("Expected object for tuition overview")
         }
-
-        let sectionObjects = JSONExtract.objectArray(dict, keys: ["courseSections", "items"]) ?? []
+        let code = studentCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let returned = JSONExtract.string(dict, keys: ["studentCode"]),
+           returned.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(code) != .orderedSame {
+            throw BFFDecodeError.decodingFailed("Tuition account mismatch")
+        }
+        let total = JSONExtract.int(dict, keys: ["totalCourseSections"])
+        let items = JSONExtract.objectArray(dict, keys: ["courseSections", "items"])
+        guard items != nil || (total == 0 && dict["courseSections"] == nil && dict["items"] == nil) else {
+            throw BFFDecodeError.decodingFailed("Missing tuition course list")
+        }
+        let sectionObjects = items ?? []
         let sections = sectionObjects.enumerated().map { index, item in
             let code = JSONExtract.string(item, keys: ["courseSectionCode"]) ?? ""
             return TuitionSectionItem(
@@ -73,12 +146,12 @@ public struct TuitionEndpoints: Sendable {
         }
 
         return TuitionOverview(
-            studentCode: JSONExtract.string(dict, keys: ["studentCode"]) ?? studentCode.trimmingCharacters(in: .whitespacesAndNewlines),
+            studentCode: code,
             externalTermID: JSONExtract.int(dict, keys: ["externalTermId"]) ?? semesterID,
             semesterID: JSONExtract.string(dict, keys: ["semesterId"]) ?? "\(semesterID)",
             semesterName: JSONExtract.string(dict, keys: ["semesterName"]) ?? "",
             hasTuitionExtension: JSONExtract.bool(dict, keys: ["hasTuitionExtension"]) ?? sections.contains(where: \.hasTuitionExtension),
-            totalCourseSections: JSONExtract.int(dict, keys: ["totalCourseSections"]) ?? sections.count,
+            totalCourseSections: total ?? sections.count,
             extendedCourseSectionCount: JSONExtract.int(dict, keys: ["extendedCourseSectionCount"]) ?? sections.filter(\.hasTuitionExtension).count,
             hasPaidAllTuition: JSONExtract.bool(dict, keys: ["hasPaidAllTuition"]) ?? sections.allSatisfy(\.isPaid),
             paidCourseSectionCount: JSONExtract.int(dict, keys: ["paidCourseSectionCount"]) ?? sections.filter(\.isPaid).count,
@@ -104,7 +177,7 @@ public struct TuitionEndpoints: Sendable {
             }
         )
         let encodedBody = try HTTPRequest.jsonBody(wireBody)
-        let request = try HTTPRequest.make(
+        var request = try HTTPRequest.make(
             baseURL: environment.portalBaseURL,
             path: path,
             method: .put,
@@ -112,10 +185,18 @@ public struct TuitionEndpoints: Sendable {
                 "Content-Type": "application/json",
                 "Accept": "application/json",
             ],
-            body: encodedBody
+            body: encodedBody,
+            followRedirects: false
         )
 
-        let response = try await client.execute(request)
+        // An extension is a user action. Do not automatically replay it on rejection.
+        request.handleCookies = false
+        let response: HTTPResponse
+        if mobileExtension.withLock({ $0 }) {
+            response = try await client.execute(request, refreshOnUnauthorized: false)
+        } else {
+            response = try await executeTuition(request, refreshOnUnauthorized: false)
+        }
         let (payload, _) = try BFFEnvelopeDecoder.unwrapPayloadObject(from: response.body)
         guard let dict = payload as? [String: Any] else {
             throw BFFDecodeError.decodingFailed("Expected object for tuition update result")
@@ -132,10 +213,18 @@ public struct TuitionEndpoints: Sendable {
 
     private func extensionPath(forStudentCode raw: String) throws -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !trimmed.isEmpty, trimmed != "--" else {
             throw TuitionEndpointError.emptyStudentCode
         }
         let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: Self.pathSegmentAllowed) ?? trimmed
         return "/bff/v1/integrations/students/by-code/\(encoded)/tuition-extension"
+    }
+
+    public static func isAccessDenial(_ error: Error) -> Bool {
+        switch error {
+        case HTTPError.httpStatus(let code, _, _): code == 401 || code == 403
+        case BFFDecodeError.serverRejected(let code, _): code == 401 || code == 403
+        default: false
+        }
     }
 }

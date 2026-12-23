@@ -15,6 +15,7 @@ public final class AppSessionStore {
 
     public let environment: AppEnvironment
     public let platformBridge: any PlatformBridge
+    let portalWeb: PortalWebClient
     public let sessionVault: SessionVault
     public let preferencesStore: UserPreferencesStore
     public let cacheStore: LocalCacheStore
@@ -81,12 +82,15 @@ public final class AppSessionStore {
         self.cacheStore = cacheStore
         self.httpClient = httpClient
         self.oidcEndpoints = OIDCEndpoints(environment: environment, client: httpClient)
+        let portalWeb = PortalWebClient(environment: environment, client: httpClient, platformBridge: platformBridge)
+        self.portalWeb = portalWeb
         self.liveRepositoryFactory = liveRepositoryFactory ?? { authClient, publicClient, cache in
             LiveStudentRepository(
                 environment: environment,
                 authenticatedClient: authClient,
                 publicClient: publicClient,
                 cacheStore: cache,
+                portalWeb: portalWeb,
                 libraryCookieProvider: { forceRefresh in
                     try await platformBridge.acquireLibraryWebCookieHeader(forceRefresh: forceRefresh)
                 }

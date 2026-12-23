@@ -28,6 +28,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         publicClient: HTTPClient = HTTPClient(),
         cacheStore: LocalCacheStore = LocalCacheStore(),
         pdfDiskCache: LibraryPDFDiskCache = LibraryPDFDiskCache(),
+        portalWeb: PortalWebClient? = nil,
         libraryCookieProvider: LibraryEndpoints.LibraryCookieProvider? = nil
     ) {
         self.environment = environment
@@ -37,7 +38,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         self.scheduleEndpoints = ScheduleEndpoints(environment: environment, client: authenticatedClient)
         self.gradeEndpoints = GradeEndpoints(environment: environment, client: authenticatedClient)
         self.attendanceEndpoints = AttendanceEndpoints(environment: environment, client: authenticatedClient)
-        self.tuitionEndpoints = TuitionEndpoints(environment: environment, client: authenticatedClient)
+        self.tuitionEndpoints = TuitionEndpoints(environment: environment, client: authenticatedClient, portalWeb: portalWeb)
         self.newsEndpoints = NewsEndpoints(
             environment: environment,
             client: authenticatedClient,
@@ -154,7 +155,10 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
         semesterID: Int
     ) async throws -> CacheEnvelope<TuitionOverview> {
         let code = studentCode.trimmingCharacters(in: .whitespacesAndNewlines)
-        return try await fetchWithCacheFallback(cacheKey: "tuition.\(code).\(semesterID)") {
+        return try await fetchWithCacheFallback(
+            cacheKey: "tuition.\(code).\(semesterID)",
+            allowCachedValue: { !tuitionEndpoints.isOverviewRejected && !TuitionEndpoints.isAccessDenial($0) }
+        ) {
             try await tuitionEndpoints.fetchOverview(studentCode: code, semesterID: semesterID)
         }
     }
@@ -302,6 +306,7 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
 
     private func fetchWithCacheFallback<Value: Codable & Sendable>(
         cacheKey: String,
+        allowCachedValue: (Error) -> Bool = { _ in true },
         fetch: () async throws -> Value
     ) async throws -> CacheEnvelope<Value> {
         do {
@@ -310,15 +315,15 @@ public struct LiveStudentRepository: StudentDataRepository, Sendable {
             do {
                 try await cacheStore.save(freshValue, forKey: cacheKey, at: now)
             } catch {
-                Self.logger.warning("Cache write skipped for \(cacheKey, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                Self.logger.warning("Cache write skipped for \(cacheKey, privacy: .private): \(error.localizedDescription, privacy: .public)")
             }
             return .fresh(freshValue, at: now)
         } catch let authError as AuthError {
             // Never mask expired sessions with stale cached data.
             throw authError
         } catch {
-            if let cached = await cacheStore.load(Value.self, forKey: cacheKey) {
-                Self.logger.notice("Serving cached snapshot for \(cacheKey, privacy: .public) after network error")
+            if allowCachedValue(error), let cached = await cacheStore.load(Value.self, forKey: cacheKey) {
+                Self.logger.notice("Serving cached snapshot for \(cacheKey, privacy: .private) after network error")
                 return .cached(
                     cached.value,
                     cachedAt: cached.cachedAt,
