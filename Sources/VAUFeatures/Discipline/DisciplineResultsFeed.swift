@@ -18,12 +18,9 @@ final class DisciplineResultsFeed {
     }
 
     convenience init(environment: AppEnvironment, platformBridge: any PlatformBridge) {
-        self.init(endpoints: DisciplineEndpoints(
-            environment: environment,
-            cookieProvider: { force in
-                try await platformBridge.acquirePortalCookieHeader(for: .portalWeb, forceRefresh: force)
-            }
-        ))
+        self.init(endpoints: DisciplineEndpoints(portal: PortalWebClient(
+            environment: environment, platformBridge: platformBridge
+        )))
     }
 
     // A recent result can be shown while the detail screen fetches tasks and appeals.

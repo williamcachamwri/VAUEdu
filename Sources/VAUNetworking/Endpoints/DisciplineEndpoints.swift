@@ -2,18 +2,19 @@ import Foundation
 import VAUCore
 
 public struct DisciplineEndpoints: Sendable {
-    public let environment: AppEnvironment
-    public let client: HTTPClient
-    public let cookieProvider: @Sendable (_ forceRefresh: Bool) async throws -> String?
+    private let portal: PortalWebClient
+    public var environment: AppEnvironment { portal.environment }
+    public var client: HTTPClient { portal.client }
+    public var cookieProvider: @Sendable (Bool) async throws -> String? { portal.provider }
+
+    public init(portal: PortalWebClient) { self.portal = portal }
 
     public init(
         environment: AppEnvironment = .production,
         client: HTTPClient = HTTPClient(),
         cookieProvider: @escaping @Sendable (_ forceRefresh: Bool) async throws -> String?
     ) {
-        self.environment = environment
-        self.client = client
-        self.cookieProvider = cookieProvider
+        portal = PortalWebClient(environment: environment, client: client, provider: cookieProvider)
     }
 
     private func executeSAMS(
@@ -23,33 +24,11 @@ public struct DisciplineEndpoints: Sendable {
         headers: [String: String] = [:],
         body: Data? = nil
     ) async throws -> HTTPResponse {
-        var forceRefresh = false
-        for attempt in 0..<2 {
-            guard let cookie = try await cookieProvider(forceRefresh), !cookie.isEmpty else {
-                throw AuthError.sessionExpired("Vui lòng đăng nhập lại để xem Kết quả rèn luyện.")
-            }
-            var reqHeaders = headers
-            reqHeaders["Cookie"] = cookie
-            if reqHeaders["Accept"] == nil {
-                reqHeaders["Accept"] = "application/json"
-            }
-
-            let request = try HTTPRequest.make(
-                baseURL: environment.portalBaseURL,
-                path: "/bff/sams/v1\(path)",
-                method: method,
-                queryItems: queryItems,
-                headers: reqHeaders,
-                body: body
-            )
-            do {
-                return try await client.execute(request)
-            } catch let HTTPError.httpStatus(code, _, _) where code == 401 && attempt == 0 {
-                forceRefresh = true
-                continue
-            }
-        }
-        throw AuthError.sessionExpired("Phiên Kết quả rèn luyện đã hết hạn.")
+        let request = try HTTPRequest.make(
+            baseURL: environment.portalBaseURL, path: "/bff/sams/v1\(path)",
+            method: method, queryItems: queryItems, headers: headers, body: body
+        )
+        return try await portal.execute(request, retryUnauthorized: true)
     }
 
     public func fetchMyResults() async throws -> [DisciplineResultItem] {
