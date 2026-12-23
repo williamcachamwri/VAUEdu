@@ -79,8 +79,8 @@ public struct ExternalPortalFallbackView: View {
             Spacer()
             ObsidianCard(padding: VAUSpacing.lg) {
                 VStack(spacing: VAUSpacing.sm) {
-                    Image(systemName: "safari")
-                        .font(.system(size: 32, weight: .regular))
+                    VAUIcon("safari")
+                        .font(.system(size: 32))
                         .foregroundStyle(palette.accentBlue)
                         .accessibilityHidden(true)
 
@@ -190,7 +190,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                 Button {
                     state.requestReload()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    VAUIcon("arrow.clockwise")
                 }
                 .accessibilityLabel(L10n.string("webview.reload", language: language))
 
@@ -198,7 +198,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                     Button {
                         state.requestReauthenticate()
                     } label: {
-                        Image(systemName: "person.badge.key")
+                        VAUIcon("person.badge.key")
                     }
                     .accessibilityLabel(L10n.string("webview.sign_in_again", language: language))
                 }
@@ -207,7 +207,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                     Button {
                         onOpenInSafari(openURL)
                     } label: {
-                        Image(systemName: "safari")
+                        VAUIcon("safari")
                     }
                     .accessibilityLabel(language == .en ? "Open in Safari" : "Mở trong Safari")
                 }
@@ -227,8 +227,8 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                 borderColor: palette.danger.opacity(0.32)
             ) {
                 VStack(spacing: VAUSpacing.sm) {
-                    Image(systemName: "shield.slash")
-                        .font(.system(size: 32, weight: .semibold))
+                    VAUIcon("shield.slash")
+                        .font(.system(size: 32))
                         .foregroundStyle(palette.danger)
                         .accessibilityHidden(true)
 
@@ -305,7 +305,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                 borderColor: palette.success.opacity(0.32)
             ) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "checkmark.circle.fill")
+                    VAUIcon("checkmark.circle.fill")
                         .foregroundStyle(palette.success)
                     Text(fileName)
                         .vauTextStyle(.footnoteMedium)
@@ -315,7 +315,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                     Button {
                         state.clearDownloadBanner()
                     } label: {
-                        Image(systemName: "xmark")
+                        VAUIcon("xmark")
                             .font(VAUType.footnote)
                             .foregroundStyle(palette.secondaryInk)
                     }
@@ -333,7 +333,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                 borderColor: palette.danger.opacity(0.32)
             ) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "exclamationmark.triangle")
+                    VAUIcon("exclamationmark.triangle")
                         .foregroundStyle(palette.danger)
                     Text(message.isEmpty ? L10n.string("webview.download_failed", language: language) : message)
                         .vauTextStyle(.footnote)
@@ -353,7 +353,7 @@ public struct ExternalPortalHostView<WebContent: View>: View {
                     Button {
                         state.clearDownloadBanner()
                     } label: {
-                        Image(systemName: "xmark")
+                        VAUIcon("xmark")
                             .font(VAUType.footnote)
                             .foregroundStyle(palette.secondaryInk)
                     }

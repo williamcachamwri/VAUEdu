@@ -420,7 +420,7 @@ public struct SupportCenterView: View {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Support Center" : "Trung tâm hỗ trợ",
-                    symbol: "lifepreserver"
+                    route: .webPortal(.support)
                 )
 
                 if let banner = store.visibleAnnouncements.first {
@@ -493,8 +493,8 @@ public struct SupportCenterView: View {
                     showsNotificationsSheet = true
                 } label: {
                     ZStack(alignment: .topTrailing) {
-                        Image(systemName: store.unreadNotificationCount > 0 ? "bell.badge" : "bell")
-                            .font(.system(size: 16, weight: .medium))
+                        VAUIcon(store.unreadNotificationCount > 0 ? "bell.badge" : "bell")
+                            .font(.system(size: 16))
                         if store.unreadNotificationCount > 0 {
                             Circle()
                                 .fill(palette.danger)
@@ -647,8 +647,8 @@ public struct SupportCenterView: View {
             borderColor: accent.opacity(0.35)
         ) {
             HStack(alignment: .top, spacing: VAUSpacing.xs) {
-                Image(systemName: icon)
-                    .font(VAUType.subheadline.weight(.semibold))
+                VAUIcon(icon)
+                    .font(VAUType.subheadline)
                     .foregroundStyle(accent)
                     .padding(.top, 2)
 
@@ -670,8 +670,8 @@ public struct SupportCenterView: View {
                         store.dismissAnnouncement(id: item.id)
                     }
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                    VAUIcon("xmark")
+                        .font(.system(size: 11))
                         .foregroundStyle(palette.tertiaryInk)
                         .frame(width: 24, height: 24)
                 }
@@ -940,7 +940,7 @@ public struct SupportCenterView: View {
                                         .foregroundStyle(palette.accentCopper)
                                     ForEach(category.upcomingFeatures) { feature in
                                         HStack(spacing: VAUSpacing.xs) {
-                                            Image(systemName: "clock")
+                                            VAUIcon("clock")
                                                 .font(.system(size: 12))
                                                 .foregroundStyle(palette.accentCopper)
                                             Text(feature.name)
@@ -974,10 +974,7 @@ public struct SupportCenterView: View {
             selectedHelpArticle = article
         } label: {
             HStack(spacing: VAUSpacing.sm) {
-                Image(systemName: article.locked ? "lock.fill" : "doc.text")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(article.locked ? palette.accentCopper : palette.accentBlue)
-                    .frame(width: 22)
+                VAUIcon(article.locked ? "lock" : "doc.text", role: .row)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(article.title)
@@ -994,9 +991,7 @@ public struct SupportCenterView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !article.locked {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.tertiaryInk)
+                    VAUIcon.disclosure
                 }
             }
             .padding(.horizontal, VAUSpacing.md)
@@ -1028,14 +1023,7 @@ public struct SupportCenterView: View {
                 } label: {
                     ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
                         HStack(spacing: VAUSpacing.sm) {
-                            Image(systemName: "building.2")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(palette.accentBlue)
-                                .frame(width: 36, height: 36)
-                                .background(
-                                    palette.elevatedSurface,
-                                    in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                                )
+                            VAUIcon("building.2", role: .row)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(dept.name)
@@ -1059,7 +1047,7 @@ public struct SupportCenterView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                            Image(systemName: "plus.circle")
+                            VAUIcon("plus.circle")
                                 .foregroundStyle(palette.accentBlue)
                         }
                     }
@@ -1075,7 +1063,7 @@ public struct SupportCenterView: View {
     private func searchInputField(placeholder: String, text: Binding<String>) -> some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: "magnifyingglass")
+            VAUIcon("magnifyingglass")
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.tertiaryInk)
             TextField(placeholder, text: text)
@@ -1086,7 +1074,7 @@ public struct SupportCenterView: View {
                 Button {
                     text.wrappedValue = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    VAUIcon("xmark.circle.fill")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.tertiaryInk)
                 }
@@ -1193,7 +1181,7 @@ private struct SupportTicketDetailSheet: View {
                                 Label(language == .en ? "Delete Ticket" : "Xóa phiếu", systemImage: "trash")
                             }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            VAUIcon("ellipsis.circle")
                         }
                     }
                 }
@@ -1338,7 +1326,7 @@ private struct SupportTicketDetailSheet: View {
                                 case .failure:
                                     ZStack {
                                         palette.elevatedSurface
-                                        Image(systemName: "photo.badge.exclamationmark")
+                                        VAUIcon("photo.badge.exclamationmark")
                                             .foregroundStyle(palette.tertiaryInk)
                                     }
                                 default:
@@ -1547,9 +1535,10 @@ private struct SupportTicketDetailSheet: View {
                                 Button {
                                     replyImageURLs.remove(at: idx)
                                 } label: {
-                                    Image(systemName: "xmark.circle.fill")
+                                    VAUIcon("xmark.circle.fill")
                                         .font(.system(size: 16))
-                                        .foregroundStyle(.white, palette.danger)
+                                        .foregroundStyle(palette.danger)
+                                        .background(.white, in: Circle())
                                 }
                                 .offset(x: 4, y: -4)
                             }
@@ -1566,13 +1555,13 @@ private struct SupportTicketDetailSheet: View {
                     selection: $selectedPhotoItems,
                     maxSelectionCount: max(0, 3 - replyImageURLs.count),
                     matching: .images
-                ) {
+                ) { [palette, isUploadingReplyImage, replyImageURLs] in
                     Group {
                         if isUploadingReplyImage {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "photo.badge.plus")
-                                .font(.system(size: 18, weight: .medium))
+                            VAUIcon("photo.badge.plus")
+                                .font(.system(size: 18))
                                 .foregroundStyle(replyImageURLs.count >= 3 ? palette.tertiaryInk : palette.accentBlue)
                         }
                     }
@@ -1608,8 +1597,8 @@ private struct SupportTicketDetailSheet: View {
                         if isSendingReply {
                             ProgressView().tint(palette.onAccent).controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 15, weight: .bold))
+                            VAUIcon("arrow.up")
+                                .font(.system(size: 15))
                                 .foregroundStyle(palette.onAccent)
                         }
                     }
@@ -1825,7 +1814,7 @@ private struct SupportTicketComposerSheet: View {
                                                 }
                                             }
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            VAUIcon(isSelected ? "checkmark.circle.fill" : "circle")
                                                 .foregroundStyle(isSelected ? palette.accentBlue : palette.tertiaryInk)
                                         }
                                         .padding(.horizontal, VAUSpacing.md)
@@ -1864,12 +1853,12 @@ private struct SupportTicketComposerSheet: View {
                                     selection: $selectedPhotoItems,
                                     maxSelectionCount: max(0, 5 - uploadedImageURLs.count),
                                     matching: .images
-                                ) {
+                                ) { [palette, isUploadingImage] in
                                     HStack(spacing: VAUSpacing.xs) {
                                         if isUploadingImage {
                                             ProgressView().controlSize(.small)
                                         } else {
-                                            Image(systemName: "photo.on.rectangle.angled")
+                                            VAUIcon("photo.on.rectangle.angled")
                                         }
                                         Text(
                                             isUploadingImage
@@ -1911,9 +1900,10 @@ private struct SupportTicketComposerSheet: View {
                                                     Button {
                                                         uploadedImageURLs.remove(at: idx)
                                                     } label: {
-                                                        Image(systemName: "xmark.circle.fill")
+                                                        VAUIcon("xmark.circle.fill")
                                                             .font(.system(size: 18))
-                                                            .foregroundStyle(.white, palette.danger)
+                                                            .foregroundStyle(palette.danger)
+                                                            .background(.white, in: Circle())
                                                     }
                                                     .offset(x: 4, y: -4)
                                                 }
@@ -2204,14 +2194,14 @@ private struct SupportHelpArticleSheet: View {
                                             Task { _ = await platformBridge.openExternalURL(fileURL) }
                                         } label: {
                                             HStack(spacing: VAUSpacing.sm) {
-                                                Image(systemName: "doc.richtext")
+                                                VAUIcon("doc.richtext")
                                                     .foregroundStyle(palette.accentCopper)
                                                 Text(SupportPresentationHelper.displayFilename(for: fileURL))
                                                     .vauTextStyle(.footnoteMedium)
                                                     .foregroundStyle(palette.primaryInk)
                                                     .multilineTextAlignment(.leading)
                                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                                Image(systemName: "arrow.up.right.square")
+                                                VAUIcon("arrow.up.right.square")
                                                     .font(VAUType.footnote)
                                                     .foregroundStyle(palette.accentBlue)
                                             }
@@ -2307,7 +2297,7 @@ private struct SupportImageLightboxView: View {
                                 }
                             }
                     case .failure:
-                        Image(systemName: "photo.badge.exclamationmark")
+                        VAUIcon("photo.badge.exclamationmark")
                             .font(.largeTitle)
                             .foregroundStyle(.white.opacity(0.7))
                     default:
@@ -2331,8 +2321,8 @@ private struct SupportImageLightboxView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 16, weight: .bold))
+                        VAUIcon("xmark")
+                            .font(.system(size: 16))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(.black.opacity(0.6), in: Circle())
@@ -2348,8 +2338,8 @@ private struct SupportImageLightboxView: View {
                             zoomScale = 1
                             currentIndex = max(0, currentIndex - 1)
                         } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 18, weight: .semibold))
+                            VAUIcon("chevron.left")
+                                .font(.system(size: 18))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
                                 .background(.black.opacity(0.55), in: Circle())
@@ -2361,8 +2351,8 @@ private struct SupportImageLightboxView: View {
                             zoomScale = 1
                             currentIndex = min(urls.count - 1, currentIndex + 1)
                         } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 18, weight: .semibold))
+                            VAUIcon("chevron.right")
+                                .font(.system(size: 18))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
                                 .background(.black.opacity(0.55), in: Circle())

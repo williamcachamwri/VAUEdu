@@ -208,7 +208,7 @@ public struct ExamPortalView: View {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                     FlightHeading(
                         language == .en ? "Exam Portal" : "Cổng thi VAU",
-                        symbol: "checklist.checked"
+                        route: .webPortal(.examPortal)
                     )
 
                     MetricStrip(
@@ -373,7 +373,7 @@ public struct ExamPortalView: View {
     private var inlineSearchField: some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: "magnifyingglass")
+            VAUIcon("magnifyingglass")
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.tertiaryInk)
             TextField(
@@ -387,7 +387,7 @@ public struct ExamPortalView: View {
                 Button {
                     store.searchQuery = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    VAUIcon("xmark.circle.fill")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.tertiaryInk)
                 }
@@ -468,7 +468,6 @@ public struct ExamPortalView: View {
                     eyebrow: language == .en ? "Year" : "Năm học",
                     value: selectedYearName ?? (language == .en ? "All" : "Tất cả"),
                     systemImage: "calendar",
-                    accent: palette.accentBlue,
                     active: store.selectedYearID != nil
                 )
             }
@@ -505,7 +504,6 @@ public struct ExamPortalView: View {
                     eyebrow: language == .en ? "Semester" : "Học kỳ",
                     value: selectedSemName ?? (language == .en ? "All" : "Tất cả"),
                     systemImage: "clock",
-                    accent: palette.accentCopper,
                     active: store.selectedSemesterID != nil
                 )
             }
@@ -664,9 +662,7 @@ public struct ExamPortalView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(palette.tertiaryInk)
+                                VAUIcon.disclosure
                             }
                         }
                     }
@@ -832,7 +828,7 @@ public struct ExamPortalView: View {
                             )
                             .vauTextStyle(.headline)
                             Spacer()
-                            Image(systemName: "arrow.up.right.square")
+                            VAUIcon("arrow.up.right.square")
                         }
                         .foregroundStyle(palette.onAccent)
                         .padding(.horizontal, VAUSpacing.md)
@@ -864,19 +860,16 @@ public struct ExamPortalView: View {
         eyebrow: String,
         value: String,
         systemImage: String,
-        accent: Color,
         active: Bool
     ) -> some View {
+        let accent = palette.accentBlue
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .semibold))
+            VAUIcon(systemImage)
+                .font(.body)
                 .foregroundStyle(active ? accent : palette.secondaryInk)
-                .frame(width: 28, height: 28)
-                .background(
-                    (active ? accent.opacity(0.16) : palette.elevatedSurface),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
+                .frame(width: 24)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(eyebrow)
@@ -891,8 +884,8 @@ public struct ExamPortalView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 10, weight: .semibold))
+            VAUIcon("chevron.up.chevron.down")
+                .font(.system(size: 10))
                 .foregroundStyle(active ? accent : palette.tertiaryInk)
         }
         .padding(.horizontal, 10)
@@ -990,7 +983,7 @@ private struct ExamCoursePeriodsSheet: View {
                                             bookingPeriod = period
                                         } label: {
                                             HStack {
-                                                Image(systemName: "calendar.badge.plus")
+                                                VAUIcon("calendar.badge.plus")
                                                 Text(language == .en ? "Choose Exam Slot" : "Chọn ngày & ca thi")
                                                     .vauTextStyle(.footnoteMedium)
                                             }

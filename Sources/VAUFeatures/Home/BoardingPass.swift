@@ -277,8 +277,8 @@ struct CompactBoardingPass: View {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .strokeBorder(PassPrint.navy.opacity(0.12), lineWidth: 0.7)
                         }
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 24, weight: .medium))
+                    VAUIcon("qrcode")
+                        .font(.system(size: 24))
                         .foregroundStyle(PassPrint.navy)
                 }
                 .frame(width: 42, height: 42)

@@ -230,7 +230,7 @@ public struct TuitionExtensionEditSheet: View {
             EmptyView()
         case .succeeded:
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "checkmark.circle.fill")
+                VAUIcon("checkmark.circle.fill")
                     .foregroundStyle(palette.success)
                 Text(L10n.string("tuition.update_success", language: language))
                     .vauTextStyle(.footnoteMedium)
@@ -238,7 +238,7 @@ public struct TuitionExtensionEditSheet: View {
             }
         case let .failed(message):
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                VAUIcon("exclamationmark.triangle.fill")
                     .foregroundStyle(palette.danger)
                 Text(message)
                     .vauTextStyle(.footnoteMedium)
@@ -270,7 +270,7 @@ public struct TuitionExtensionEditSheet: View {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: "checkmark.circle.fill")
+                    VAUIcon("checkmark.circle.fill")
                         .font(VAUType.footnoteMedium)
                 }
                 Text(L10n.string("common.confirm", language: language))

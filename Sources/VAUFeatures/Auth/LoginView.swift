@@ -156,7 +156,7 @@ public struct LoginView: View {
                 Button {
                     isPasswordVisible.toggle()
                 } label: {
-                    Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                    VAUIcon(isPasswordVisible ? "eye.slash" : "eye")
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .foregroundStyle(palette.secondaryInk)
                         .frame(width: 44, height: 44)
@@ -177,8 +177,8 @@ public struct LoginView: View {
     }
 
     private func fieldIcon(_ symbol: String, for field: FocusedField) -> some View {
-        Image(systemName: focusedField == field ? symbol + ".fill" : symbol)
-            .font(.body.weight(.medium))
+        VAUIcon(focusedField == field ? symbol + ".fill" : symbol)
+            .font(.body)
             .foregroundStyle(focusedField == field ? palette.accentBlue : palette.secondaryInk)
             .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             .frame(width: 24)
@@ -295,7 +295,7 @@ public struct LoginView: View {
             borderColor: palette.danger.opacity(palette.isDark ? 0.35 : 0.25)
         ) {
             HStack(alignment: .top, spacing: VAUSpacing.xs) {
-                Image(systemName: "exclamationmark.circle")
+                VAUIcon("exclamationmark.circle")
                     .font(VAUType.subheadline)
                     .foregroundStyle(palette.danger)
                 Text(message)
@@ -313,7 +313,7 @@ public struct LoginView: View {
                     VStack(spacing: 4) {
                         LoginBars().foregroundStyle(palette.primaryInk)
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.left.and.right")
+                            VAUIcon("arrow.left.and.right")
                             Text(sessionStore.language == .vi ? "Kéo để xé" : "Slide to tear")
                         }
                         .font(.caption2.weight(.medium))
@@ -330,7 +330,7 @@ public struct LoginView: View {
                             ProgressView().controlSize(.small).tint(palette.surface)
                             Text(sessionStore.localized("common.loading"))
                         } else {
-                            Image(systemName: "airplane.departure")
+                            VAUIcon("airplane.departure")
                             Text(sessionStore.localized("auth.login.submit"))
                         }
                     }
@@ -353,7 +353,7 @@ public struct LoginView: View {
                     signIn(biometric: true)
                 } label: {
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "faceid")
+                        VAUIcon("faceid")
                             .font(VAUType.headline)
                         Text(sessionStore.localized("auth.login.face_id"))
                             .vauTextStyle(.bodyMedium)
@@ -423,7 +423,7 @@ private struct RememberAccountStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 7) {
-                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                VAUIcon(configuration.isOn ? "checkmark.square.fill" : "square")
                     .foregroundStyle(configuration.isOn ? palette.accentBlue : palette.secondaryInk)
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 configuration.label
@@ -601,7 +601,7 @@ public struct LoginHelpSheet: View {
                         }
                     } label: {
                         HStack(spacing: VAUSpacing.xxs) {
-                            Image(systemName: "phone.fill")
+                            VAUIcon("phone.fill")
                                 .font(VAUType.footnoteMedium)
                             Text(L10n.string("admission.call_hotline", language: language))
                                 .vauTextStyle(.footnoteMedium)
@@ -625,7 +625,7 @@ public struct LoginHelpSheet: View {
                         }
                     } label: {
                         HStack(spacing: VAUSpacing.xxs) {
-                            Image(systemName: copiedHotline ? "checkmark" : "doc.on.doc")
+                            VAUIcon(copiedHotline ? "checkmark" : "doc.on.doc")
                                 .font(VAUType.footnoteMedium)
                             Text(
                                 copiedHotline

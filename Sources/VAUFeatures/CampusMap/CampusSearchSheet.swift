@@ -78,7 +78,7 @@ public struct CampusSearchSheet: View {
                         controller.toggleCategory(category)
                     } label: {
                         HStack(spacing: VAUSpacing.xxs) {
-                            Image(systemName: symbolName(for: category))
+                            VAUIcon(symbolName(for: category))
                                 .font(VAUType.footnoteMedium)
                             Text(shortCategoryTitle(category))
                                 .vauTextStyle(.footnoteMedium)
@@ -145,7 +145,7 @@ public struct CampusSearchSheet: View {
 
                     StatusPill(result.campus == .cs1 ? "CS1" : "CS2", tone: .neutral, compact: true)
 
-                    Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                    VAUIcon("arrow.triangle.turn.up.right.diamond")
                         .font(VAUType.footnoteMedium)
                         .foregroundStyle(palette.accentBlue)
                         .accessibilityHidden(true)

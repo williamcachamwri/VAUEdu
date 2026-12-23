@@ -197,9 +197,10 @@ public struct HomeView: View {
             router.openRoute(.notificationInbox)
         } label: {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: "bell")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(palette.primaryInk)
+                VAUIcon(AppRoute.notificationInbox.navigationSymbol)
+                    .symbolVariant(sessionStore.unreadNoticeCount > 0 ? .fill : .none)
+                    .font(.system(size: 17))
+                    .foregroundStyle(sessionStore.unreadNoticeCount > 0 ? palette.accentBlue : palette.secondaryInk)
                     .frame(width: 36, height: 36)
                     .background(palette.surface, in: Circle())
                     .overlay {
@@ -286,11 +287,7 @@ public struct HomeView: View {
         } label: {
             ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
                 HStack(spacing: VAUSpacing.sm) {
-                    Image(systemName: "checklist")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(palette.accentCopper)
-                        .frame(width: 34, height: 34)
-                        .background(palette.accentCopper.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VAUIcon(AppRoute.surveys.navigationSymbol, role: .row)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(
@@ -313,9 +310,9 @@ public struct HomeView: View {
 
                     Spacer(minLength: 0)
 
-                    Image(systemName: "arrow.up.right")
+                    VAUIcon("arrow.up.right")
                         .font(VAUType.footnote)
-                        .foregroundStyle(palette.accentCopper)
+                        .foregroundStyle(palette.tertiaryInk)
                 }
             }
         }
@@ -406,9 +403,7 @@ public struct HomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Image(systemName: "chevron.right")
-                    .font(VAUType.footnote)
-                    .foregroundStyle(palette.tertiaryInk)
+                VAUIcon.disclosure
                     .padding(.top, 4)
             }
             .padding(VAUSpacing.md)

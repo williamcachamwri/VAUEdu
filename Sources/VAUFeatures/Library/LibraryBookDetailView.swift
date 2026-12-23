@@ -105,8 +105,8 @@ public struct LibraryBookCoverView: View {
     private var fallbackSurface: some View {
         ZStack {
             palette.elevatedSurface
-            Image(systemName: "book.closed")
-                .font(.system(size: size == .hero ? 30 : (size == .shelf ? 24 : 18), weight: .regular))
+            VAUIcon("book.closed")
+                .font(.system(size: size == .hero ? 30 : (size == .shelf ? 24 : 18)))
                 .foregroundStyle(palette.tertiaryInk)
                 .accessibilityHidden(true)
         }
@@ -156,7 +156,7 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                 if !book.hasPDF {
                     ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control, elevated: true) {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "books.vertical")
+                            VAUIcon("books.vertical")
                                 .font(VAUType.subheadline)
                                 .foregroundStyle(palette.warning)
                             Text(L10n.string("library.no_pdf", language: language))
@@ -360,8 +360,8 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                             .tint(palette.onAccent)
                             .controlSize(.small)
                     } else {
-                        Image(systemName: store.isBookCachedOffline(book.id) ? "bolt.fill" : "book.pages")
-                            .font(VAUType.subheadline.weight(.semibold))
+                        VAUIcon(store.isBookCachedOffline(book.id) ? "bolt.fill" : "book.pages")
+                            .font(VAUType.subheadline)
                     }
                     Text(ctaTitle)
                         .vauTextStyle(.headline)
@@ -398,7 +398,7 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                     store.cancelOpeningReader()
                 } label: {
                     let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                    Image(systemName: "xmark")
+                    VAUIcon("xmark")
                         .font(VAUType.headline)
                         .foregroundStyle(palette.primaryInk)
                         .frame(width: 50, height: 48)
@@ -417,14 +417,14 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                     }
                 } label: {
                     let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                    VAUIcon(isSaved ? "bookmark.fill" : "bookmark")
                         .font(VAUType.headline)
-                        .foregroundStyle(isSaved ? palette.accentCopper : palette.primaryInk)
+                        .foregroundStyle(isSaved ? palette.accentBlue : palette.primaryInk)
                         .frame(width: 50, height: 48)
-                        .background(isSaved ? palette.subtleCopperFill : palette.surface, in: shape)
+                        .background(isSaved ? palette.subtleBlueFill : palette.surface, in: shape)
                         .overlay {
                             shape.strokeBorder(
-                                isSaved ? palette.accentCopper.opacity(0.32) : palette.hairline,
+                                isSaved ? palette.accentBlue.opacity(0.32) : palette.hairline,
                                 lineWidth: VAURadius.hairline
                             )
                         }
@@ -495,7 +495,7 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
                                         .foregroundStyle(palette.primaryInk)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.82)
-                                    Image(systemName: "doc.on.doc")
+                                    VAUIcon("doc.on.doc")
                                         .font(.system(size: 12))
                                         .foregroundStyle(palette.accentBlue)
                                 }
@@ -528,7 +528,7 @@ public struct LibraryBookDetailView<PDFContent: View>: View {
             borderColor: palette.danger.opacity(0.32)
         ) {
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "exclamationmark.triangle")
+                VAUIcon("exclamationmark.triangle")
                     .font(VAUType.subheadline)
                     .foregroundStyle(palette.danger)
                 Text(resolved)

@@ -17,7 +17,7 @@ struct CampusOverviewMap: View {
                     Button {
                         controller.select(.gate(gate))
                     } label: {
-                        Image(systemName: "door.left.hand.open")
+                        VAUIcon("door.left.hand.open")
                             .font(.headline)
                             .foregroundStyle(palette.onAccent)
                             .frame(width: 44, height: 44)

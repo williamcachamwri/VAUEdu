@@ -207,8 +207,8 @@ public struct ScheduleDetailSheet: View {
                     onOpenRoom(roomCode)
                 } label: {
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "location.north.line.fill")
-                            .font(VAUType.subheadline.weight(.semibold))
+                        VAUIcon("location.north.line.fill")
+                            .font(VAUType.subheadline)
                         Text(L10n.string("schedule.directions", language: language))
                             .vauTextStyle(.headline)
                             .lineLimit(1)
@@ -228,8 +228,8 @@ public struct ScheduleDetailSheet: View {
                     onOpenLMS(lmsID)
                 } label: {
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "arrow.up.forward.app")
-                            .font(VAUType.subheadline.weight(.semibold))
+                        VAUIcon(AppRoute.webPortal(.lms(courseID: lmsID)).navigationSymbol)
+                            .font(VAUType.subheadline)
                         Text(L10n.string("schedule.open_lms", language: language))
                             .vauTextStyle(.headline)
                             .lineLimit(1)
@@ -258,7 +258,7 @@ public struct ScheduleDetailSheet: View {
 
     private func detailRow(icon: String, label: String, value: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: VAUSpacing.sm) {
-            Image(systemName: icon)
+            VAUIcon(icon)
                 .font(VAUType.subheadline)
                 .foregroundStyle(palette.secondaryInk)
                 .frame(width: 22)

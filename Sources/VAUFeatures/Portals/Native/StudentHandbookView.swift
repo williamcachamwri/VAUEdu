@@ -86,7 +86,7 @@ public struct StudentHandbookView<PDFContent: View>: View {
                     Button {
                         showsSearchSheet = true
                     } label: {
-                        Image(systemName: "magnifyingglass")
+                        VAUIcon("magnifyingglass")
                     }
                 }
 
@@ -100,7 +100,7 @@ public struct StudentHandbookView<PDFContent: View>: View {
                         }
                     }
                 } label: {
-                    Image(systemName: themeSymbol(theme))
+                    VAUIcon(themeSymbol(theme))
                 }
             }
         }
@@ -123,7 +123,7 @@ public struct StudentHandbookView<PDFContent: View>: View {
                 hapticTick += 1
                 currentPage -= 1
             } label: {
-                Image(systemName: "chevron.left")
+                VAUIcon("chevron.left")
                     .font(VAUType.footnoteMedium)
                     .foregroundStyle(currentPage > 1 ? palette.primaryInk : palette.tertiaryInk)
                     .frame(width: 32, height: 32)
@@ -165,7 +165,7 @@ public struct StudentHandbookView<PDFContent: View>: View {
                 hapticTick += 1
                 currentPage += 1
             } label: {
-                Image(systemName: "chevron.right")
+                VAUIcon("chevron.right")
                     .font(VAUType.footnoteMedium)
                     .foregroundStyle(currentPage < totalPages ? palette.primaryInk : palette.tertiaryInk)
                     .frame(width: 32, height: 32)
@@ -182,7 +182,7 @@ public struct StudentHandbookView<PDFContent: View>: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "magnifyingglass")
+                    VAUIcon("magnifyingglass")
                         .foregroundStyle(palette.secondaryInk)
                     TextField(
                         language == .en ? "Search in handbook..." : "Tìm trong Sổ tay sinh viên...",

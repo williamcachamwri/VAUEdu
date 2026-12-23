@@ -92,11 +92,7 @@ public struct FlightHeading: View {
 
     public var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(.title2, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(palette.accentBlue)
-                .accessibilityHidden(true)
+            VAUIcon(symbol, role: .shortcut)
             Text(title)
                 .vauTextStyle(.display)
                 .foregroundStyle(palette.primaryInk)

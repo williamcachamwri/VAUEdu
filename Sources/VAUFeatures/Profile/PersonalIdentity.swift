@@ -103,8 +103,8 @@ struct PersonalIdentity: View {
 
     private var stub: some View {
         VStack(spacing: 0) {
-            Image(systemName: "airplane.departure")
-                .font(.system(size: 18, weight: .semibold))
+            VAUIcon("airplane.departure")
+                .font(.system(size: 18))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
                 .background(PassPrint.blue)
@@ -125,8 +125,8 @@ struct PersonalIdentity: View {
                         .padding(5).background(PassPrint.blue, in: Circle())
                 }
                 if hasQR {
-                    Image(systemName: "qrcode").font(.system(size: 25, weight: .medium))
-                    Image(systemName: "arrow.left").font(.caption.bold())
+                    VAUIcon("qrcode").font(.system(size: 25))
+                    VAUIcon("arrow.left").font(.caption)
                         .foregroundStyle(PassPrint.blue)
                 }
             }
@@ -153,8 +153,8 @@ private struct PassRoute: View {
             }
             .frame(height: 20)
             .overlay {
-                Image(systemName: "airplane")
-                    .font(.system(size: 17, weight: .medium))
+                VAUIcon("airplane")
+                    .font(.system(size: 17))
                     .foregroundStyle(PassPrint.blue)
                     .padding(.horizontal, 3).background(PassPrint.paper)
                     .offset(x: aligned || reduceMotion ? 0 : -10)

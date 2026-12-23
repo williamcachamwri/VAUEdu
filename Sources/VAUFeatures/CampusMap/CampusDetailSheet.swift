@@ -134,7 +134,7 @@ public struct CampusDetailSheet: View {
 
                     ForEach(room.services, id: \.self) { service in
                         HStack(alignment: .top, spacing: VAUSpacing.xs) {
-                            Image(systemName: "checkmark.circle")
+                            VAUIcon("checkmark.circle")
                                 .font(VAUType.footnote)
                                 .foregroundStyle(palette.success)
                                 .padding(.top, 2)
@@ -344,7 +344,7 @@ public struct CampusDetailSheet: View {
             Spacer(minLength: VAUSpacing.xs)
 
             Button(action: onDismiss) {
-                Image(systemName: "xmark")
+                VAUIcon("xmark")
                     .font(VAUType.footnoteMedium)
                     .foregroundStyle(palette.secondaryInk)
                     .frame(width: 30, height: 30)
@@ -408,7 +408,7 @@ public struct CampusDetailSheet: View {
         return ObsidianCard {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 HStack(spacing: VAUSpacing.sm) {
-                    Image(systemName: "figure.walk")
+                    VAUIcon("figure.walk")
                         .font(VAUType.headline)
                         .foregroundStyle(palette.accentBlue)
 
@@ -515,9 +515,7 @@ public struct CampusDetailSheet: View {
 
                 Spacer()
 
-                Image(systemName: "chevron.right")
-                    .font(VAUType.footnote)
-                    .foregroundStyle(palette.tertiaryInk)
+                VAUIcon.disclosure
             }
             .padding(.horizontal, VAUSpacing.md)
             .padding(.vertical, VAUSpacing.sm)
@@ -531,8 +529,8 @@ public struct CampusDetailSheet: View {
             onOpenAppleMaps(gate)
         } label: {
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "map")
-                    .font(VAUType.subheadline.weight(.semibold))
+                VAUIcon("map")
+                    .font(VAUType.subheadline)
                 Text(L10n.string("map.open_apple_maps", language: language))
                     .vauTextStyle(.headline)
                     .lineLimit(1)

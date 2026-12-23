@@ -198,7 +198,7 @@ public struct DeviceSecurityNoticeView: View {
                             VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                                 ForEach(findings) { finding in
                                     HStack(alignment: .top, spacing: VAUSpacing.xs) {
-                                        Image(systemName: "circle.fill")
+                                        VAUIcon("circle.fill")
                                             .font(.system(size: 6))
                                             .foregroundStyle(
                                                 finding.severity == .blocking ? palette.danger : palette.warning
@@ -336,7 +336,7 @@ private func gateIcon(systemImage: String, tone: Color, fill: Color) -> some Vie
             .fill(fill)
         Circle()
             .strokeBorder(tone.opacity(0.26), lineWidth: VAURadius.hairline)
-        Image(systemName: systemImage)
+        VAUIcon(systemImage)
             .font(VAUType.title)
             .foregroundStyle(tone)
     }

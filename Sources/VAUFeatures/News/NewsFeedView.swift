@@ -59,7 +59,7 @@ public struct NewsFeedView: View {
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                FlightHeading(L10n.string("news.title", language: language), symbol: "newspaper")
+                FlightHeading(L10n.string("news.title", language: language), route: .news)
                 categoryFilterBar
 
                 if store.isStale, let cachedAt = store.cachedAt {

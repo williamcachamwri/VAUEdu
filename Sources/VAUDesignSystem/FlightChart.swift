@@ -110,7 +110,7 @@ public struct FlightChart: View {
 
     private func airport(_ code: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "airplane").font(.system(size: 10))
+            VAUIcon("airplane").font(.system(size: 10))
             Text(code).font(.system(size: 12, weight: .bold, design: .monospaced))
         }
         .foregroundStyle(palette.accentBlue)
@@ -205,7 +205,7 @@ struct FlightTrack: View, Animatable {
             }.stroke(lineWidth: 2)
             Circle().frame(width: 8, height: 8).position(start)
             Circle().stroke(lineWidth: 2).frame(width: 9, height: 9).position(end)
-            Image(systemName: "airplane")
+            VAUIcon("airplane")
                 .font(.system(size: 29))
                 .rotationEffect(.radians(atan2(dy, dx)))
                 .shadow(color: .black.opacity(0.45), radius: 4, y: 3)

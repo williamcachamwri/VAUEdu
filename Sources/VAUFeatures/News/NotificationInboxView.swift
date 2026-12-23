@@ -62,7 +62,7 @@ public struct NotificationInboxView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                FlightHeading(L10n.string("inbox.title", language: language), symbol: "envelope")
+                FlightHeading(L10n.string("inbox.title", language: language), route: .notificationInbox)
                 segmentControl
 
                 switch selectedSegment {

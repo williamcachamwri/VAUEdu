@@ -208,7 +208,7 @@ public struct AccountFullProfileView: View {
                             .minimumScaleFactor(0.80)
                             .truncationMode(.middle)
                             .multilineTextAlignment(.trailing)
-                        Image(systemName: "doc.on.doc")
+                        VAUIcon("doc.on.doc")
                             .font(.system(size: 12))
                             .foregroundStyle(palette.accentBlue)
                     }
@@ -284,7 +284,7 @@ public struct AccountFullProfileView: View {
                                                     .vauTextStyle(.code)
                                                     .foregroundStyle(palette.accentBlue)
                                                     .lineLimit(1)
-                                                Image(systemName: "doc.on.doc")
+                                                VAUIcon("doc.on.doc")
                                                     .font(.system(size: 11))
                                                     .foregroundStyle(palette.accentBlue)
                                             }

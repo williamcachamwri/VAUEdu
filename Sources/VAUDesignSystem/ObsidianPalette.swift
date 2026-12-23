@@ -273,6 +273,7 @@ public struct VAUThemeModifier: ViewModifier {
             colorScheme: systemColorScheme
         )
         content
+            .symbolRenderingMode(.monochrome)
             .tint(palette.accentBlue)
             .environment(\.vauTheme, preference)
             .environment(\.vauPalette, palette)

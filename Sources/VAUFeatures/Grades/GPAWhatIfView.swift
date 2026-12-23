@@ -201,7 +201,7 @@ public struct GPAWhatIfView: View {
                 actionPulse += 1
             } label: {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "plus.circle.fill")
+                    VAUIcon("plus.circle.fill")
                         .font(VAUType.subheadline)
                     Text(L10n.string("grade.what_if_add_course", language: language))
                         .vauTextStyle(.footnoteMedium)
@@ -246,7 +246,7 @@ public struct GPAWhatIfView: View {
                     }
                 } label: {
                     HStack(spacing: VAUSpacing.xxs) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                        VAUIcon("arrow.triangle.2.circlepath")
                             .font(VAUType.footnoteMedium)
                         Text(L10n.string("grade.what_if_retake", language: language))
                             .vauTextStyle(.footnoteMedium)
@@ -424,7 +424,7 @@ private struct WhatIfCourseEditorCard: View {
                 .foregroundStyle(palette.primaryInk)
 
             Button(role: .destructive, action: onDelete) {
-                Image(systemName: "trash")
+                VAUIcon("trash")
                     .font(VAUType.footnoteMedium)
                     .foregroundStyle(palette.danger)
                     .frame(width: 30, height: 30)
@@ -534,7 +534,7 @@ private struct WhatIfCourseEditorCard: View {
                             Text(course.previousGrade?.rawValue ?? VietnameseLetterGrade.c.rawValue)
                                 .vauTextStyle(.metricCompact)
                                 .lineLimit(1)
-                            Image(systemName: "chevron.up.chevron.down")
+                            VAUIcon("chevron.up.chevron.down")
                                 .font(VAUType.footnote)
                         }
                         .foregroundStyle(palette.accentCopper)

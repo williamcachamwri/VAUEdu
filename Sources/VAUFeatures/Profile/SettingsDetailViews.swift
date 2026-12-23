@@ -27,7 +27,7 @@ public struct BellScheduleEditorView: View {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control, elevated: true) {
                     HStack(alignment: .top, spacing: VAUSpacing.xs) {
-                        Image(systemName: "clock.badge.checkmark")
+                        VAUIcon("clock.badge.checkmark")
                             .font(VAUType.subheadline)
                             .foregroundStyle(palette.accentBlue)
                         Text(
@@ -69,9 +69,7 @@ public struct BellScheduleEditorView: View {
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
 
-                                    Image(systemName: "chevron.right")
-                                        .font(VAUType.footnote)
-                                        .foregroundStyle(palette.tertiaryInk)
+                                    VAUIcon.disclosure
                                 }
                                 .padding(.horizontal, VAUSpacing.md)
                                 .padding(.vertical, VAUSpacing.sm)
@@ -88,7 +86,7 @@ public struct BellScheduleEditorView: View {
                 } label: {
                     let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "arrow.counterclockwise")
+                        VAUIcon("arrow.counterclockwise")
                             .font(VAUType.footnoteMedium)
                         Text(L10n.string("grade.what_if_reset", language: language))
                             .vauTextStyle(.subheadline)

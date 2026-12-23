@@ -10,6 +10,10 @@ public struct UtilitiesGridView: View {
         public let route: AppRoute
         public let accentTone: StatusPillTone
 
+        fileprivate init(id: String, titleKey: String, route: AppRoute) {
+            self.init(id: id, titleKey: titleKey, systemImage: route.navigationSymbol, route: route)
+        }
+
         public init(
             id: String,
             titleKey: String,
@@ -29,58 +33,42 @@ public struct UtilitiesGridView: View {
         UtilityItem(
             id: "grades",
             titleKey: "home.utility_grades",
-            systemImage: "chart.bar.fill",
-            route: .grades,
-            accentTone: .blue
+            route: .grades
         ),
         UtilityItem(
             id: "attendance",
             titleKey: "home.utility_attendance",
-            systemImage: "checkmark.circle.fill",
-            route: .attendance,
-            accentTone: .success
+            route: .attendance
         ),
         UtilityItem(
             id: "tuition",
             titleKey: "home.utility_tuition",
-            systemImage: "creditcard.fill",
-            route: .tuition,
-            accentTone: .warning
+            route: .tuition
         ),
         UtilityItem(
             id: "campus-map",
             titleKey: "home.utility_campus_map",
-            systemImage: "map.fill",
-            route: .campusMap(focusRoom: nil),
-            accentTone: .copper
+            route: .campusMap(focusRoom: nil)
         ),
         UtilityItem(
             id: "library",
             titleKey: "home.utility_library",
-            systemImage: "books.vertical.fill",
-            route: .library,
-            accentTone: .copper
+            route: .library
         ),
         UtilityItem(
             id: "news",
             titleKey: "home.utility_news",
-            systemImage: "newspaper.fill",
-            route: .news,
-            accentTone: .blue
+            route: .news
         ),
         UtilityItem(
             id: "training-days",
             titleKey: "home.utility_training_days",
-            systemImage: "rosette",
-            route: .webPortal(.trainingDays),
-            accentTone: .neutral
+            route: .webPortal(.trainingDays)
         ),
         UtilityItem(
             id: "portals",
             titleKey: "home.utility_portals",
-            systemImage: "graduationcap.fill",
-            route: .admissionsDirectory,
-            accentTone: .neutral
+            route: .admissionsDirectory
         ),
     ]
 
@@ -144,9 +132,8 @@ public struct UtilitiesGridView: View {
             onSelect(item.route)
         } label: {
             HStack(spacing: 10) {
-                UtilityMark(item: item)
-                    .frame(width: 27, height: 27)
-                    .accessibilityHidden(true)
+                VAUIcon(item.systemImage, role: .shortcut)
+                    .frame(width: 27)
                 Text(L10n.string(item.titleKey, language: language))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(palette.primaryInk)
@@ -201,8 +188,8 @@ private struct UtilitySeam: View {
             }
         }
         .overlay {
-            Image(systemName: "airplane")
-                .font(.system(size: 15, weight: .medium))
+            VAUIcon("airplane")
+                .font(.system(size: 15))
                 .rotationEffect(.degrees(-90))
                 .foregroundStyle(palette.secondaryInk)
                 .frame(width: 20, height: 30)

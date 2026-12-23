@@ -58,7 +58,7 @@ public struct SectionHeader: View {
                                 .allowsTightening(true)
                         }
                         if showsChevron {
-                            Image(systemName: "chevron.right")
+                            VAUIcon("chevron.right")
                                 .font(VAUType.footnoteMedium)
                                 .imageScale(.small)
                         }

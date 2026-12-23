@@ -40,7 +40,7 @@ public struct StudyResultsView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                FlightHeading(L10n.string("grade.page_title", language: language), symbol: "graduationcap")
+                FlightHeading(L10n.string("grade.page_title", language: language), route: .grades)
                 if store.isStale, let cachedAt = store.cachedAt {
                     StaleDataBanner(
                         cachedAt: cachedAt,
@@ -98,7 +98,7 @@ public struct StudyResultsView: View {
             }
         } else {
             VAUEmptyStateView(
-                systemImage: "graduationcap",
+                systemImage: AppRoute.grades.navigationSymbol,
                 title: L10n.string("common.no_data", language: language)
             )
         }
@@ -220,11 +220,7 @@ public struct StudyResultsView: View {
             elevated: true
         ) {
             HStack(spacing: VAUSpacing.sm) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(palette.accentBlue)
-                    .frame(width: 24, alignment: .center)
-                    .accessibilityHidden(true)
+                VAUIcon(AppRoute.gpaWhatIf.navigationSymbol, role: .row)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string("grade.what_if_title", language: language))
@@ -250,10 +246,7 @@ public struct StudyResultsView: View {
                     )
                 }
 
-                Image(systemName: "chevron.right")
-                    .font(VAUType.footnoteMedium)
-                    .foregroundStyle(palette.tertiaryInk)
-                    .accessibilityHidden(true)
+                VAUIcon.disclosure
             }
         }
 
@@ -386,10 +379,7 @@ private struct SemesterSummaryRow: View {
                             .lineLimit(1)
                     }
 
-                    Image(systemName: "chevron.right")
-                        .font(VAUType.footnoteMedium)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .accessibilityHidden(true)
+                    VAUIcon.disclosure
                 }
                 .fixedSize(horizontal: true, vertical: false)
             }
@@ -398,8 +388,8 @@ private struct SemesterSummaryRow: View {
                 HStack(spacing: VAUSpacing.xs) {
                     if let conductScore = semester.conductScore {
                         HStack(spacing: 4) {
-                            Image(systemName: "shield.lefthalf.filled")
-                                .font(.system(size: 11, weight: .medium))
+                            VAUIcon("shield.lefthalf.filled")
+                                .font(.system(size: 11))
                                 .foregroundStyle(conductScore >= 80 ? palette.accentCopper : palette.secondaryInk)
                                 .accessibilityHidden(true)
 

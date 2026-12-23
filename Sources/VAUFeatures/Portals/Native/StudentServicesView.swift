@@ -236,7 +236,7 @@ public struct StudentServicesView: View {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                     FlightHeading(
                         language == .en ? "Student Services" : "Dịch vụ sinh viên",
-                        symbol: "building.columns"
+                        route: .webPortal(.studentServices)
                     )
 
                     FlightSelector(StudentServicesTab.allCases, value: $store.selectedTab) { tab in
@@ -319,7 +319,7 @@ public struct StudentServicesView: View {
     private var inlineSearchField: some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: "magnifyingglass")
+            VAUIcon("magnifyingglass")
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.tertiaryInk)
             TextField(
@@ -335,7 +335,7 @@ public struct StudentServicesView: View {
                 Button {
                     store.searchQuery = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    VAUIcon("xmark.circle.fill")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.tertiaryInk)
                 }
@@ -489,9 +489,7 @@ public struct StudentServicesView: View {
                                             .vauTextStyle(.code)
                                             .foregroundStyle(palette.accentCopper)
                                     }
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(palette.tertiaryInk)
+                                    VAUIcon.disclosure
                                 }
 
                                 if let note = app.note, !note.isEmpty {
@@ -573,11 +571,8 @@ public struct StudentServicesView: View {
     private func serviceCard(_ service: StudentServiceItem) -> some View {
         ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                Image(systemName: StudentServicesPresentation.symbol(for: service))
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(service.isOpen && !service.isComingSoon ? palette.accentBlue : palette.tertiaryInk)
-                    .frame(width: 38, height: 38)
-                    .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                VAUIcon(StudentServicesPresentation.symbol(for: service), role: .row)
+                    .opacity(service.isOpen && !service.isComingSoon ? 1 : 0.6)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(service.name)
@@ -618,9 +613,7 @@ public struct StudentServicesView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.tertiaryInk)
+                VAUIcon.disclosure
             }
         }
     }
@@ -711,7 +704,7 @@ private struct StudentServiceDetailSheet: View {
                                 ) {
                                     VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                                         HStack(spacing: VAUSpacing.xs) {
-                                            Image(systemName: isAuthBlock ? "person.badge.key" : "info.circle.fill")
+                                            VAUIcon(isAuthBlock ? "person.badge.key" : "info.circle.fill")
                                                 .foregroundStyle(palette.warning)
                                             Text(StudentServicesPresentation.localizedBlockReason(blockReason, language: language))
                                                 .vauTextStyle(.footnote)
@@ -749,7 +742,7 @@ private struct StudentServiceDetailSheet: View {
                                 borderColor: palette.danger.opacity(0.4)
                             ) {
                                 HStack(spacing: VAUSpacing.xs) {
-                                    Image(systemName: "exclamationmark.triangle")
+                                    VAUIcon("exclamationmark.triangle")
                                         .foregroundStyle(palette.danger)
                                     Text(submitError)
                                         .vauTextStyle(.footnote)
@@ -823,11 +816,11 @@ private struct StudentServiceDetailSheet: View {
                         Task { _ = await platformBridge.openExternalURL(templateURL) }
                     } label: {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "doc.richtext")
+                            VAUIcon("doc.richtext")
                             Text(language == .en ? "Preview Application Form PDF" : "Xem mẫu đơn PDF")
                                 .vauTextStyle(.footnoteMedium)
                             Spacer()
-                            Image(systemName: "arrow.up.right.square")
+                            VAUIcon("arrow.up.right.square")
                                 .font(VAUType.footnote)
                         }
                         .foregroundStyle(palette.accentBlue)
@@ -1196,7 +1189,7 @@ private struct StudentServiceDetailSheet: View {
                     VStack(spacing: VAUSpacing.xs) {
                         ForEach(Array(uploadedIDs.wrappedValue.enumerated()), id: \.offset) { idx, fileID in
                             HStack(spacing: VAUSpacing.xs) {
-                                Image(systemName: "checkmark.circle.fill")
+                                VAUIcon("checkmark.circle.fill")
                                     .foregroundStyle(palette.success)
                                 Text("\(language == .en ? "Uploaded file" : "Tệp đã tải") #\(idx + 1)")
                                     .vauTextStyle(.footnote)
@@ -1208,7 +1201,7 @@ private struct StudentServiceDetailSheet: View {
                                 Button {
                                     uploadedIDs.wrappedValue.remove(at: idx)
                                 } label: {
-                                    Image(systemName: "trash")
+                                    VAUIcon("trash")
                                         .font(.system(size: 13))
                                         .foregroundStyle(palette.danger)
                                 }
@@ -1225,12 +1218,12 @@ private struct StudentServiceDetailSheet: View {
                     selection: pickerSelection,
                     maxSelectionCount: max(1, maxCount - uploadedIDs.wrappedValue.count),
                     matching: .images
-                ) {
+                ) { [palette] in
                     HStack(spacing: VAUSpacing.xs) {
                         if isUploading {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up.doc")
+                            VAUIcon("arrow.up.doc")
                         }
                         Text(
                             isUploading
@@ -1314,7 +1307,7 @@ private struct StudentServiceDetailSheet: View {
                     if isSubmitting {
                         ProgressView().tint(palette.onAccent).controlSize(.small)
                     } else {
-                        Image(systemName: "paperplane.fill")
+                        VAUIcon("paperplane.fill")
                     }
                     Text(language == .en ? "Submit Application" : "Gửi hồ sơ dịch vụ")
                         .vauTextStyle(.headline)
@@ -1554,7 +1547,7 @@ private struct StudentServiceApplicationDetailSheet: View {
                                 showsPaymentQR = true
                             } label: {
                                 HStack(spacing: VAUSpacing.xs) {
-                                    Image(systemName: "qrcode")
+                                    VAUIcon("qrcode")
                                     Text(language == .en ? "Show Payment QR" : "Xem mã QR thanh toán lệ phí")
                                         .vauTextStyle(.headline)
                                     Spacer()
@@ -1580,7 +1573,7 @@ private struct StudentServiceApplicationDetailSheet: View {
                                 borderColor: palette.danger.opacity(0.4)
                             ) {
                                 HStack(spacing: VAUSpacing.xs) {
-                                    Image(systemName: "exclamationmark.triangle")
+                                    VAUIcon("exclamationmark.triangle")
                                         .foregroundStyle(palette.danger)
                                     Text(actionError)
                                         .vauTextStyle(.footnote)
@@ -1652,7 +1645,7 @@ private struct StudentServiceApplicationDetailSheet: View {
                                     if isCancelling {
                                         ProgressView().controlSize(.small)
                                     } else {
-                                        Image(systemName: "xmark.circle")
+                                        VAUIcon("xmark.circle")
                                     }
                                     Text(language == .en ? "Cancel Application" : "Hủy hồ sơ này")
                                         .vauTextStyle(.footnoteMedium)
@@ -1741,7 +1734,7 @@ private struct StudentServiceApplicationDetailSheet: View {
                     HStack(spacing: 6) {
                         Text(application.code)
                             .vauTextStyle(.code)
-                        Image(systemName: "doc.on.doc")
+                        VAUIcon("doc.on.doc")
                             .font(.system(size: 11))
                     }
                     .foregroundStyle(palette.accentBlue)
@@ -1808,8 +1801,8 @@ private struct StudentServiceApplicationDetailSheet: View {
                         if isSendingMessage {
                             ProgressView().tint(palette.onAccent).controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 15, weight: .bold))
+                            VAUIcon("arrow.up")
+                                .font(.system(size: 15))
                         }
                     }
                     .foregroundStyle(palette.onAccent)
@@ -2000,7 +1993,7 @@ private struct StudentServicePaymentQRSheet: View {
                     .vauTextStyle(.code)
                     .foregroundStyle(palette.accentBlue)
                     .multilineTextAlignment(.trailing)
-                Image(systemName: "doc.on.doc")
+                VAUIcon("doc.on.doc")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.accentBlue)
             }

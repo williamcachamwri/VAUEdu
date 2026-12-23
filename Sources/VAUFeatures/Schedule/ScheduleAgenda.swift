@@ -102,7 +102,7 @@ public struct ScheduleEntryCard: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             if live, let interval {
-                                Image(systemName: "waveform").accessibilityHidden(true)
+                                VAUIcon("waveform").accessibilityHidden(true)
                                 let remaining = max(1, Int(ceil(interval.end.timeIntervalSince(now) / 60)))
                                 let status = L10n.string("home.remaining_minutes", language: language,
                                                           arguments: ["minutes": "\(remaining)"])
@@ -113,14 +113,14 @@ public struct ScheduleEntryCard: View {
                                     .animation(reduceMotion ? nil : VAUAnimation.snappy, value: remaining)
                                     .accessibilityLabel(L10n.string("home.live_now", language: language) + ", " + status)
                             } else if entry.kind.isExam {
-                                Image(systemName: "doc.text").accessibilityHidden(true)
+                                VAUIcon("doc.text").accessibilityHidden(true)
                                 Text(L10n.string("schedule.exam_badge", language: language))
                             } else {
                                 Text(entry.courseCode.isEmpty ? L10n.string("schedule.lesson_badge", language: language)
                                      : entry.courseCode).monospaced()
                             }
                             Spacer(minLength: 2)
-                            Image(systemName: "chevron.right").font(.caption2.bold())
+                            VAUIcon("chevron.right").font(.caption2)
                                 .foregroundStyle(secondary).accessibilityHidden(true)
                         }
                         .font(.footnote.weight(.semibold))
@@ -189,7 +189,7 @@ public struct ScheduleEntryCard: View {
                     }
                     .stroke(secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                     if let progress {
-                        Image(systemName: "airplane")
+                        VAUIcon("airplane")
                             .font(.system(size: 14))
                             .foregroundStyle(accent)
                             .rotationEffect(.degrees(90))

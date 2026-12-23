@@ -93,7 +93,7 @@ public struct AdmissionsDirectoryView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                FlightHeading(L10n.string("admission.title", language: language), symbol: "building.columns")
+                FlightHeading(L10n.string("admission.title", language: language), route: .admissionsDirectory)
                 heroCard
                 onboardingCard
 
@@ -155,7 +155,7 @@ public struct AdmissionsDirectoryView: View {
                         onOpenPortal(.vrTour)
                     } label: {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "view.3d")
+                            VAUIcon("view.3d")
                                 .font(VAUType.footnoteMedium)
                             Text(L10n.string("admission.vr_tour_action", language: language))
                                 .vauTextStyle(.subheadline)
@@ -179,7 +179,7 @@ public struct AdmissionsDirectoryView: View {
                     } label: {
                         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "phone")
+                            VAUIcon("phone")
                                 .font(VAUType.footnoteMedium)
                             Text(L10n.string("admission.call_hotline", language: language))
                                 .vauTextStyle(.subheadline)
@@ -211,7 +211,7 @@ public struct AdmissionsDirectoryView: View {
         ) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "lock.shield")
+                    VAUIcon("lock.shield")
                         .font(VAUType.subheadline)
                         .foregroundStyle(palette.accentBlue)
                     Text(language == .en ? "Admission Onboarding Portal" : "Cổng nhập học trực tuyến")
@@ -235,7 +235,7 @@ public struct AdmissionsDirectoryView: View {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
-                            Image(systemName: "arrow.up.right.square")
+                            VAUIcon("arrow.up.right.square")
                                 .font(VAUType.footnoteMedium)
                         }
                         Text(language == .en ? "Open Onboarding" : "Mở cổng nhập học")
@@ -307,7 +307,7 @@ public struct AdmissionsDirectoryView: View {
                                 }
                             }
                         }
-                        Image(systemName: "arrow.up.right")
+                        VAUIcon("arrow.up.right")
                             .font(VAUType.footnote)
                             .foregroundStyle(palette.tertiaryInk)
                     }
@@ -366,12 +366,7 @@ public struct AdmissionsDirectoryView: View {
                 ForEach(AdmissionCatalog.coreValues) { value in
                     ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control) {
                         HStack(alignment: .top, spacing: VAUSpacing.sm) {
-                            Image(systemName: value.symbolName)
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(palette.accentCopper)
-                                .frame(width: 24, height: 24, alignment: .center)
-                                .padding(.top, 1)
-                                .accessibilityHidden(true)
+                            VAUIcon(value.symbolName, role: .row)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(L10n.string(value.titleKey, language: language))

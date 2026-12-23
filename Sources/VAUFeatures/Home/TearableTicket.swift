@@ -75,8 +75,8 @@ struct TicketStubMotion: ViewModifier, Animatable {
             .clipShape(TornPaper(stub: true, fray: min(1, amount * 4)))
             .clipShape(.rect(bottomLeadingRadius: radius, bottomTrailingRadius: radius))
             .overlay(alignment: .top) {
-                Image(systemName: "scissors")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(ink)
+                VAUIcon("scissors")
+                    .font(.system(size: 12)).foregroundStyle(ink)
                     .frame(width: 30, height: 20)
                     .background(paper, in: Capsule())
                     .offset(x: reduceMotion ? 0 : direction * amount * width * 0.38, y: -10)

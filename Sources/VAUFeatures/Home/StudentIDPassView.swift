@@ -233,7 +233,7 @@ public struct StudentIDPassView: View {
         VAUFloatingGlassBar(spacing: VAUSpacing.xs) {
             Button(action: toggleFlip) {
                 HStack(spacing: VAUSpacing.xxs) {
-                    Image(systemName: isFlipped ? "creditcard" : "qrcode")
+                    VAUIcon(isFlipped ? "creditcard" : "qrcode")
                         .font(VAUType.footnoteMedium)
                     Text(
                         isFlipped
@@ -265,7 +265,7 @@ public struct StudentIDPassView: View {
                 }
             } label: {
                 HStack(spacing: VAUSpacing.xxs) {
-                    Image(systemName: showCopiedState ? "checkmark" : "doc.on.doc")
+                    VAUIcon(showCopiedState ? "checkmark" : "doc.on.doc")
                         .font(VAUType.footnoteMedium)
                     Text(
                         showCopiedState

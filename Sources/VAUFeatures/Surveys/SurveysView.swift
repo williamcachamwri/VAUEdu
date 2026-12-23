@@ -24,7 +24,7 @@ public struct SurveysView: View {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Surveys" : "Khảo sát",
-                    symbol: "checklist"
+                    route: .surveys
                 )
 
                 MetricStrip(
@@ -140,11 +140,7 @@ public struct SurveysView: View {
         ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(palette.accentBlue)
-                        .frame(width: 34, height: 34)
-                        .background(palette.accentBlue.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VAUIcon("wand.and.stars", role: .shortcut)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(language == .en ? "Auto-Submit All Surveys" : "Tự động nộp tất cả khảo sát")
@@ -182,8 +178,8 @@ public struct SurveysView: View {
                         showsBatchConfirm = true
                     } label: {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "paperplane.fill")
-                                .font(.system(size: 13, weight: .semibold))
+                            VAUIcon("paperplane.fill")
+                                .font(.system(size: 13))
                             Text(
                                 language == .en
                                     ? "Auto-Submit All (\(store.pendingSurveys.count))"
@@ -330,9 +326,7 @@ public struct SurveysView: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(VAUType.footnote)
-                            .foregroundStyle(palette.tertiaryInk)
+                        VAUIcon.disclosure
                             .padding(.top, 4)
                     }
                 }
@@ -533,8 +527,8 @@ private struct SurveyDetailView: View {
                 )
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 13, weight: .semibold))
+                    VAUIcon("wand.and.stars")
+                        .font(.system(size: 13))
                     Text(language == .en ? "Auto-Fill" : "Tự động điền")
                         .vauTextStyle(.subheadline)
                         .fontWeight(.semibold)
@@ -560,8 +554,8 @@ private struct SurveyDetailView: View {
                 localToasts.show(language == .en ? "Cleared selections" : "Đã xóa toàn bộ lựa chọn")
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "eraser")
-                        .font(.system(size: 13, weight: .medium))
+                    VAUIcon("eraser")
+                        .font(.system(size: 13))
                     Text(language == .en ? "Clear" : "Xóa chọn")
                         .vauTextStyle(.subheadline)
                         .lineLimit(1)
@@ -658,8 +652,8 @@ private struct SurveyDetailView: View {
                                 }
                             } label: {
                                 HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 18, weight: .medium))
+                                    VAUIcon(selected ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 18))
                                         .foregroundStyle(selected ? palette.accentBlue : palette.tertiaryInk)
                                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
 
@@ -723,8 +717,8 @@ private struct SurveyDetailView: View {
                         if store.isSavingDraft {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "square.and.arrow.down")
-                                .font(.system(size: 14, weight: .medium))
+                            VAUIcon("square.and.arrow.down")
+                                .font(.system(size: 14))
                         }
                         Text(language == .en ? "Save Draft" : "Lưu nháp")
                             .vauTextStyle(.subheadline)
@@ -760,8 +754,8 @@ private struct SurveyDetailView: View {
                     if store.isSubmitting {
                         ProgressView().controlSize(.small).tint(palette.onAccent)
                     } else {
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 13, weight: .semibold))
+                        VAUIcon("paperplane.fill")
+                            .font(.system(size: 13))
                     }
                     Text(
                         isCompleted

@@ -74,7 +74,7 @@ public struct StatusPill: View {
         let shape = RoundedRectangle(cornerRadius: compact ? 5 : 7, style: .continuous)
         let base = HStack(spacing: VAUSpacing.xxs) {
             if let systemImage, !systemImage.isEmpty {
-                Image(systemName: systemImage)
+                VAUIcon(systemImage)
                     .font(VAUType.footnoteMedium)
                     .imageScale(.small)
                     .accessibilityHidden(true)

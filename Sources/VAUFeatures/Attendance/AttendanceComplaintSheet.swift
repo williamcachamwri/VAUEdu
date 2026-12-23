@@ -201,7 +201,7 @@ public struct AttendanceComplaintSheet: View {
                 HStack(spacing: VAUSpacing.xs) {
                     if let previous = entry.previousStatus {
                         statusPill(for: previous)
-                        Image(systemName: "arrow.right")
+                        VAUIcon("arrow.right")
                             .font(VAUType.footnote)
                             .foregroundStyle(palette.tertiaryInk)
                             .accessibilityHidden(true)
@@ -330,7 +330,7 @@ public struct AttendanceComplaintSheet: View {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
-                            Image(systemName: "paperplane.fill")
+                            VAUIcon("paperplane.fill")
                                 .font(VAUType.footnoteMedium)
                         }
                         Text(L10n.string("attendance.complaint_submit", language: language))
@@ -359,7 +359,7 @@ public struct AttendanceComplaintSheet: View {
             EmptyView()
         case .submitted:
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "checkmark.circle.fill")
+                VAUIcon("checkmark.circle.fill")
                     .foregroundStyle(palette.success)
                 Text(L10n.string("attendance.complaint_submitted", language: language))
                     .vauTextStyle(.footnoteMedium)
@@ -367,7 +367,7 @@ public struct AttendanceComplaintSheet: View {
             }
         case let .failed(message):
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                VAUIcon("exclamationmark.triangle.fill")
                     .foregroundStyle(palette.danger)
                 Text(message)
                     .vauTextStyle(.footnoteMedium)
@@ -378,7 +378,7 @@ public struct AttendanceComplaintSheet: View {
 
     private func metadataRow(systemImage: String, text: String) -> some View {
         HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: systemImage)
+            VAUIcon(systemImage)
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.secondaryInk)
                 .frame(width: 16)

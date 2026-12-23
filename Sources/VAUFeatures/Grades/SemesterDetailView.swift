@@ -123,7 +123,7 @@ public struct SemesterDetailView: View {
             HStack(spacing: VAUSpacing.sm) {
                 if let conductScore = semester.conductScore {
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "shield.lefthalf.filled")
+                        VAUIcon("shield.lefthalf.filled")
                             .font(VAUType.footnoteMedium)
                             .foregroundStyle(palette.accentCopper)
                             .accessibilityHidden(true)
@@ -262,8 +262,8 @@ private struct CourseScoreCard: View {
 
                 letterGradeMonogram
 
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                VAUIcon("chevron.down")
+                    .font(.system(size: 11))
                     .foregroundStyle(palette.tertiaryInk)
                     .rotationEffect(.degrees(isExpanded ? 180 : 0))
                     .animation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion), value: isExpanded)
@@ -361,7 +361,7 @@ private struct CourseScoreCard: View {
             VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
                 if let faculty = course.facultyName, !faculty.isEmpty {
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "building.2")
+                        VAUIcon("building.2")
                             .font(VAUType.footnote)
                             .foregroundStyle(palette.tertiaryInk)
                             .accessibilityHidden(true)

@@ -294,7 +294,7 @@ public struct DisciplineResultsView<PDFContent: View>: View {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     L10n.string("home.utility_discipline", language: language),
-                    symbol: "medal"
+                    route: .disciplineResults
                 )
 
                 summaryMetrics
@@ -459,8 +459,8 @@ public struct DisciplineResultsView<PDFContent: View>: View {
         ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 16, weight: .semibold))
+                    VAUIcon("square.and.pencil")
+                        .font(.system(size: 16))
                         .foregroundStyle(palette.accentCopper)
                     Text(language == .en ? "Self-Evaluation Required" : "Đợt tự đánh giá đang mở")
                         .vauTextStyle(.headline)
@@ -632,7 +632,7 @@ public struct DisciplineResultsView<PDFContent: View>: View {
                         activeAppealComposer = DisciplineAppealComposerTarget(id: target.id, result: target)
                     } label: {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "flag.badge.ellipsis")
+                            VAUIcon("flag.badge.ellipsis")
                             Text(
                                 language == .en
                                     ? "Submit Appeal for \(target.semesterName)"
@@ -809,8 +809,8 @@ private struct DisciplineResultCard: View {
 
                 if let activePeriod = item.openAppealPeriods.first(where: \.canSubmitAny) {
                     HStack(alignment: .center, spacing: VAUSpacing.xs) {
-                        Image(systemName: "clock.badge.exclamationmark")
-                            .font(.system(size: 13, weight: .semibold))
+                        VAUIcon("clock.badge.exclamationmark")
+                            .font(.system(size: 13))
                             .foregroundStyle(palette.accentCopper)
 
                         VStack(alignment: .leading, spacing: 2) {
@@ -861,9 +861,7 @@ private struct DisciplineResultCard: View {
                                         tone: DisciplineTone.forAppealStatus(appeal.status),
                                         compact: true
                                     )
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(palette.tertiaryInk)
+                                    VAUIcon.disclosure
                                 }
                                 .padding(.horizontal, VAUSpacing.sm)
                                 .padding(.vertical, 8)
@@ -881,8 +879,8 @@ private struct DisciplineResultCard: View {
                         if item.canViewSubmission {
                             Button(action: onOpenDetail) {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "list.bullet.clipboard")
-                                        .font(.system(size: 13, weight: .semibold))
+                                    VAUIcon("list.bullet.clipboard")
+                                        .font(.system(size: 13))
                                     Text(language == .en ? "Scorecard" : "Xem phiếu")
                                         .vauTextStyle(.footnoteMedium)
                                         .lineLimit(1)
@@ -902,8 +900,8 @@ private struct DisciplineResultCard: View {
                                         ProgressView()
                                             .controlSize(.mini)
                                     } else {
-                                        Image(systemName: "doc.richtext")
-                                            .font(.system(size: 13, weight: .semibold))
+                                        VAUIcon("doc.richtext")
+                                            .font(.system(size: 13))
                                     }
                                     Text("PDF")
                                         .vauTextStyle(.footnoteMedium)
@@ -921,8 +919,8 @@ private struct DisciplineResultCard: View {
                         if item.hasActionableAppealWindow {
                             Button(action: onStartAppeal) {
                                 HStack(spacing: 5) {
-                                    Image(systemName: "flag.badge.ellipsis")
-                                        .font(.system(size: 13, weight: .semibold))
+                                    VAUIcon("flag.badge.ellipsis")
+                                        .font(.system(size: 13))
                                     Text(language == .en ? "Appeal" : "Phúc khảo")
                                         .vauTextStyle(.footnoteMedium)
                                         .lineLimit(1)
@@ -1001,9 +999,7 @@ private struct DisciplineAppealCard: View {
                             .foregroundStyle(palette.tertiaryInk)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(palette.tertiaryInk)
+                    VAUIcon.disclosure
                 }
             }
         }
@@ -1082,7 +1078,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                         if isOpeningPDF {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "doc.richtext")
+                            VAUIcon("doc.richtext")
                         }
                     }
                     .disabled(isOpeningPDF)
@@ -1287,11 +1283,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
     private func appealBanner(_ detail: DisciplineSubmissionDetail) -> some View {
         ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.card) {
             HStack(spacing: VAUSpacing.sm) {
-                Image(systemName: "flag.badge.ellipsis")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(palette.accentBlue)
-                    .frame(width: 34, height: 34)
-                    .background(palette.subtleBlueFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VAUIcon("flag.badge.ellipsis", role: .shortcut)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(language == .en ? "Appeal Window Open" : "Đợt phúc khảo đang mở")
@@ -1390,8 +1382,8 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                             }
                         }
 
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
+                        VAUIcon("chevron.down")
+                            .font(.system(size: 12))
                             .foregroundStyle(palette.tertiaryInk)
                             .rotationEffect(.degrees(isExpanded ? 180 : 0))
                     }
@@ -1490,8 +1482,8 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                         hapticTick += 1
                         draftScores[leaf.id] = max(leaf.minScore, currentDraft - stepSize)
                     } label: {
-                        Image(systemName: "minus")
-                            .font(.system(size: 13, weight: .bold))
+                        VAUIcon("minus")
+                            .font(.system(size: 13))
                             .frame(width: 32, height: 32)
                             .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
@@ -1508,8 +1500,8 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                         hapticTick += 1
                         draftScores[leaf.id] = min(leaf.maxScore, currentDraft + stepSize)
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 13, weight: .bold))
+                        VAUIcon("plus")
+                            .font(.system(size: 13))
                             .frame(width: 32, height: 32)
                             .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
@@ -1525,7 +1517,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                             if uploadingCriterionID == leaf.id {
                                 ProgressView().controlSize(.mini)
                             } else {
-                                Image(systemName: "paperclip")
+                                VAUIcon("paperclip")
                             }
                             Text(language == .en ? "Attach" : "Minh chứng")
                                 .vauTextStyle(.footnoteMedium)
@@ -1556,7 +1548,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(evidences) { evidence in
                         HStack(spacing: 6) {
-                            Image(systemName: "paperclip")
+                            VAUIcon("paperclip")
                                 .font(.system(size: 11))
                                 .foregroundStyle(palette.accentBlue)
                             Text(evidence.fileName)
@@ -1568,7 +1560,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                                 Button(role: .destructive) {
                                     Task { await removeEvidence(evidence.id) }
                                 } label: {
-                                    Image(systemName: "xmark.circle.fill")
+                                    VAUIcon("xmark.circle.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(palette.tertiaryInk)
                                 }
@@ -1596,7 +1588,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                     if isSavingDraft {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "tray.and.arrow.down")
+                        VAUIcon("tray.and.arrow.down")
                     }
                     Text(language == .en ? "Save Draft" : "Lưu nháp")
                         .vauTextStyle(.subheadline)
@@ -1618,7 +1610,7 @@ private struct DisciplineSubmissionDetailSheet<PDFContent: View>: View {
                     if isSubmitting {
                         ProgressView().controlSize(.small).tint(palette.onAccent)
                     } else {
-                        Image(systemName: "paperplane.fill")
+                        VAUIcon("paperplane.fill")
                     }
                     Text(language == .en ? "Submit" : "Nộp phiếu")
                         .vauTextStyle(.subheadline)
@@ -1874,7 +1866,7 @@ private struct DisciplinePDFPreviewSheet<PDFContent: View>: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 ShareLink(item: fileURL) {
-                    Image(systemName: "square.and.arrow.up")
+                    VAUIcon("square.and.arrow.up")
                 }
             }
         }
@@ -2008,7 +2000,7 @@ private struct DisciplineAppealComposerSheet: View {
                         if isSubmitting {
                             ProgressView().controlSize(.small).tint(palette.onAccent)
                         } else {
-                            Image(systemName: "paperplane.fill")
+                            VAUIcon("paperplane.fill")
                         }
                         Text(language == .en ? "Submit Appeal" : "Gửi hồ sơ phúc khảo")
                             .vauTextStyle(.subheadline)
@@ -2154,7 +2146,7 @@ private struct DisciplineAppealComposerSheet: View {
                     ObsidianDivider()
 
                     HStack(spacing: VAUSpacing.xs) {
-                        Image(systemName: "magnifyingglass")
+                        VAUIcon("magnifyingglass")
                             .foregroundStyle(palette.tertiaryInk)
                         TextField(
                             language == .en ? "Search criteria code or text..." : "Tìm mã hoặc nội dung tiêu chí...",
@@ -2201,7 +2193,7 @@ private struct DisciplineAppealComposerSheet: View {
                 }
             } label: {
                 HStack(alignment: .top, spacing: VAUSpacing.sm) {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    VAUIcon(isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 18))
                         .foregroundStyle(isSelected ? palette.accentBlue : palette.tertiaryInk)
                         .padding(.top, 1)
@@ -2297,7 +2289,7 @@ private struct DisciplineAppealComposerSheet: View {
                             selection: $photoPickerItems,
                             maxSelectionCount: 5,
                             matching: .images
-                        ) {
+                        ) { [palette] in
                             Label(language == .en ? "Photos" : "Chọn ảnh", systemImage: "photo.on.rectangle")
                                 .font(VAUType.footnoteMedium)
                                 .foregroundStyle(palette.accentBlue)
@@ -2332,7 +2324,7 @@ private struct DisciplineAppealComposerSheet: View {
 
                     ForEach(uploadedFiles) { file in
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "paperclip")
+                            VAUIcon("paperclip")
                                 .foregroundStyle(palette.accentBlue)
                             Text(file.fileName)
                                 .vauTextStyle(.footnote)
@@ -2342,7 +2334,7 @@ private struct DisciplineAppealComposerSheet: View {
                             Button {
                                 uploadedFiles.removeAll { $0.id == file.id }
                             } label: {
-                                Image(systemName: "xmark.circle.fill")
+                                VAUIcon("xmark.circle.fill")
                                     .foregroundStyle(palette.tertiaryInk)
                             }
                             .buttonStyle(.plain)
@@ -2629,16 +2621,16 @@ private struct DisciplineAppealDetailSheet: View {
                                                         .foregroundStyle(palette.secondaryInk)
                                                 }
                                                 if item.isAcademicScore {
-                                                    Text("→ KQHT")
+                                                    Label("KQHT", systemImage: "arrow.right")
                                                         .vauTextStyle(.code)
                                                         .foregroundStyle(palette.accentBlue)
                                                 } else if let req = item.requestedScore {
-                                                    Text("→ \(DisciplineDateFormat.formatScore(req))")
+                                                    Label(DisciplineDateFormat.formatScore(req), systemImage: "arrow.right")
                                                         .vauTextStyle(.code)
                                                         .foregroundStyle(palette.accentCopper)
                                                 }
                                                 if let approved = item.approvedScore {
-                                                    Text("✓ \(DisciplineDateFormat.formatScore(approved))")
+                                                    Label(DisciplineDateFormat.formatScore(approved), systemImage: "checkmark")
                                                         .vauTextStyle(.code)
                                                         .foregroundStyle(palette.success)
                                                 }
@@ -2700,7 +2692,7 @@ private struct DisciplineAppealDetailSheet: View {
                             VStack(spacing: VAUSpacing.xs) {
                                 ForEach(detail.files) { file in
                                     HStack(spacing: VAUSpacing.xs) {
-                                        Image(systemName: "paperclip")
+                                        VAUIcon("paperclip")
                                             .foregroundStyle(palette.accentBlue)
                                         Text(file.fileName)
                                             .vauTextStyle(.footnote)
@@ -2723,7 +2715,7 @@ private struct DisciplineAppealDetailSheet: View {
                             if isWithdrawing {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Image(systemName: "arrow.uturn.backward.circle")
+                                VAUIcon("arrow.uturn.backward.circle")
                             }
                             Text(language == .en ? "Withdraw Appeal" : "Rút hồ sơ phúc khảo")
                                 .vauTextStyle(.subheadline)
@@ -2749,7 +2741,7 @@ private struct DisciplineAppealDetailSheet: View {
         ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    VAUIcon("exclamationmark.triangle.fill")
                         .foregroundStyle(palette.warning)
                     Text(language == .en ? "Supplement Requested" : "Yêu cầu bổ sung minh chứng")
                         .vauTextStyle(.headline)
@@ -2795,7 +2787,7 @@ private struct DisciplineAppealDetailSheet: View {
                         Button {
                             supplementFiles.removeAll { $0.id == file.id }
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            VAUIcon("xmark.circle.fill")
                                 .foregroundStyle(palette.tertiaryInk)
                         }
                         .buttonStyle(.plain)

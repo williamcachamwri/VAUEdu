@@ -56,7 +56,7 @@ public struct LiveClassCountdownCard: View {
             Button(action: onOpenSchedule) {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 6) {
-                        Image(systemName: ongoing ? "waveform" : "clock")
+                        VAUIcon(ongoing ? "waveform" : "clock")
                         Text(label)
                             .font(VAUType.footnoteMedium)
                             .fixedSize(horizontal: false, vertical: true)
@@ -124,7 +124,7 @@ public struct LiveClassCountdownCard: View {
             }
             if let course = entry.effectiveLMSCourseID {
                 Button { onOpenLMS(course) } label: {
-                    Text("LMS ↗").font(VAUType.code).foregroundStyle(palette.accentBlue)
+                    Label("LMS", systemImage: "arrow.up.right").font(VAUType.code).foregroundStyle(palette.accentBlue)
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel(L10n.string("schedule.open_lms", language: language))
@@ -136,11 +136,7 @@ public struct LiveClassCountdownCard: View {
     private func daySummary(_ key: String, subtitle: String, symbol: String) -> some View {
         Button(action: onOpenSchedule) {
             HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .foregroundStyle(palette.signInk)
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 40, height: 40)
-                    .background(palette.signFill, in: Circle())
+                VAUIcon(symbol, role: .row)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(L10n.string(key, language: language))
                         .font(VAUType.headline).foregroundStyle(palette.primaryInk)
@@ -149,7 +145,7 @@ public struct LiveClassCountdownCard: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").foregroundStyle(palette.primaryInk)
+                VAUIcon("arrow.up.right").foregroundStyle(palette.tertiaryInk)
             }
             .padding(18)
             .background(palette.surface, in: .rect(cornerRadius: 22))

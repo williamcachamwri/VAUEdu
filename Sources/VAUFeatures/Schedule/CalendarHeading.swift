@@ -135,8 +135,8 @@ struct ScheduleCalendar: View {
                 }
                 ForEach([-1, 1], id: \.self) { step in
                     Button { shift(step) } label: {
-                        Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
-                            .font(.subheadline.bold())
+                        VAUIcon(step < 0 ? "chevron.left" : "chevron.right")
+                            .font(.subheadline)
                             .foregroundStyle(palette.primaryInk)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())

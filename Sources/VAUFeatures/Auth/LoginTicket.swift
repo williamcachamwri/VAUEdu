@@ -105,8 +105,8 @@ struct LoginRoute: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             station("SGN", "Tân Sơn Nhất", .leading)
-            Image(systemName: "arrow.right")
-                .font(.title3.weight(.regular))
+            VAUIcon("arrow.right")
+                .font(.title3)
                 .foregroundStyle(palette.tertiaryInk)
                 .frame(maxWidth: .infinity, minHeight: 44)
             station("VAU", destination, .trailing)

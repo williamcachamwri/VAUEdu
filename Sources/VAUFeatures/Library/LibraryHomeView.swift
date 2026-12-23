@@ -34,7 +34,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                FlightHeading(L10n.string("library.title", language: language), symbol: "books.vertical")
+                FlightHeading(L10n.string("library.title", language: language), route: .library)
                 Picker(L10n.string("library.title", language: language), selection: $store.selectedTab) {
                     ForEach(LibraryShelfTab.allCases, id: \.self) { tab in
                         Text(L10n.string(tab == .discover ? "library.discover" : "library.my_shelf", language: language))
@@ -237,7 +237,7 @@ public struct LibraryHomeView<PDFContent: View>: View {
                                 withAnimation(reduceMotion ? nil : .snappy) { coverGrid.toggle() }
                                 tabHapticTick += 1
                             } label: {
-                                Image(systemName: coverGrid ? "list.bullet" : "square.grid.2x2")
+                                VAUIcon(coverGrid ? "list.bullet" : "square.grid.2x2")
                                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                                     .frame(width: 28, height: 32)
                             }
@@ -326,8 +326,8 @@ public struct LibraryHomeView<PDFContent: View>: View {
                 .shadow(color: .black.opacity(0.16), radius: 6, x: 2, y: 5)
                 .overlay(alignment: .topTrailing) {
                     if store.isBookSaved(book.id) {
-                        Image(systemName: "bookmark.fill").font(.title2)
-                            .foregroundStyle(.orange).shadow(radius: 2).offset(x: -8, y: -3)
+                        VAUIcon("bookmark.fill").font(.title2)
+                            .foregroundStyle(palette.accentBlue).shadow(radius: 2).offset(x: -8, y: -3)
                     }
                 }
                 .padding(.bottom, 5)
@@ -366,9 +366,9 @@ public struct LibraryHomeView<PDFContent: View>: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                         if saved {
-                            Image(systemName: "bookmark.fill")
+                            VAUIcon("bookmark.fill")
                                 .font(VAUType.footnote)
-                                .foregroundStyle(palette.accentCopper)
+                                .foregroundStyle(palette.accentBlue)
                                 .accessibilityHidden(true)
                         }
                     }

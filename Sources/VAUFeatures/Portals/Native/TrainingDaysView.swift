@@ -215,7 +215,7 @@ public struct TrainingDaysView: View {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Training Days" : "Ngày rèn luyện",
-                    symbol: "flame"
+                    route: .webPortal(.trainingDays)
                 )
 
                 switch store.state {
@@ -631,7 +631,7 @@ public struct TrainingDaysView: View {
                                 Rectangle()
                                     .fill(palette.elevatedSurface)
                                     .overlay {
-                                        Image(systemName: "flame")
+                                        VAUIcon("flame")
                                             .font(.title2)
                                             .foregroundStyle(palette.tertiaryInk.opacity(0.4))
                                     }
@@ -752,7 +752,7 @@ public struct TrainingDaysView: View {
     private func searchField(placeholder: String, text: Binding<String>) -> some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: "magnifyingglass")
+            VAUIcon("magnifyingglass")
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.tertiaryInk)
             TextField(placeholder, text: text)
@@ -763,7 +763,7 @@ public struct TrainingDaysView: View {
                 Button {
                     text.wrappedValue = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    VAUIcon("xmark.circle.fill")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.tertiaryInk)
                 }
@@ -894,7 +894,7 @@ private struct TrainingEventDetailSheet: View {
                                 borderColor: palette.danger.opacity(0.35)
                             ) {
                                 HStack(spacing: VAUSpacing.xs) {
-                                    Image(systemName: "exclamationmark.triangle")
+                                    VAUIcon("exclamationmark.triangle")
                                         .foregroundStyle(palette.danger)
                                     Text(actionError)
                                         .vauTextStyle(.footnote)
@@ -1045,7 +1045,7 @@ private struct TrainingEventDetailSheet: View {
 
     private func detailRow(icon: String, label: String, value: String) -> some View {
         HStack(alignment: .top, spacing: VAUSpacing.xs) {
-            Image(systemName: icon)
+            VAUIcon(icon)
                 .font(.system(size: 13))
                 .foregroundStyle(palette.accentBlue)
                 .frame(width: 18)
@@ -1121,8 +1121,8 @@ private struct TrainingEventDetailSheet: View {
             }
         } label: {
             HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                Image(
-                    systemName: isSelected
+                VAUIcon(
+                    isSelected
                         ? (event.oneSessionPerStudent ? "largecircle.fill.circle" : "checkmark.circle.fill")
                         : "circle"
                 )
@@ -1159,9 +1159,10 @@ private struct TrainingEventDetailSheet: View {
                             if event.requiresCheckout {
                                 StatusPill(
                                     attendance.checkoutAt != nil
-                                        ? "Check-out ✓"
+                                        ? "Check-out"
                                         : (language == .en ? "No check-out" : "Chưa check-out"),
                                     tone: attendance.checkoutAt != nil ? .success : .copper,
+                                    systemImage: attendance.checkoutAt != nil ? "checkmark" : nil,
                                     compact: true
                                 )
                             }
@@ -1234,8 +1235,8 @@ private struct TrainingEventDetailSheet: View {
                     Button {
                         showsCancelConfirm = true
                     } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 16, weight: .semibold))
+                        VAUIcon("trash")
+                            .font(.system(size: 16))
                             .foregroundStyle(palette.danger)
                             .frame(width: 46, height: 44)
                             .background(palette.danger.opacity(0.14), in: shape)
@@ -1251,7 +1252,7 @@ private struct TrainingEventDetailSheet: View {
                             if isMutating {
                                 ProgressView().tint(palette.onAccent).controlSize(.small)
                             } else {
-                                Image(systemName: "checkmark.seal")
+                                VAUIcon("checkmark.seal")
                             }
                             Text(
                                 !event.canRegister

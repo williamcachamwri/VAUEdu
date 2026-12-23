@@ -136,7 +136,7 @@ public struct DegreeLookupView: View {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Degree Lookup" : "Tra cứu văn bằng",
-                    symbol: "checkmark.seal"
+                    route: .webPortal(.degreeLookup)
                 )
 
                 documentTypeRail
@@ -153,7 +153,7 @@ public struct DegreeLookupView: View {
                         borderColor: palette.danger.opacity(0.35)
                     ) {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(systemName: "exclamationmark.triangle")
+                            VAUIcon("exclamationmark.triangle")
                                 .foregroundStyle(palette.danger)
                             Text(errorMessage)
                                 .vauTextStyle(.footnote)
@@ -257,8 +257,8 @@ public struct DegreeLookupView: View {
                             }
                             Task { await store.refreshCaptcha() }
                         } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(VAUType.subheadline.weight(.semibold))
+                            VAUIcon("arrow.clockwise")
+                                .font(VAUType.subheadline)
                                 .foregroundStyle(palette.primaryInk)
                                 .rotationEffect(.degrees(captchaSpinAngle))
                                 .frame(width: 42, height: 42)
@@ -304,8 +304,8 @@ public struct DegreeLookupView: View {
                                 .tint(palette.onAccent)
                                 .controlSize(.small)
                         } else {
-                            Image(systemName: "magnifyingglass")
-                                .font(VAUType.subheadline.weight(.semibold))
+                            VAUIcon("magnifyingglass")
+                                .font(VAUType.subheadline)
                         }
                         Text(language == .en ? "Verify Degree" : "Tra cứu văn bằng")
                             .vauTextStyle(.headline)
@@ -340,7 +340,7 @@ public struct DegreeLookupView: View {
         } else {
             ZStack {
                 palette.elevatedSurface
-                Image(systemName: "photo")
+                VAUIcon("photo")
                     .foregroundStyle(palette.tertiaryInk)
             }
         }

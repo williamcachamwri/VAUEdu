@@ -110,8 +110,8 @@ public struct PersonalTabView: View {
             Spacer(minLength: 0)
             if store.summary?.hasValidQRCode == true, store.platformBridge != nil {
                 Button { showsQR = true } label: {
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 21, weight: .medium))
+                    VAUIcon("qrcode")
+                        .font(.system(size: 21))
                         .foregroundStyle(palette.primaryInk)
                         .frame(width: 44, height: 44)
                         .background(palette.surface, in: Circle())
@@ -163,7 +163,7 @@ public struct PersonalTabView: View {
             ObsidianDivider(inset: 52)
             Button(role: .destructive) { showsLogoutConfirm = true } label: {
                 PersonalRow(title: text("personal.logout"), symbol: "rectangle.portrait.and.arrow.right",
-                            disclosure: false, tint: palette.danger)
+                            disclosure: false, destructive: true)
             }
             .buttonStyle(.obsidianPressable(scale: 0.985))
         }
@@ -209,21 +209,17 @@ private struct PersonalRow: View {
     var detail: String? = nil
     var value: String? = nil
     var disclosure = true
-    var tint: Color? = nil
+    var destructive = false
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.body.weight(.medium))
-                .frame(width: 24)
-                .foregroundStyle(tint ?? palette.secondaryInk)
-                .accessibilityHidden(true)
+            VAUIcon(symbol, role: destructive ? .destructiveRow : .row)
             let layout = type >= .xLarge || (value?.count ?? 0) > 10
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
                 : AnyLayout(HStackLayout(spacing: 10))
             layout {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.body).foregroundStyle(tint ?? palette.primaryInk)
+                    Text(title).font(.body).foregroundStyle(destructive ? palette.danger : palette.primaryInk)
                     if let detail {
                         Text(detail).font(.footnote).foregroundStyle(palette.secondaryInk)
                     }
@@ -236,10 +232,7 @@ private struct PersonalRow: View {
                 }
             }
             if disclosure {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(palette.tertiaryInk)
-                    .accessibilityHidden(true)
+                VAUIcon.disclosure
             }
         }
         .multilineTextAlignment(.leading)
@@ -254,13 +247,11 @@ struct PersonalLinks: View {
     enum Group { case academic, portals }
     private struct Link: Identifiable {
         let key: String
-        let symbol: String
         let route: AppRoute
         var id: AppRoute { route }
 
-        init(_ key: String, _ symbol: String, _ route: AppRoute) {
+        init(_ key: String, _ route: AppRoute) {
             self.key = key
-            self.symbol = symbol
             self.route = route
         }
     }
@@ -272,25 +263,25 @@ struct PersonalLinks: View {
     let onNavigate: ((AppRoute) -> Void)?
 
     private static let shortcuts = [
-        Link("home.utility_grades", "chart.bar.fill", .grades),
-        Link("home.utility_discipline", "medal.fill", .disciplineResults),
-        Link("home.utility_attendance", "checkmark.circle.fill", .attendance)
+        Link("home.utility_grades", .grades),
+        Link("home.utility_discipline", .disciplineResults),
+        Link("home.utility_attendance", .attendance)
     ]
     private static let academics = [
-        Link("home.utility_tuition", "creditcard", .tuition),
-        Link("home.utility_surveys", "checklist", .surveys),
-        Link("home.utility_library", "books.vertical", .library),
-        Link("home.utility_campus_map", "map", .campusMap(focusRoom: nil))
+        Link("home.utility_tuition", .tuition),
+        Link("home.utility_surveys", .surveys),
+        Link("home.utility_library", .library),
+        Link("home.utility_campus_map", .campusMap(focusRoom: nil))
     ]
     private static let portals = [
-        Link("home.utility_training_days", "flag", .webPortal(.trainingDays)),
-        Link("personal.exam_portal", "checklist.checked", .webPortal(.examPortal)),
-        Link("personal.support", "lifepreserver", .webPortal(.support)),
-        Link("personal.voice", "bubble.left.and.text.bubble.right", .webPortal(.voice)),
-        Link("personal.admissions", "airplane.departure", .admissionsDirectory),
-        Link("personal.degree_lookup", "doc.text.magnifyingglass", .webPortal(.degreeLookup)),
-        Link("personal.student_services", "building.columns", .webPortal(.studentServices)),
-        Link("personal.handbook", "book.closed", .webPortal(.handbook))
+        Link("home.utility_training_days", .webPortal(.trainingDays)),
+        Link("personal.exam_portal", .webPortal(.examPortal)),
+        Link("personal.support", .webPortal(.support)),
+        Link("personal.voice", .webPortal(.voice)),
+        Link("personal.admissions", .admissionsDirectory),
+        Link("personal.degree_lookup", .webPortal(.degreeLookup)),
+        Link("personal.student_services", .webPortal(.studentServices)),
+        Link("personal.handbook", .webPortal(.handbook))
     ]
 
     var body: some View {
@@ -309,10 +300,7 @@ struct PersonalLinks: View {
                             }
                             Button { onNavigate?(link.route) } label: {
                                 VStack(spacing: 8) {
-                                    Image(systemName: link.symbol)
-                                        .font(.system(size: 21, weight: .medium))
-                                        .foregroundStyle(palette.accentBlue)
-                                        .frame(height: 25)
+                                    VAUIcon(link.route.navigationSymbol, role: .shortcut)
                                     Text(shortTitle(link))
                                         .font(.footnote.weight(.medium))
                                         .foregroundStyle(palette.primaryInk)
@@ -345,7 +333,7 @@ struct PersonalLinks: View {
         ForEach(links) { link in
             if link.id != links.first?.id { ObsidianDivider(inset: 52) }
             Button { onNavigate?(link.route) } label: {
-                PersonalRow(title: L10n.string(link.key, language: language), symbol: link.symbol)
+                PersonalRow(title: L10n.string(link.key, language: language), symbol: link.route.navigationSymbol)
             }
             .buttonStyle(.obsidianPressable(scale: 0.985))
         }
@@ -385,7 +373,7 @@ struct PersonalPreferences: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             ObsidianDivider(inset: 52)
-            setting(.reminders, title: "personal.reminders", symbol: "bell.badge",
+            setting(.reminders, title: "personal.reminders",
                     value: store.preferences.studyRemindersEnabled
                         ? L10n.string("schedule.reminders_lead", language: store.language,
                                       arguments: ["minutes": "\(store.preferences.reminderLeadMinutes)"])
@@ -393,7 +381,7 @@ struct PersonalPreferences: View {
                 ReminderSettingsView(store: store)
             }
             ObsidianDivider(inset: 52)
-            setting(.bellSchedule, title: "personal.bell_schedule", symbol: "clock", value: "1–15") {
+            setting(.bellSchedule, title: "personal.bell_schedule", value: "1–15") {
                 BellScheduleEditorView(store: store)
             }
         }
@@ -425,7 +413,7 @@ struct PersonalPreferences: View {
             Task { await store.setTheme(theme) }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: symbol).accessibilityHidden(true)
+                VAUIcon(symbol).accessibilityHidden(true)
                 Text(text(title))
             }
             .font(.footnote.weight(.semibold))
@@ -473,20 +461,17 @@ struct PersonalPreferences: View {
 
     private func controlLabel(_ title: String, symbol: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .frame(width: 24)
-                .foregroundStyle(palette.secondaryInk)
-                .accessibilityHidden(true)
+            VAUIcon(symbol, role: .row)
             Text(text(title)).foregroundStyle(palette.primaryInk)
         }
         .font(.body)
     }
 
     @ViewBuilder private func setting<Destination: View>(
-        _ route: SettingsDestination, title: String, symbol: String, value: String,
+        _ route: SettingsDestination, title: String, value: String,
         @ViewBuilder destination: () -> Destination
     ) -> some View {
-        let row = PersonalRow(title: text(title), symbol: symbol, value: value)
+        let row = PersonalRow(title: text(title), symbol: AppRoute.settingsDetail(route).navigationSymbol, value: value)
         if let onNavigate {
             Button { onNavigate(.settingsDetail(route)) } label: { row }
                 .buttonStyle(.obsidianPressable(scale: 0.985))

@@ -150,7 +150,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
                 hudHapticTick += 1
                 showsSearchSheet = true
             } label: {
-                Image(systemName: "magnifyingglass")
+                VAUIcon("magnifyingglass")
                     .frame(width: 44, height: 44)
                     .background(palette.primaryInk, in: Circle())
                     .foregroundStyle(palette.canvas)
@@ -158,10 +158,10 @@ public struct CampusMapView<Scene3DContent: View>: View {
             .accessibilityLabel(L10n.string("common.search", language: language))
 
             Button { onOpenAppleMaps(controller.currentOriginGate) } label: {
-                Image(systemName: "location.north.fill")
+                VAUIcon("location.north.fill")
                     .frame(width: 44, height: 44)
                     .background(palette.surface, in: Circle())
-                    .foregroundStyle(palette.accentCopper)
+                    .foregroundStyle(palette.accentBlue)
             }
             .accessibilityLabel(L10n.string("map.open_apple_maps", language: language))
         }
@@ -207,7 +207,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
                 hudHapticTick += 1
                 showsOverview = true
             } label: {
-                Image(systemName: "map.fill")
+                VAUIcon("map.fill")
                     .foregroundStyle(showsOverview ? palette.signInk : palette.primaryInk)
                     .frame(width: 42, height: 36)
                     .background(showsOverview ? palette.signFill : Color.clear, in: .rect(cornerRadius: 8))
@@ -250,7 +250,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
             borderColor: palette.warning.opacity(0.35)
         ) {
             HStack(spacing: VAUSpacing.xs) {
-                Image(systemName: "exclamationmark.triangle")
+                VAUIcon("exclamationmark.triangle")
                     .font(VAUType.footnoteMedium)
                     .foregroundStyle(palette.warning)
                 Text(message)
@@ -261,7 +261,7 @@ public struct CampusMapView<Scene3DContent: View>: View {
                 Button {
                     roomNotFoundMessage = nil
                 } label: {
-                    Image(systemName: "xmark")
+                    VAUIcon("xmark")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.secondaryInk)
                 }

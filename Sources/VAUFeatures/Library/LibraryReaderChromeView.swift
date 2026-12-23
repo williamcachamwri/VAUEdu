@@ -29,8 +29,8 @@ public struct LibraryReaderFallbackView: View {
             Spacer()
 
             VStack(spacing: VAUSpacing.sm) {
-                Image(systemName: "doc.richtext")
-                    .font(.system(size: 36, weight: .regular))
+                VAUIcon("doc.richtext")
+                    .font(.system(size: 36))
                     .foregroundStyle(style.secondaryInk)
                     .accessibilityHidden(true)
 
@@ -198,8 +198,8 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                         dismiss()
                     }
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(VAUType.subheadline.weight(.semibold))
+                    VAUIcon("xmark")
+                        .font(VAUType.subheadline)
                         .foregroundStyle(palette.primaryInk)
                         .frame(width: 40, height: 40)
                         .vauFloatingGlass(in: Circle(), interactive: true)
@@ -220,7 +220,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                     Button {
                         showsSearchSheet = true
                     } label: {
-                        Image(systemName: "magnifyingglass")
+                        VAUIcon("magnifyingglass")
                             .font(VAUType.subheadline)
                             .foregroundStyle(palette.primaryInk)
                             .frame(width: 40, height: 40)
@@ -237,7 +237,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                         isFocusMode = true
                     }
                 } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    VAUIcon("arrow.up.left.and.arrow.down.right")
                         .font(VAUType.footnoteMedium)
                         .foregroundStyle(palette.primaryInk)
                         .frame(width: 40, height: 40)
@@ -271,7 +271,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                 }
             }
         } label: {
-            Image(systemName: themeSymbol(store.readerTheme))
+            VAUIcon(themeSymbol(store.readerTheme))
                 .font(VAUType.subheadline)
                 .foregroundStyle(palette.primaryInk)
                 .frame(width: 40, height: 40)
@@ -295,7 +295,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                 Button {
                     showsTOCSheet = true
                 } label: {
-                    Image(systemName: "list.bullet.indent")
+                    VAUIcon("list.bullet.indent")
                         .font(VAUType.subheadline)
                         .foregroundStyle(palette.primaryInk)
                         .frame(width: 42, height: 42)
@@ -310,7 +310,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                         pageHapticTick += 1
                         currentPage -= 1
                     } label: {
-                        Image(systemName: "chevron.left")
+                        VAUIcon("chevron.left")
                             .font(VAUType.footnoteMedium)
                             .foregroundStyle(currentPage > 1 ? palette.primaryInk : palette.tertiaryInk)
                             .frame(width: 30, height: 30)
@@ -378,7 +378,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                         pageHapticTick += 1
                         currentPage += 1
                     } label: {
-                        Image(systemName: "chevron.right")
+                        VAUIcon("chevron.right")
                             .font(VAUType.footnoteMedium)
                             .foregroundStyle(currentPage < totalPages ? palette.primaryInk : palette.tertiaryInk)
                             .frame(width: 30, height: 30)
@@ -550,7 +550,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "magnifyingglass")
+                    VAUIcon("magnifyingglass")
                         .foregroundStyle(palette.secondaryInk)
                     TextField(
                         language == .en ? "Search text in \(totalPages) pages..." : "Tìm nội dung trong \(totalPages) trang...",
@@ -570,7 +570,7 @@ public struct LibraryReaderChromeView<PDFContent: View>: View {
                         Button {
                             searchController.clear()
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            VAUIcon("xmark.circle.fill")
                                 .foregroundStyle(palette.tertiaryInk)
                         }
                         .buttonStyle(.plain)

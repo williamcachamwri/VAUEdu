@@ -36,8 +36,7 @@ private struct ToastStack: View {
         ZStack(alignment: .top) {
             ForEach(Array(queue.notices.enumerated()), id: \.element.id) { i, notice in
                 HStack(spacing: 11) {
-                    Image(systemName: notice.failure ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                        .symbolRenderingMode(.hierarchical)
+                    VAUIcon(notice.failure ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                         .font(.title2)
                         .foregroundStyle(notice.failure ? palette.danger : palette.success)
                         .symbolEffect(.bounce, value: reduceMotion ? nil : queue.notices.first?.id)
@@ -47,7 +46,7 @@ private struct ToastStack: View {
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button { queue.dismiss(notice.id) } label: {
-                        Image(systemName: "xmark").font(.caption.bold())
+                        VAUIcon("xmark").font(.caption)
                             .frame(width: 42, height: 44).contentShape(Rectangle())
                     }
                     .foregroundStyle(palette.secondaryInk).buttonStyle(.plain)

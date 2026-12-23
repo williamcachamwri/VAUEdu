@@ -44,7 +44,7 @@ public struct StaleDataBanner: View {
             borderColor: borderTint
         ) {
             HStack(spacing: VAUSpacing.sm) {
-                Image(systemName: "icloud.slash")
+                VAUIcon("icloud.slash")
                     .font(VAUType.subheadline)
                     .foregroundStyle(palette.warning)
                     .accessibilityHidden(true)
@@ -72,7 +72,7 @@ public struct StaleDataBanner: View {
                                 ProgressView()
                                     .controlSize(.small)
                             } else {
-                                Image(systemName: "arrow.clockwise")
+                                VAUIcon("arrow.clockwise")
                                     .font(VAUType.footnoteMedium)
                             }
                             if let refreshTitle, !refreshTitle.isEmpty {

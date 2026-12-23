@@ -257,6 +257,7 @@ public struct StudentRootShellView<
                 }
                 .tabItem {
                     Label(sessionStore.localized("tab." + tab.rawValue), systemImage: icon(tab))
+                        .symbolVariant(router.selectedTab == tab ? .fill : .none)
                 }
                 .tag(tab)
                 #if os(iOS)
@@ -267,7 +268,6 @@ public struct StudentRootShellView<
         #if os(iOS)
         .tabBarMinimizeBehavior(.onScrollDown)
         #endif
-        .tint(.accentColor)
         .vauSensoryFeedback(trigger: router.selectedTab, style: .selection)
     }
 

@@ -32,7 +32,7 @@ public struct AttendanceHistoryView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                FlightHeading(L10n.string("attendance.title", language: language), symbol: "checkmark")
+                FlightHeading(L10n.string("attendance.title", language: language), route: .attendance)
                 if store.isStale, let cachedAt = store.cachedAt {
                     StaleDataBanner(
                         cachedAt: cachedAt,
@@ -96,7 +96,7 @@ public struct AttendanceHistoryView: View {
             }
         } else {
             VAUEmptyStateView(
-                systemImage: "checklist",
+                systemImage: AppRoute.attendance.navigationSymbol,
                 title: L10n.string("common.no_data", language: language)
             )
         }
@@ -129,7 +129,7 @@ public struct AttendanceHistoryView: View {
                             let ink = mark.tone.foreground(in: palette)
                             Button { selectedRecord = item } label: {
                                 VStack(spacing: 6) {
-                                    Image(systemName: mark.icon).font(.body.weight(.medium))
+                                    VAUIcon(mark.icon).font(.body)
                                     Text(item.sessionDate, format: .dateTime.day().month(.twoDigits))
                                         .font(.system(size: 11, weight: .medium)).minimumScaleFactor(0.7)
                                 }
@@ -351,10 +351,7 @@ private struct AttendanceSessionRow: View {
                         )
                     }
 
-                    Image(systemName: "chevron.right")
-                        .font(VAUType.footnoteMedium)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .accessibilityHidden(true)
+                    VAUIcon.disclosure
                 }
             }
         }

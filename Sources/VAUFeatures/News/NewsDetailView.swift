@@ -413,14 +413,14 @@ public struct NewsDetailView: View {
                             openExternalURL(shareURL)
                         } label: {
                             HStack(spacing: VAUSpacing.xs) {
-                                Image(systemName: "safari")
+                                VAUIcon("safari")
                                     .font(VAUType.footnoteMedium)
                                 Text(language == .en ? "Open in Browser" : "Mở trên trình duyệt")
                                     .vauTextStyle(.footnoteMedium)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
                                 Spacer(minLength: 0)
-                                Image(systemName: "arrow.up.right")
+                                VAUIcon("arrow.up.right")
                                     .font(VAUType.footnote)
                             }
                             .foregroundStyle(palette.accentBlue)
@@ -447,11 +447,7 @@ public struct NewsDetailView: View {
             ForEach(attachments) { attachment in
                 ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control) {
                     HStack(spacing: VAUSpacing.sm) {
-                        Image(systemName: attachmentIcon(for: attachment))
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(palette.accentBlue)
-                            .frame(width: 24, alignment: .center)
-                            .accessibilityHidden(true)
+                        VAUIcon(attachmentIcon(for: attachment), role: .row)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(attachment.fileName)
@@ -475,7 +471,7 @@ public struct NewsDetailView: View {
                         Button {
                             openExternalURL(attachment.fileURL)
                         } label: {
-                            Image(systemName: "arrow.down.circle")
+                            VAUIcon("arrow.down.circle")
                                 .font(VAUType.headline)
                                 .foregroundStyle(palette.accentBlue)
                         }
@@ -483,7 +479,7 @@ public struct NewsDetailView: View {
                         .accessibilityLabel(language == .en ? "Open attachment" : "Mở tệp đính kèm")
 
                         ShareLink(item: attachment.fileURL) {
-                            Image(systemName: "square.and.arrow.up")
+                            VAUIcon("square.and.arrow.up")
                                 .font(VAUType.subheadline)
                                 .foregroundStyle(palette.secondaryInk)
                         }
@@ -550,10 +546,7 @@ public struct NewsDetailView: View {
 
             Spacer(minLength: VAUSpacing.xs)
 
-            Image(systemName: "chevron.right")
-                .font(VAUType.footnoteMedium)
-                .foregroundStyle(palette.tertiaryInk)
-                .accessibilityHidden(true)
+            VAUIcon.disclosure
         }
         .contentShape(Rectangle())
     }

@@ -88,6 +88,7 @@ struct AgendaFace: View {
             }
         }
         .environment(\.locale, Locale(identifier: vi ? "vi_VN" : "en_GB"))
+        .symbolRenderingMode(.monochrome)
         .widgetURL(URL(string: "vauedu://schedule"))
         .containerBackground(for: .widget) { stock }
     }
@@ -103,6 +104,7 @@ struct AgendaFace: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Image(systemName: item.isExam ? "pencil" : "airplane.departure")
+                    .fontWeight(.medium)
                 Text(item.isExam ? (vi ? "LỊCH THI" : "EXAM") : label)
                 Spacer(minLength: 1)
                 if !small {
@@ -162,11 +164,11 @@ struct AgendaFace: View {
     private func pocketStub(_ item: WidgetAgenda.Class) -> some View {
         HStack(spacing: 4) {
             if roomLabel(item).count <= 6 {
-                Image(systemName: "door.left.hand.open").font(.caption2)
+                Image(systemName: "door.left.hand.open").fontWeight(.medium).font(.caption2)
             }
             Text(roomLabel(item)).bold().truncationMode(.middle)
             Spacer(minLength: 2)
-            Image(systemName: "arrow.right").font(.caption2)
+            Image(systemName: "arrow.right").fontWeight(.medium).font(.caption2)
             time(item.end)
         }
         .font(.system(size: 14, weight: .medium, design: .monospaced))
@@ -180,7 +182,7 @@ struct AgendaFace: View {
     // Draw across both pieces of paper, outside the tinted stub. WidgetKit
     // supplies an opaque background, so use a contrasting recess at each edge.
     private var tearLine: some View {
-        Canvas { context, size in
+        Canvas { [small] context, size in
             let length = small ? size.width : size.height
             let seam = small ? size.height - pocketHeight : size.width - gateWidth(size.width)
             let radius: CGFloat = 6
@@ -212,7 +214,7 @@ struct AgendaFace: View {
     }
 
     private var routeLine: some View {
-        // One coordinate space for the origin, evenly spaced dots and fuselage.
+        // Reserve the trailing 14 points for the aircraft symbol.
         Canvas { context, size in
             let y = size.height / 2
             let nose = size.width
@@ -227,19 +229,11 @@ struct AgendaFace: View {
             for index in 1..<intervals {
                 dot(at: 2 + CGFloat(index) * (tail - 2) / CGFloat(intervals), radius: 0.95)
             }
-            // Mirror the wings around the same centerline as the dotted path.
-            var plane = Path()
-            plane.move(to: CGPoint(x: nose, y: y))
-            let half: [CGPoint] = [
-                .init(x: -1.6, y: 1.15), .init(x: -5, y: 1.15),
-                .init(x: -8.7, y: 6), .init(x: -10.2, y: 6),
-                .init(x: -8, y: 1.1), .init(x: -11.6, y: 0.75),
-                .init(x: -13.1, y: 2.4), .init(x: -14, y: 2.4), .init(x: -13.4, y: 0)
-            ]
-            for point in half { plane.addLine(to: CGPoint(x: nose + point.x, y: y + point.y)) }
-            for point in half.reversed() { plane.addLine(to: CGPoint(x: nose + point.x, y: y - point.y)) }
-            plane.closeSubpath()
-            context.fill(plane, with: ink)
+        }
+        .overlay(alignment: .trailing) {
+            Image(systemName: "airplane")
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 14)
         }
         .frame(minWidth: 26, maxWidth: .infinity).frame(height: 16)
         .foregroundStyle(accent).accessibilityHidden(true)
@@ -312,6 +306,7 @@ struct AgendaFace: View {
                     .font(.caption.bold().monospaced()).tracking(1)
                 Spacer()
                 Image(systemName: current ? "calendar.badge.checkmark" : "arrow.clockwise")
+                    .fontWeight(.medium)
             }.foregroundStyle(accent).widgetAccentable()
             if large {
                 FlightStamp().foregroundStyle(accent).frame(maxWidth: .infinity).accessibilityHidden(true)

@@ -48,7 +48,7 @@ public struct TuitionExtensionView: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
-                FlightHeading(L10n.string("tuition.title", language: language), symbol: "creditcard")
+                FlightHeading(L10n.string("tuition.title", language: language), route: .tuition)
                 if !store.semesters.isEmpty {
                     semesterSelectorRow
                 }
@@ -104,14 +104,14 @@ public struct TuitionExtensionView: View {
                         HStack {
                             Text(semester.name)
                             if semester.id == store.selectedSemesterID {
-                                Image(systemName: "checkmark")
+                                VAUIcon("checkmark")
                             }
                         }
                     }
                 }
             } label: {
                 HStack(spacing: VAUSpacing.xs) {
-                    Image(systemName: "calendar")
+                    VAUIcon("calendar")
                         .font(VAUType.footnoteMedium)
                         .foregroundStyle(palette.accentBlue)
 
@@ -126,7 +126,7 @@ public struct TuitionExtensionView: View {
                     .minimumScaleFactor(0.80)
                     .allowsTightening(true)
 
-                    Image(systemName: "chevron.up.chevron.down")
+                    VAUIcon("chevron.up.chevron.down")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.tertiaryInk)
                 }
@@ -357,8 +357,8 @@ private struct TuitionSectionCard: View {
                 if section.canEditExtension(asOf: now) {
                     Button(action: onEditExtension) {
                         HStack(spacing: VAUSpacing.xs) {
-                            Image(
-                                systemName: section.hasTuitionExtension
+                            VAUIcon(
+                                section.hasTuitionExtension
                                     ? "calendar.badge.clock"
                                     : "calendar.badge.plus"
                             )

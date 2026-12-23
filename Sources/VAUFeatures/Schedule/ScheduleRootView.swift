@@ -227,7 +227,7 @@ public struct ScheduleRootView: View {
                                         )
                                     }
                                     if isSelected {
-                                        Image(systemName: "checkmark")
+                                        VAUIcon("checkmark")
                                             .font(VAUType.footnoteMedium)
                                             .foregroundStyle(palette.accentBlue)
                                     }
@@ -421,9 +421,9 @@ struct ScheduleToolbar: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button(action: showReminders) {
-                    Image(systemName: reminders ? "bell.fill" : "bell.slash")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(palette.primaryInk)
+                    VAUIcon(reminders ? "bell.fill" : "bell.slash")
+                        .font(.system(size: 19))
+                        .foregroundStyle(reminders ? palette.accentBlue : palette.secondaryInk)
                         .frame(width: 44, height: 44)
                         .background(palette.surface, in: Circle())
                 }
@@ -442,7 +442,7 @@ struct ScheduleToolbar: View {
                         Text(semester ?? text("schedule.semester_picker"))
                             .font(.subheadline.weight(.medium))
                             .multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.down").font(.caption.bold())
+                        VAUIcon("chevron.down").font(.caption)
                     }
                     .foregroundStyle(palette.secondaryInk)
                     .frame(minHeight: 44)

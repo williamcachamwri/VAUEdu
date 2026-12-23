@@ -24,17 +24,11 @@ public struct VAUEmptyStateView: View {
 
     public var body: some View {
         VStack(spacing: VAUSpacing.sm) {
-            ZStack {
-                Circle()
-                    .fill(palette.elevatedSurface)
-                Circle()
-                    .strokeBorder(palette.hairline, lineWidth: VAURadius.hairline)
-                Image(systemName: systemImage)
-                    .font(VAUType.title)
-                    .foregroundStyle(palette.secondaryInk)
-            }
-            .frame(width: 52, height: 52)
-            .accessibilityHidden(true)
+            VAUIcon(systemImage)
+                .font(VAUType.title)
+                .foregroundStyle(palette.secondaryInk)
+                .frame(width: 52, height: 52)
+                .accessibilityHidden(true)
 
             VStack(spacing: VAUSpacing.xxs) {
                 Text(title)
@@ -116,7 +110,7 @@ public struct VAUErrorRetryView: View {
                             palette.danger.opacity(palette.isDark ? 0.28 : 0.22),
                             lineWidth: VAURadius.hairline
                         )
-                    Image(systemName: systemImage)
+                    VAUIcon(systemImage)
                         .font(VAUType.headline)
                         .foregroundStyle(palette.danger)
                 }
@@ -140,7 +134,7 @@ public struct VAUErrorRetryView: View {
                 let buttonShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
                 Button(action: onRetry) {
                     HStack(spacing: VAUSpacing.xxs) {
-                        Image(systemName: "arrow.clockwise")
+                        VAUIcon("arrow.clockwise")
                             .font(VAUType.footnoteMedium)
                         Text(retryTitle)
                             .vauTextStyle(.footnoteMedium)

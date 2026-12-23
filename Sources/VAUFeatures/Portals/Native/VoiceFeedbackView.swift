@@ -271,7 +271,7 @@ public struct VoiceFeedbackView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                     FlightHeading(language == .en ? "Your Voice" : "Tiếng nói của bạn",
-                                  symbol: "waveform.and.mic")
+                                  route: .webPortal(.voice))
                     weeklyTelemetryStrip
                         .vauEntrance(visible: hasAppeared, index: 0)
                     trendingTopics
@@ -291,7 +291,7 @@ public struct VoiceFeedbackView: View {
                                 withAnimation(reduceMotion ? nil : .snappy) { showingFilters.toggle() }
                             } label: {
                                 let active = store.selectedDepartmentID != nil || store.selectedTopicID != nil
-                                Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                                VAUIcon(active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                                     .frame(width: 32, height: 34)
                                     .foregroundStyle(active || showingFilters ? palette.accentBlue : palette.primaryInk)
                             }
@@ -428,7 +428,7 @@ public struct VoiceFeedbackView: View {
                             Task { await store.reloadForum() }
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: dept ? "building.2" : "number")
+                                VAUIcon(dept ? "building.2" : "number")
                                 Text(item.name).lineLimit(1)
                                 Text(item.count.formatted()).monospacedDigit().opacity(0.78)
                             }
@@ -448,7 +448,7 @@ public struct VoiceFeedbackView: View {
     private var inlineSearchField: some View {
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: "magnifyingglass")
+            VAUIcon("magnifyingglass")
                 .font(VAUType.footnote)
                 .foregroundStyle(palette.tertiaryInk)
             TextField(
@@ -462,7 +462,7 @@ public struct VoiceFeedbackView: View {
                 Button {
                     store.searchQuery = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    VAUIcon("xmark.circle.fill")
                         .font(VAUType.footnote)
                         .foregroundStyle(palette.tertiaryInk)
                 }
@@ -532,7 +532,6 @@ public struct VoiceFeedbackView: View {
                     eyebrow: language == .en ? "Department" : "Phòng ban",
                     value: selectedDepartmentName ?? (language == .en ? "All" : "Tất cả"),
                     systemImage: "building.2",
-                    accent: palette.accentBlue,
                     active: store.selectedDepartmentID != nil
                 )
             }
@@ -573,7 +572,6 @@ public struct VoiceFeedbackView: View {
                         eyebrow: language == .en ? "Topic" : "Chủ đề",
                         value: selectedTopicName ?? (language == .en ? "All" : "Tất cả"),
                         systemImage: "tag",
-                        accent: palette.accentCopper,
                         active: store.selectedTopicID != nil
                     )
                 }
@@ -587,8 +585,8 @@ public struct VoiceFeedbackView: View {
                     store.selectedTopicID = nil
                     Task { await store.reloadForum() }
                 } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 13, weight: .semibold))
+                    VAUIcon("arrow.counterclockwise")
+                        .font(.system(size: 13))
                         .foregroundStyle(palette.secondaryInk)
                         .frame(width: 42, height: 48)
                         .background(palette.surface, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
@@ -608,19 +606,16 @@ public struct VoiceFeedbackView: View {
         eyebrow: String,
         value: String,
         systemImage: String,
-        accent: Color,
         active: Bool
     ) -> some View {
+        let accent = palette.accentBlue
         let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
         return HStack(spacing: VAUSpacing.xs) {
-            Image(systemName: systemImage)
-                .font(.system(size: 13, weight: .semibold))
+            VAUIcon(systemImage)
+                .font(.body)
                 .foregroundStyle(active ? accent : palette.secondaryInk)
-                .frame(width: 28, height: 28)
-                .background(
-                    (active ? accent.opacity(0.16) : palette.elevatedSurface),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
+                .frame(width: 24)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(eyebrow)
@@ -635,8 +630,8 @@ public struct VoiceFeedbackView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 10, weight: .semibold))
+            VAUIcon("chevron.up.chevron.down")
+                .font(.system(size: 10))
                 .foregroundStyle(active ? accent : palette.tertiaryInk)
         }
         .padding(.horizontal, 10)
@@ -764,8 +759,8 @@ public struct VoiceFeedbackView: View {
 
                         if let firstTopic = post.topicNames.first, !firstTopic.isEmpty {
                             HStack(spacing: 4) {
-                                Image(systemName: "tag")
-                                    .font(.system(size: 10, weight: .medium))
+                                VAUIcon("tag")
+                                    .font(.system(size: 10))
                                 Text(firstTopic)
                                     .vauTextStyle(.timestamp)
                                     .lineLimit(1)
@@ -810,8 +805,8 @@ public struct VoiceFeedbackView: View {
                                     Text(topEmojis.joined())
                                         .font(.system(size: 13))
                                 } else {
-                                    Image(systemName: activeType != nil ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                        .font(.system(size: 13, weight: .semibold))
+                                    VAUIcon(activeType != nil ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                        .font(.system(size: 13))
                                 }
                                 Text("\(post.totalReactions)")
                                     .vauTextStyle(.code)
@@ -833,8 +828,8 @@ public struct VoiceFeedbackView: View {
                                 expandedReactionPostID = isPickerOpen ? nil : post.id
                             }
                         } label: {
-                            Image(systemName: isPickerOpen ? "xmark.circle.fill" : "face.smiling")
-                                .font(.system(size: 15, weight: .medium))
+                            VAUIcon(isPickerOpen ? "xmark.circle.fill" : "face.smiling")
+                                .font(.system(size: 15))
                                 .foregroundStyle(isPickerOpen ? palette.accentBlue : palette.tertiaryInk)
                                 .frame(width: 28, height: 28)
                                 .background(palette.elevatedSurface, in: Circle())
@@ -849,7 +844,7 @@ public struct VoiceFeedbackView: View {
                             selectedPost = post
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: post.replyCount > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left")
+                                VAUIcon(post.replyCount > 0 ? "bubble.left.and.text.bubble.right.fill" : "bubble.left")
                                     .font(.system(size: 13))
                                 Text(
                                     post.replyCount > 0
@@ -977,7 +972,7 @@ private struct VoiceInlineImageStrip: View {
                             case .failure:
                                 ZStack {
                                     palette.elevatedSurface
-                                    Image(systemName: "photo")
+                                    VAUIcon("photo")
                                         .foregroundStyle(palette.tertiaryInk)
                                 }
                             default:
@@ -1277,9 +1272,10 @@ private struct VoiceComposeSheet: View {
                                                 Button {
                                                     uploadedImageURLs.remove(at: idx)
                                                 } label: {
-                                                    Image(systemName: "xmark.circle.fill")
+                                                    VAUIcon("xmark.circle.fill")
                                                         .font(.system(size: 18))
-                                                        .foregroundStyle(.white, palette.danger)
+                                                        .foregroundStyle(palette.danger)
+                                                        .background(.white, in: Circle())
                                                 }
                                                 .offset(x: 4, y: -4)
                                             }
@@ -1303,7 +1299,7 @@ private struct VoiceComposeSheet: View {
                                     if uploading {
                                         ProgressView().controlSize(.small)
                                     } else {
-                                        Image(systemName: "photo.badge.plus")
+                                        VAUIcon("photo.badge.plus")
                                     }
                                     Text(
                                         uploading
@@ -1338,7 +1334,7 @@ private struct VoiceComposeSheet: View {
 
                             let searchShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
                             HStack(spacing: VAUSpacing.xs) {
-                                Image(systemName: "magnifyingglass")
+                                VAUIcon("magnifyingglass")
                                     .font(VAUType.footnote)
                                     .foregroundStyle(palette.tertiaryInk)
                                 TextField(
@@ -1395,7 +1391,7 @@ private struct VoiceComposeSheet: View {
                             borderColor: palette.danger.opacity(0.35)
                         ) {
                             HStack(spacing: VAUSpacing.xs) {
-                                Image(systemName: "exclamationmark.triangle")
+                                VAUIcon("exclamationmark.triangle")
                                     .foregroundStyle(palette.danger)
                                 Text(draftError)
                                     .vauTextStyle(.footnote)
@@ -1539,7 +1535,7 @@ private struct VoiceImageLightboxView: View {
                                 }
                             }
                     case .failure:
-                        Image(systemName: "photo.badge.exclamationmark")
+                        VAUIcon("photo.badge.exclamationmark")
                             .font(.largeTitle)
                             .foregroundStyle(.white.opacity(0.7))
                     default:
@@ -1563,8 +1559,8 @@ private struct VoiceImageLightboxView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 16, weight: .bold))
+                        VAUIcon("xmark")
+                            .font(.system(size: 16))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(.black.opacity(0.6), in: Circle())
@@ -1580,8 +1576,8 @@ private struct VoiceImageLightboxView: View {
                             zoomScale = 1
                             currentIndex = max(0, currentIndex - 1)
                         } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 18, weight: .semibold))
+                            VAUIcon("chevron.left")
+                                .font(.system(size: 18))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
                                 .background(.black.opacity(0.55), in: Circle())
@@ -1593,8 +1589,8 @@ private struct VoiceImageLightboxView: View {
                             zoomScale = 1
                             currentIndex = min(urls.count - 1, currentIndex + 1)
                         } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 18, weight: .semibold))
+                            VAUIcon("chevron.right")
+                                .font(.system(size: 18))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
                                 .background(.black.opacity(0.55), in: Circle())
