@@ -3,6 +3,7 @@ import VAUCore
 import VAUNetworking
 
 actor StubStudentRepository: StudentDataRepository {
+    nonisolated let tuitionBilling: (any TuitionBillingService)?
     private let referenceDate: Date
     private let calendar: Calendar
     private var attendanceState: AttendanceHistory
@@ -14,8 +15,10 @@ actor StubStudentRepository: StudentDataRepository {
     init(
         referenceDate: Date = Date(),
         calendar: Calendar = .current,
-        profileConfirmed: Bool = true
+        profileConfirmed: Bool = true,
+        tuitionBilling: (any TuitionBillingService)? = nil
     ) {
+        self.tuitionBilling = tuitionBilling
         self.referenceDate = referenceDate
         self.calendar = calendar
         self.attendanceState = TestStudentFixtures.attendanceHistory(around: referenceDate, calendar: calendar)
@@ -43,8 +46,11 @@ actor StubStudentRepository: StudentDataRepository {
         )
     }
 
+    private var semesterList = TestStudentFixtures.semesters
+    func setSemesters(_ semesters: [SemesterInfo]) { semesterList = semesters }
+
     func fetchSemesters() async throws -> CacheEnvelope<[SemesterInfo]> {
-        .fresh(TestStudentFixtures.semesters, at: referenceDate)
+        .fresh(semesterList, at: referenceDate)
     }
 
     func fetchWeeklySchedule(
@@ -120,11 +126,19 @@ actor StubStudentRepository: StudentDataRepository {
         return complaint
     }
 
+    typealias TuitionLoader = @Sendable (Int) async throws -> CacheEnvelope<TuitionOverview>
+    private var tuitionLoader: TuitionLoader?
+
+    func setTuitionLoader(_ loader: TuitionLoader?) {
+        tuitionLoader = loader
+    }
+
     func fetchTuitionOverview(
         studentCode: String,
         semesterID: Int
     ) async throws -> CacheEnvelope<TuitionOverview> {
-        .fresh(tuitionState, at: referenceDate)
+        if let tuitionLoader { return try await tuitionLoader(semesterID) }
+        return .fresh(tuitionState, at: referenceDate)
     }
 
     func updateTuitionExtensions(
