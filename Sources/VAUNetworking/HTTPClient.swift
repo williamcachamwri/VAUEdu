@@ -17,6 +17,7 @@ public struct HTTPRequest: Equatable, Sendable {
     public var body: Data?
     public var timeoutInterval: TimeInterval
     public var followRedirects: Bool
+    public var handleCookies = true
 
     public init(
         url: URL,
@@ -196,6 +197,7 @@ public final class URLSessionHTTPTransport: HTTPTransport, Sendable {
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method.rawValue
+        urlRequest.httpShouldHandleCookies = request.handleCookies
         urlRequest.httpBody = request.body
         urlRequest.timeoutInterval = request.timeoutInterval
         for (name, value) in request.headers {
@@ -315,7 +317,7 @@ public struct HTTPClient: Sendable {
         let response = try await transport.send(request)
         if !request.followRedirects, (300..<400).contains(response.statusCode) {
             let location = response.headerValue("Location")
-            Self.logger.warning("Blocked redirect status \(response.statusCode, privacy: .public) for \(request.url.path, privacy: .public)")
+            Self.logger.warning("Blocked redirect status \(response.statusCode, privacy: .public) for \(request.url.path, privacy: .private)")
             throw HTTPError.redirectBlocked(statusCode: response.statusCode, location: location)
         }
         return response
@@ -323,9 +325,13 @@ public struct HTTPClient: Sendable {
 
     public func execute(_ request: HTTPRequest) async throws -> HTTPResponse {
         let response = try await executeRaw(request)
+        return try validate(response, for: request)
+    }
+
+    func validate(_ response: HTTPResponse, for request: HTTPRequest) throws -> HTTPResponse {
         guard response.isSuccess else {
             let message = Self.extractServerMessage(from: response.body)
-            Self.logger.error("HTTP \(response.statusCode, privacy: .public) on \(request.method.rawValue, privacy: .public) \(request.url.path, privacy: .public)")
+            Self.logger.error("HTTP \(response.statusCode, privacy: .public) on \(request.method.rawValue, privacy: .public) \(request.url.path, privacy: .private)")
             throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
         }
         return response

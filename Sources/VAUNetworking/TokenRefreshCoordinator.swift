@@ -155,12 +155,16 @@ public struct AuthenticatedHTTPClient: Sendable {
     }
 
     public func executeRaw(_ request: HTTPRequest) async throws -> HTTPResponse {
+        try await executeRaw(request, refreshOnUnauthorized: true)
+    }
+
+    private func executeRaw(_ request: HTTPRequest, refreshOnUnauthorized: Bool) async throws -> HTTPResponse {
         let initialToken = try await refreshCoordinator.validAccessToken()
 
         let firstAttempt = request.withHeader("Authorization", value: "Bearer \(initialToken)")
         let firstResponse = try await client.executeRaw(firstAttempt)
 
-        guard firstResponse.statusCode == 401 else {
+        guard refreshOnUnauthorized, firstResponse.statusCode == 401 else {
             return firstResponse
         }
 
@@ -172,7 +176,12 @@ public struct AuthenticatedHTTPClient: Sendable {
     }
 
     public func execute(_ request: HTTPRequest) async throws -> HTTPResponse {
-        let response = try await executeRaw(request)
+        try await execute(request, refreshOnUnauthorized: true)
+    }
+
+    /// Expired tokens still refresh proactively. Endpoint-specific denials need no extra rotation.
+    func execute(_ request: HTTPRequest, refreshOnUnauthorized: Bool) async throws -> HTTPResponse {
+        let response = try await executeRaw(request, refreshOnUnauthorized: refreshOnUnauthorized)
         guard response.isSuccess else {
             let message = HTTPClient.extractServerMessage(from: response.body)
             throw HTTPError.httpStatus(code: response.statusCode, message: message, body: response.body)
