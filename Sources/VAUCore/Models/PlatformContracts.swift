@@ -190,6 +190,7 @@ public enum HapticFeedbackStyle: String, Codable, Hashable, Sendable {
 }
 
 public protocol StudentDataRepository: Sendable {
+    var tuitionBilling: (any TuitionBillingService)? { get }
     func fetchSummaryProfile() async throws -> CacheEnvelope<StudentSummaryProfile>
     func fetchFullProfile() async throws -> CacheEnvelope<StudentFullProfile>
     func fetchAvatarData() async throws -> Data?
@@ -256,6 +257,7 @@ public protocol StudentDataRepository: Sendable {
 }
 
 public extension StudentDataRepository {
+    var tuitionBilling: (any TuitionBillingService)? { nil }
     func warmLibrarySession() async {}
 
     func fetchSurveys(status: SurveyListStatus) async throws -> [SurveySummary] {

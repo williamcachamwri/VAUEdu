@@ -45,17 +45,19 @@ public struct TuitionSectionItem: Codable, Hashable, Sendable, Identifiable {
         self.reasonText = reasonText
     }
 
+    /// The cutoff for requesting an extension is separate from the due date.
+    public var outstandingDeadline: Date? {
+        guard !isPaid else { return nil }
+        return hasTuitionExtension ? tuitionExtensionDate ?? tuitionPaymentDeadline : tuitionPaymentDeadline
+    }
+
     public func status(asOf now: Date = Date()) -> TuitionStatus {
-        if isPaid {
-            return .paid
+        if isPaid { return .paid }
+        guard let deadline = outstandingDeadline else { return .noDeadline }
+        if hasTuitionExtension, tuitionExtensionDate != nil {
+            return now <= deadline ? .extensionActive : .extensionExpired
         }
-        if hasTuitionExtension, let activeExtensionDate = tuitionExtensionDate ?? tuitionExtensionDeadline {
-            return now <= activeExtensionDate ? .extensionActive : .extensionExpired
-        }
-        if let paymentDeadline = tuitionPaymentDeadline {
-            return now <= paymentDeadline ? .paymentActive : .paymentExpired
-        }
-        return .noDeadline
+        return now <= deadline ? .paymentActive : .paymentExpired
     }
 
     public func canEditExtension(asOf now: Date = Date()) -> Bool {
