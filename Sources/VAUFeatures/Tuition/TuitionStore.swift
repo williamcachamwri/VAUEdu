@@ -2,9 +2,43 @@ import Foundation
 import Observation
 import os
 import VAUCore
+import VAUNetworking
 
 @Observable
 public final class TuitionStore {
+    enum Stage: String {
+        case semesters, profile, overview
+    }
+
+    // Log only controlled labels and status codes, never a student identifier, URL or server body.
+    static func diagnostic(_ error: Error) -> String {
+        switch error {
+        case BillingError.invalidAccount: "mismatch"
+        case HTTPError.httpStatus(let code, _, _): "HTTP \(code)"
+        case HTTPError.redirectBlocked(let code, _): "redirect \(code)"
+        case HTTPError.transportError, is URLError, AuthError.networkError: "transport"
+        case BFFDecodeError.serverRejected(let code, _): "server \(code.map(String.init) ?? "rejected")"
+        case BFFDecodeError.emptyPayload: "empty-payload"
+        case BFFDecodeError.missingDataField: "missing-data"
+        case is BFFDecodeError, is DecodingError: "decode"
+        case is AuthError: "sign-in"
+        case TuitionEndpointError.emptyStudentCode: "missing-student-code"
+        case is CancellationError: "cancelled"
+        default: "other"
+        }
+    }
+
+    private(set) var failureStage = Stage.semesters
+
+    func failureTitle(language: AppLanguage) -> String {
+        let vi = language == .vi
+        switch failureStage {
+        case .semesters: return vi ? "Chưa tải được danh sách học kỳ" : "Couldn't load semesters"
+        case .profile: return vi ? "Chưa xác định được hồ sơ sinh viên" : "Couldn't identify your student profile"
+        case .overview: return vi ? "Chưa tải được học phí" : "Couldn't load tuition"
+        }
+    }
+
     public enum LoadState: Equatable {
         case idle
         case loading
@@ -29,6 +63,14 @@ public final class TuitionStore {
     private let repository: any StudentDataRepository
     private let nowProvider: () -> Date
 
+    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var inFlight: (generation: Int, semester: Int?)?
+    @ObservationIgnored private var verifiedProfile = false
+    private(set) var accessDenied = false
+    // A payment plan describes due dates only. It never authorizes editing
+    // or counts as an approved extension.
+    private(set) var paymentPlan: TuitionBilling.Plan?
+    public private(set) var refreshFailed = false
     public private(set) var loadState: LoadState = .idle
     public private(set) var semesters: [SemesterInfo] = []
     public private(set) var selectedSemesterID: Int?
@@ -91,50 +133,111 @@ public final class TuitionStore {
     }
 
     public func load(forceRefresh: Bool = false) async {
-        if !forceRefresh, overview != nil {
-            return
+        if !forceRefresh, overview != nil || accessDenied { return }
+        if let inFlight, inFlight.semester == selectedSemesterID { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        inFlight = (generation, selectedSemesterID)
+        defer {
+            if inFlight?.generation == generation { inFlight = nil }
         }
-        if overview == nil {
-            loadState = .loading
-        }
+        paymentPlan = nil
+        var stage = Stage.semesters
+        let requested = selectedSemesterID
+        if overview == nil { loadState = .loading }
+        refreshFailed = false
 
         do {
-            if semesters.isEmpty || forceRefresh {
+            let retryOverview = accessDenied && failureStage == .overview
+            if semesters.isEmpty || (forceRefresh && !retryOverview) {
                 let semesterEnvelope = try await repository.fetchSemesters()
+                guard generation == loadGeneration else { return }
+                guard !semesterEnvelope.value.isEmpty else {
+                    throw BFFDecodeError.missingDataField
+                }
                 semesters = semesterEnvelope.value
             }
 
-            let targetSemesterID = selectedSemesterID
-                ?? semesters.first(where: \.isActive)?.id
-                ?? semesters.first?.id
-                ?? 0
-            selectedSemesterID = targetSemesterID
-
-            if resolvedStudentCode.isEmpty {
-                let profileEnvelope = try await repository.fetchSummaryProfile()
-                resolvedStudentCode = profileEnvelope.value.studentCode
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            let selected = requested.flatMap { id in semesters.first { $0.id == id } }
+            guard let targetSemesterID = (selected ?? semesters.first(where: \.isActive) ?? semesters.first)?.id else {
+                throw BFFDecodeError.missingDataField
             }
-
+            inFlight = (generation, targetSemesterID)
+            if selectedSemesterID != targetSemesterID {
+                overviewEnvelope = nil
+                selectedSemesterID = targetSemesterID
+                loadState = .loading
+            }
+            stage = .profile
+            // The OIDC username may be an account ID. Only a current profile can
+            // replace that hint. An offline profile must match the signed-in account.
+            if !verifiedProfile {
+                let profile = try await repository.fetchSummaryProfile()
+                guard generation == loadGeneration else { return }
+                let code = profile.value.studentCode.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !code.isEmpty, code != "--", !profile.isStale || code == resolvedStudentCode else {
+                    throw TuitionEndpointError.emptyStudentCode
+                }
+                if !resolvedStudentCode.isEmpty, code != resolvedStudentCode {
+                    Self.logger.notice("Tuition using current profile student code instead of account identifier")
+                }
+                resolvedStudentCode = code
+                verifiedProfile = !profile.isStale
+            }
+            stage = .overview
             let tuitionEnvelope = try await repository.fetchTuitionOverview(
                 studentCode: resolvedStudentCode,
                 semesterID: targetSemesterID
             )
+            guard generation == loadGeneration else { return }
+            accessDenied = false
             overviewEnvelope = tuitionEnvelope
             loadState = .loaded
         } catch {
-            Self.logger.error(
-                "Failed to load tuition overview: \(error.localizedDescription, privacy: .public)"
-            )
+            guard generation == loadGeneration else { return }
+            Self.logger.error("Tuition stage=\(stage.rawValue, privacy: .public) error=\(Self.diagnostic(error), privacy: .public)")
+            if TuitionEndpoints.isAccessDenial(error) {
+                rejectAccess(error, stage: stage)
+                if stage == .overview, verifiedProfile, let billing = repository.tuitionBilling,
+                   let semester = selectedSemesterID, !Task.isCancelled {
+                    let code = resolvedStudentCode
+                    let data = try? await billing.schedule(for: code)
+                    guard generation == loadGeneration, !Task.isCancelled,
+                          data?.student.studentCode == code, let plan = data?.plan,
+                          plan.eduSemesterId == semester, selectedSemesterID == semester else { return }
+                    paymentPlan = plan
+                }
+                return
+            }
             if overview == nil {
-                loadState = .failed(error.localizedDescription)
+                failureStage = stage
+                loadState = .failed(Self.diagnostic(error))
+            } else {
+                refreshFailed = true
             }
         }
     }
 
-    public func selectSemester(_ semesterID: Int) async {
-        selectedSemesterID = semesterID
+    private func rejectAccess(_ error: Error, stage: Stage) {
+        overviewEnvelope = nil
+        refreshFailed = false
+        accessDenied = true
+        failureStage = stage
+        loadState = .failed(Self.diagnostic(error))
+    }
+
+    func returnedFromPortal() async {
+        // Safari has a separate sign-in. Dismissing it is not an authentication event.
+        guard !accessDenied else { return }
         await load(forceRefresh: true)
+    }
+
+    public func selectSemester(_ semesterID: Int) async {
+        guard semesterID != selectedSemesterID || overview == nil else { return }
+        selectedSemesterID = semesterID
+        paymentPlan = nil
+        overviewEnvelope = nil
+        await load(forceRefresh: accessDenied)
     }
 
     @discardableResult
@@ -144,6 +247,8 @@ public final class TuitionStore {
         reason: String?,
         language: AppLanguage = .vi
     ) async -> Bool {
+        guard updateState != .submitting, !accessDenied else { return false }
+        let submittedTerm = selectedSemesterID
         let now = nowProvider()
         guard section.canEditExtension(asOf: now) else {
             let message = language == .en
@@ -185,6 +290,12 @@ public final class TuitionStore {
                 return false
             }
 
+            guard selectedSemesterID == submittedTerm else {
+                updateState = .succeeded(result)
+                return true
+            }
+            loadGeneration += 1
+            let generation = loadGeneration
             applyOptimisticExtension(
                 courseSectionCode: section.courseSectionCode,
                 extensionDate: effectiveDate,
@@ -192,26 +303,51 @@ public final class TuitionStore {
             )
 
             if let semesterID = selectedSemesterID ?? overview?.externalTermID {
-                if let refreshed = try? await repository.fetchTuitionOverview(
-                    studentCode: code,
-                    semesterID: semesterID
-                ) {
-                    overviewEnvelope = refreshed
+                do {
+                    let refreshed = try await repository.fetchTuitionOverview(
+                        studentCode: code,
+                        semesterID: semesterID
+                    )
+                    if generation == loadGeneration, !refreshed.isStale {
+                        overviewEnvelope = refreshed
+                        refreshFailed = false
+                    } else if generation == loadGeneration {
+                        refreshFailed = true
+                    }
+                } catch {
+                    Self.logger.error("Tuition stage=reconciliation error=\(Self.diagnostic(error), privacy: .public)")
+                    if generation == loadGeneration {
+                        if TuitionEndpoints.isAccessDenial(error) {
+                            rejectAccess(error, stage: .overview)
+                        } else {
+                            refreshFailed = true
+                        }
+                    }
                 }
             }
 
             updateState = .succeeded(result)
             return true
         } catch {
-            Self.logger.error(
-                "Failed to update tuition extension for \(section.courseSectionCode, privacy: .public): \(error.localizedDescription, privacy: .public)"
-            )
-            updateState = .failed(error.localizedDescription)
+            Self.logger.error("Tuition stage=update error=\(Self.diagnostic(error), privacy: .public)")
+            if TuitionEndpoints.isAccessDenial(error) {
+                if selectedSemesterID == submittedTerm {
+                    loadGeneration += 1
+                    inFlight = nil
+                    rejectAccess(error, stage: .overview)
+                }
+                updateState = .failed(language == .vi
+                    ? "VAU chưa xác nhận yêu cầu gia hạn. Hãy tải lại trước khi gửi lại."
+                    : "VAU did not confirm the extension. Reload before submitting again.")
+            } else {
+                updateState = .failed(error.localizedDescription)
+            }
             return false
         }
     }
 
     public func resetUpdateState() {
+        guard updateState != .submitting else { return }
         updateState = .idle
     }
 

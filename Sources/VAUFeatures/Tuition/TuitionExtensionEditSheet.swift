@@ -16,6 +16,12 @@ public struct TuitionExtensionEditSheet: View {
     @State private var successPulse = 0
     @State private var errorPulse = 0
 
+    private static let schoolCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 7 * 3600) ?? .gmt
+        return calendar
+    }()
+
     public init(
         section: TuitionSectionItem,
         store: TuitionStore,
@@ -27,7 +33,7 @@ public struct TuitionExtensionEditSheet: View {
         self.language = language
         self.onSubmitted = onSubmitted
 
-        let today = Calendar.current.startOfDay(for: Date())
+        let today = Self.schoolCalendar.startOfDay(for: Date())
         let defaultDate = section.tuitionExtensionDate
             ?? section.tuitionExtensionDeadline
             ?? today.addingTimeInterval(7 * 86_400)
@@ -63,9 +69,13 @@ public struct TuitionExtensionEditSheet: View {
                     Button(L10n.string("common.close", language: language)) {
                         dismiss()
                     }
+                    .disabled(isSubmitting)
                 }
             }
         }
+        .environment(\.calendar, Self.schoolCalendar)
+        .environment(\.timeZone, Self.schoolCalendar.timeZone)
+        .interactiveDismissDisabled(isSubmitting)
         .vauSensoryFeedback(trigger: successPulse, style: .success)
         .vauSensoryFeedback(trigger: errorPulse, style: .error)
         .onAppear {
@@ -121,7 +131,7 @@ public struct TuitionExtensionEditSheet: View {
 
                         Spacer(minLength: VAUSpacing.xs)
 
-                        Text(cutoff.formatted(date: .abbreviated, time: .omitted))
+                        Text(cutoff, format: tuitionDateStyle(language))
                             .vauTextStyle(.timestamp)
                             .foregroundStyle(palette.accentCopper)
                             .lineLimit(1)
@@ -133,7 +143,7 @@ public struct TuitionExtensionEditSheet: View {
     }
 
     private var datePickerCard: some View {
-        let lowerBound = Calendar.current.startOfDay(for: Date())
+        let lowerBound = Self.schoolCalendar.startOfDay(for: Date())
         return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.sm) {
                 HStack(spacing: VAUSpacing.xs) {
@@ -145,7 +155,7 @@ public struct TuitionExtensionEditSheet: View {
 
                     Spacer(minLength: VAUSpacing.xs)
 
-                    Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
+                    Text(selectedDate, format: tuitionDateStyle(language))
                         .vauTextStyle(.metricCompact)
                         .foregroundStyle(palette.accentBlue)
                         .lineLimit(1)
@@ -176,21 +186,13 @@ public struct TuitionExtensionEditSheet: View {
 
                 ObsidianDivider()
 
-                HStack(spacing: VAUSpacing.xs) {
-                    Text("ISO (+07:00)")
-                        .vauTextStyle(.footnote)
-                        .foregroundStyle(palette.tertiaryInk)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    Spacer(minLength: VAUSpacing.xs)
-
-                    Text(TuitionStore.formatExtensionDateISO8601(selectedDate))
-                        .vauTextStyle(.code)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.80)
+                Label {
+                    Text(language == .vi ? "Giờ Việt Nam (UTC+7)" : "Vietnam time (UTC+7)")
+                } icon: {
+                    VAUIcon("clock")
                 }
+                .vauTextStyle(.footnote)
+                .foregroundStyle(palette.secondaryInk)
             }
         }
     }
@@ -201,6 +203,12 @@ public struct TuitionExtensionEditSheet: View {
                 Text(L10n.string("tuition.reason_label", language: language))
                     .vauTextStyle(.headline)
                     .foregroundStyle(palette.primaryInk)
+
+                Text(language == .vi
+                     ? "Ứng dụng chỉ gửi mã lớp và ngày gia hạn. Nội dung ghi chú này không được gửi đến trường."
+                     : "Only the section code and extension date are sent to VAU. This note is not submitted.")
+                    .vauTextStyle(.footnote)
+                    .foregroundStyle(palette.secondaryInk)
 
                 TextField(
                     L10n.string("tuition.reason_placeholder", language: language),
