@@ -318,6 +318,7 @@ public protocol PlatformBridge: Sendable {
     func cancelAllStudyReminders() async
 
     func syncLMSDeadlineReminders(_ reminders: [LocalLMSDeadlineReminder]) async throws
+    func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws
     func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder]
     func cancelAllLMSDeadlineReminders() async
 
@@ -352,6 +353,7 @@ public extension PlatformBridge {
         await isBiometricAuthenticationAvailable() ? .faceID : .none
     }
     func syncLMSDeadlineReminders(_ reminders: [LocalLMSDeadlineReminder]) async throws {}
+    func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws {}
     func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder] { [] }
     func cancelAllLMSDeadlineReminders() async {}
     func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String? { nil }

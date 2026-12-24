@@ -99,6 +99,10 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         try await reminderScheduler.syncLMSDeadlineReminders(reminders)
     }
 
+    func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws {
+        try await reminderScheduler.postImmediateLMSNotifications(alerts)
+    }
+
     func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder] {
         await reminderScheduler.listScheduledLMSDeadlineReminders()
     }

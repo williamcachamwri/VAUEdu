@@ -63,6 +63,7 @@ public actor UserPreferencesStore {
         static let fallbackBellSchedule = "vau.pref.fallback_bell_schedule"
         static let readNewsIDs = "vau.pref.read_news_ids"
         static let lmsDeadlineReminders = "vau.pref.lms_deadline_reminders"
+        static let knownLMSActivityPrefix = "vau.pref.known_lms_activities."
     }
 
     private static let logger = Logger(
@@ -237,6 +238,20 @@ public actor UserPreferencesStore {
 
     public func clearLMSDeadlineReminders() {
         defaults.removeObject(forKey: Key.lmsDeadlineReminders)
+    }
+
+    /// Returns `nil` if the account has never been seeded (preventing first-login notification spam).
+    public func loadKnownLMSActivityIDs(forUserID userID: Int) -> Set<String>? {
+        guard userID > 0 else { return nil }
+        guard let stored = defaults.stringArray(forKey: "\(Key.knownLMSActivityPrefix)\(userID)") else {
+            return nil
+        }
+        return Set(stored)
+    }
+
+    public func saveKnownLMSActivityIDs(_ ids: Set<String>, forUserID userID: Int) {
+        guard userID > 0 else { return }
+        defaults.set(Array(ids).sorted(), forKey: "\(Key.knownLMSActivityPrefix)\(userID)")
     }
 
     public func clearReadNewsHistory() {

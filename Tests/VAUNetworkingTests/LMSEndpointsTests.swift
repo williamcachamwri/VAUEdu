@@ -804,4 +804,91 @@ struct LMSEndpointsTests {
         )
         #expect(disabledAlerts.isEmpty)
     }
+
+    @Test func buildsOpenTimeRemindersAndDetectsNewlyPostedActivitiesWithoutFirstSyncSpam() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let course = LMSCourse(id: 7, shortName: "511004", fullName: "Lập trình cơ bản - HK2 26-27")
+
+        let existingOpen = LMSAssignment(
+            id: 100, cmid: 1000, courseID: 7, courseName: "Lập trình cơ bản",
+            name: "Bài tập 1",
+            dueDate: now.addingTimeInterval(86_400),
+            allowSubmissionsFromDate: now.addingTimeInterval(-3600),
+            submissionStatus: .notSubmitted
+        )
+        let lockedFuture = LMSAssignment(
+            id: 101, cmid: 1001, courseID: 7, courseName: "Lập trình cơ bản",
+            name: "Bài tập 2 (Chưa mở)",
+            dueDate: now.addingTimeInterval(172_800),
+            allowSubmissionsFromDate: now.addingTimeInterval(7200),
+            submissionStatus: .notSubmitted
+        )
+        let lockedQuiz = LMSQuiz(
+            id: 201, cmid: 2001, courseID: 7, courseName: "Lập trình cơ bản",
+            name: "Quiz Chương 3",
+            timeOpen: now.addingTimeInterval(3600),
+            timeClose: now.addingTimeInterval(86_400),
+            canAttempt: false
+        )
+
+        let firstOverview = LMSDashboardOverview(
+            siteInfo: LMSSiteInfo(userID: 42),
+            courses: [course],
+            assignments: [existingOpen, lockedFuture],
+            quizzes: [lockedQuiz],
+            fetchedAt: now
+        )
+
+        // Open-time reminders schedule exact open timestamps for unopened tasks only.
+        let openAlerts = firstOverview.buildOpenTimeReminders(enabled: true, now: now)
+        #expect(openAlerts.count == 2)
+        #expect(openAlerts[0].eventKind == .opened)
+        #expect(openAlerts[0].kind == .quiz)
+        #expect(openAlerts[0].triggerDate == now.addingTimeInterval(3600))
+        #expect(openAlerts[1].eventKind == .opened)
+        #expect(openAlerts[1].kind == .assignment)
+        #expect(openAlerts[1].triggerDate == now.addingTimeInterval(7200))
+
+        // First-ever sync (previousKnownIDs == nil) seeds silently with 0 immediate alerts.
+        let (firstAlerts, seededIDs) = firstOverview.detectNewActivityAlerts(
+            previousKnownIDs: nil,
+            enabled: true,
+            now: now
+        )
+        #expect(firstAlerts.isEmpty)
+        #expect(seededIDs == Set(["assign-100", "assign-101", "quiz-201"]))
+
+        // Second sync discovers a brand-new assignment and fires 1 immediate `.newlyPosted` alert.
+        let newlyPosted = LMSAssignment(
+            id: 102, cmid: 1002, courseID: 7, courseName: "Lập trình cơ bản",
+            name: "Bài tập 3 (Mới đăng)",
+            dueDate: now.addingTimeInterval(43_200),
+            allowSubmissionsFromDate: now.addingTimeInterval(-60),
+            submissionStatus: .notSubmitted
+        )
+        let secondOverview = LMSDashboardOverview(
+            siteInfo: LMSSiteInfo(userID: 42),
+            courses: [course],
+            assignments: [existingOpen, lockedFuture, newlyPosted],
+            quizzes: [lockedQuiz],
+            fetchedAt: now.addingTimeInterval(300)
+        )
+        let (newAlerts, updatedIDs) = secondOverview.detectNewActivityAlerts(
+            previousKnownIDs: seededIDs,
+            enabled: true,
+            now: now
+        )
+        #expect(newAlerts.count == 1)
+        #expect(newAlerts[0].eventKind == .newlyPosted)
+        #expect(newAlerts[0].title == "Bài tập 3 (Mới đăng)")
+        #expect(updatedIDs.contains("assign-102"))
+
+        // Third sync with the same data produces 0 duplicate alerts.
+        let (repeatAlerts, _) = secondOverview.detectNewActivityAlerts(
+            previousKnownIDs: updatedIDs,
+            enabled: true,
+            now: now
+        )
+        #expect(repeatAlerts.isEmpty)
+    }
 }

@@ -14,6 +14,7 @@ public final class LMSFeed {
     private let platformBridge: (any PlatformBridge)?
 
     public private(set) var overview: LMSDashboardOverview?
+    public private(set) var widgetUpdate: Date?
     public private(set) var isLoading = false
     public private(set) var isRefreshing = false
     public private(set) var failed = false
@@ -80,13 +81,34 @@ public final class LMSFeed {
         }
 
         let deadlines = overview?.allDeadlines(now: now) ?? []
-        let reminders = LocalLMSDeadlineReminder.buildGlobalReminders(
+        let dueReminders = LocalLMSDeadlineReminder.buildGlobalReminders(
             deadlines: deadlines,
             enabled: snapshot.lmsDeadlineRemindersEnabled,
             leadMinutesList: snapshot.lmsDeadlineLeadMinutes,
             now: now
         )
-        try? await platformBridge.syncLMSDeadlineReminders(reminders)
+        let openReminders = overview?.buildOpenTimeReminders(
+            enabled: snapshot.lmsDeadlineRemindersEnabled,
+            now: now
+        ) ?? []
+        let combined = (dueReminders + openReminders).sorted { $0.triggerDate < $1.triggerDate }
+        try? await platformBridge.syncLMSDeadlineReminders(combined)
+    }
+
+    private func notifyNewlyPostedActivitiesIfNeeded(for fresh: LMSDashboardOverview, now: Date = Date()) async {
+        let uid = fresh.siteInfo.userID
+        guard uid > 0, let preferencesStore else { return }
+        let snapshot = await preferencesStore.loadSnapshot()
+        let previousKnown = await preferencesStore.loadKnownLMSActivityIDs(forUserID: uid)
+        let (alerts, updatedKnown) = fresh.detectNewActivityAlerts(
+            previousKnownIDs: previousKnown,
+            enabled: snapshot.lmsDeadlineRemindersEnabled,
+            now: now
+        )
+        await preferencesStore.saveKnownLMSActivityIDs(updatedKnown, forUserID: uid)
+        if !alerts.isEmpty, let platformBridge {
+            try? await platformBridge.postImmediateLMSNotifications(alerts)
+        }
     }
 
     @discardableResult
@@ -99,6 +121,7 @@ public final class LMSFeed {
         if overview == nil, let cacheStore {
             if let cached = await cacheStore.load(LMSDashboardOverview.self, forKey: Self.overviewCacheKey) {
                 overview = cached.value
+                widgetUpdate = Date()
             }
         }
 
@@ -132,8 +155,10 @@ public final class LMSFeed {
         do {
             if let fresh = try await task.value {
                 overview = fresh
+                widgetUpdate = Date()
                 failed = false
                 errorMessage = nil
+                await notifyNewlyPostedActivitiesIfNeeded(for: fresh)
                 await syncDeadlineNotifications()
                 return fresh
             }

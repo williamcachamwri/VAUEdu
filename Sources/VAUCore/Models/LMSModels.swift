@@ -1412,12 +1412,19 @@ public struct LMSDeadlineReminderConfig: Codable, Hashable, Sendable {
     }
 }
 
+public enum LMSReminderEventKind: String, Codable, Hashable, Sendable {
+    case deadline
+    case opened
+    case newlyPosted
+}
+
 public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendable {
     public let id: String
     public let deadlineID: String
     public let title: String
     public let courseTitle: String
     public let kind: LMSDeadlineKind
+    public let eventKind: LMSReminderEventKind
     public let dueDate: Date
     public let triggerDate: Date
     public let leadMinutes: Int
@@ -1428,6 +1435,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         title: String,
         courseTitle: String,
         kind: LMSDeadlineKind,
+        eventKind: LMSReminderEventKind = .deadline,
         dueDate: Date,
         triggerDate: Date,
         leadMinutes: Int
@@ -1437,9 +1445,27 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         self.title = title
         self.courseTitle = courseTitle
         self.kind = kind
+        self.eventKind = eventKind
         self.dueDate = dueDate
         self.triggerDate = triggerDate
         self.leadMinutes = leadMinutes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, deadlineID, title, courseTitle, kind, eventKind, dueDate, triggerDate, leadMinutes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.deadlineID = try c.decode(String.self, forKey: .deadlineID)
+        self.title = try c.decode(String.self, forKey: .title)
+        self.courseTitle = try c.decode(String.self, forKey: .courseTitle)
+        self.kind = try c.decode(LMSDeadlineKind.self, forKey: .kind)
+        self.eventKind = try c.decodeIfPresent(LMSReminderEventKind.self, forKey: .eventKind) ?? .deadline
+        self.dueDate = try c.decode(Date.self, forKey: .dueDate)
+        self.triggerDate = try c.decode(Date.self, forKey: .triggerDate)
+        self.leadMinutes = try c.decode(Int.self, forKey: .leadMinutes)
     }
 
     public static func buildGlobalReminders(
@@ -1850,6 +1876,141 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
             .filter { $0.dueDate < now.addingTimeInterval(-1800) && $0.allowsLateSubmission }
             .sorted { $0.dueDate > $1.dueDate }
         return future + actionableOverdue
+    }
+
+    /// Schedules local open-time alerts for unsubmitted assignments and unfinished quizzes whose
+    /// open timestamp (`allowSubmissionsFromDate` / `timeOpen`) is still in the future.
+    public func buildOpenTimeReminders(
+        enabled: Bool,
+        now: Date = Date()
+    ) -> [LocalLMSDeadlineReminder] {
+        guard enabled else { return [] }
+        let courseByID = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
+        var results: [LocalLMSDeadlineReminder] = []
+
+        for assign in assignments {
+            guard !assign.isSubmitted,
+                  let openDate = assign.allowSubmissionsFromDate,
+                  openDate > now
+            else { continue }
+            if let due = assign.dueDate, openDate >= due { continue }
+            let courseName = courseByID[assign.courseID]?.cleanTitle ?? assign.courseName
+            results.append(
+                LocalLMSDeadlineReminder(
+                    id: "\(assign.deadlineID).open",
+                    deadlineID: assign.deadlineID,
+                    title: assign.name,
+                    courseTitle: courseName,
+                    kind: .assignment,
+                    eventKind: .opened,
+                    dueDate: assign.dueDate ?? openDate,
+                    triggerDate: openDate,
+                    leadMinutes: 0
+                )
+            )
+        }
+
+        for quiz in quizzes {
+            guard !quiz.isFinished,
+                  let openDate = quiz.timeOpen,
+                  openDate > now
+            else { continue }
+            if let close = quiz.timeClose, openDate >= close { continue }
+            let courseName = courseByID[quiz.courseID]?.cleanTitle ?? quiz.courseName
+            results.append(
+                LocalLMSDeadlineReminder(
+                    id: "quiz-\(quiz.id).open",
+                    deadlineID: "quiz-\(quiz.id)",
+                    title: quiz.name,
+                    courseTitle: courseName,
+                    kind: .quiz,
+                    eventKind: .opened,
+                    dueDate: quiz.timeClose ?? openDate,
+                    triggerDate: openDate,
+                    leadMinutes: 0
+                )
+            )
+        }
+
+        return results.sorted { $0.triggerDate < $1.triggerDate }
+    }
+
+    /// Compares current LMS assignments & quizzes against previously seen activity IDs.
+    /// When `previousKnownIDs` is `nil` (first sync for this account), seeds silently without alerts
+    /// so existing semester tasks never spam the user. On subsequent syncs, returns immediate
+    /// `.newlyPosted` alerts for newly posted unsubmitted tasks that have not yet closed.
+    public func detectNewActivityAlerts(
+        previousKnownIDs: Set<String>?,
+        enabled: Bool,
+        now: Date = Date(),
+        maxAlerts: Int = 8
+    ) -> (alerts: [LocalLMSDeadlineReminder], updatedKnownIDs: Set<String>) {
+        let currentIDs = Set(
+            assignments.map(\.deadlineID) + quizzes.map { "quiz-\($0.id)" }
+        )
+        guard let previousKnownIDs else {
+            return ([], currentIDs)
+        }
+
+        let updatedKnownIDs = previousKnownIDs.union(currentIDs)
+        guard enabled else {
+            return ([], updatedKnownIDs)
+        }
+
+        let addedIDs = currentIDs.subtracting(previousKnownIDs)
+        guard !addedIDs.isEmpty else {
+            return ([], updatedKnownIDs)
+        }
+
+        let courseByID = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
+        var alerts: [LocalLMSDeadlineReminder] = []
+
+        for assign in assignments where addedIDs.contains(assign.deadlineID) {
+            guard !assign.isSubmitted else { continue }
+            if let due = assign.dueDate, due < now, !assign.canStillSubmitLate(at: now) { continue }
+            let courseName = courseByID[assign.courseID]?.cleanTitle ?? assign.courseName
+            let targetDate = assign.allowSubmissionsFromDate.flatMap { $0 > now ? $0 : nil }
+                ?? assign.dueDate
+                ?? now
+            alerts.append(
+                LocalLMSDeadlineReminder(
+                    id: "\(assign.deadlineID).new",
+                    deadlineID: assign.deadlineID,
+                    title: assign.name,
+                    courseTitle: courseName,
+                    kind: .assignment,
+                    eventKind: .newlyPosted,
+                    dueDate: assign.dueDate ?? targetDate,
+                    triggerDate: targetDate,
+                    leadMinutes: (assign.allowSubmissionsFromDate.map { $0 > now } == true) ? 1 : 0
+                )
+            )
+        }
+
+        for quiz in quizzes where addedIDs.contains("quiz-\(quiz.id)") {
+            guard !quiz.isFinished else { continue }
+            if let close = quiz.timeClose, close < now { continue }
+            let courseName = courseByID[quiz.courseID]?.cleanTitle ?? quiz.courseName
+            let targetDate = quiz.timeOpen.flatMap { $0 > now ? $0 : nil }
+                ?? quiz.timeClose
+                ?? now
+            alerts.append(
+                LocalLMSDeadlineReminder(
+                    id: "quiz-\(quiz.id).new",
+                    deadlineID: "quiz-\(quiz.id)",
+                    title: quiz.name,
+                    courseTitle: courseName,
+                    kind: .quiz,
+                    eventKind: .newlyPosted,
+                    dueDate: quiz.timeClose ?? targetDate,
+                    triggerDate: targetDate,
+                    leadMinutes: (quiz.timeOpen.map { $0 > now } == true) ? 1 : 0
+                )
+            )
+        }
+
+        alerts.sort { $0.dueDate < $1.dueDate }
+        return (Array(alerts.prefix(maxAlerts)), updatedKnownIDs)
     }
 
     public func makeProgressSummary(now: Date = Date()) -> LMSProgressSummary {

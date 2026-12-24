@@ -253,8 +253,8 @@ public struct ReminderSettingsView: View {
 
                                 Text(
                                     isVI
-                                        ? "Áp dụng tự động cho toàn bộ bài tập & trắc nghiệm chưa nộp theo đúng hạn nộp của từng bài."
-                                        : "Automatically alerts before every unsubmitted LMS assignment and quiz deadline."
+                                        ? "Tự động báo khi có bài tập mới đăng, đúng lúc bài tập chưa mở bắt đầu mở nộp, và trước hạn nộp của từng bài."
+                                        : "Automatically alerts on newly posted assignments, when locked tasks open, and before every deadline."
                                 )
                                 .vauTextStyle(.footnote)
                                 .foregroundStyle(palette.secondaryInk)

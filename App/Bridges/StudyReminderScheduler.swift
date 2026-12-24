@@ -10,6 +10,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
     )
     private static let identifierPrefix = "vau.study.reminder."
     private static let lmsIdentifierPrefix = "vau.lms.deadline."
+    private static let lmsImmediateIdentifierPrefix = "vau.lms.new."
     private static let maxScheduledCount = 44
     private static let maxLMSScheduledCount = 20
 
@@ -24,6 +25,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
         static let isExam = "is_exam"
         static let lmsDeadlineID = "lms_deadline_id"
         static let lmsKind = "lms_kind"
+        static let lmsEventKind = "lms_event_kind"
         static let lmsCourseTitle = "lms_course_title"
         static let lmsDueTimestamp = "lms_due_timestamp"
     }
@@ -151,24 +153,37 @@ nonisolated struct StudyReminderScheduler: Sendable {
 
         for reminder in upcoming {
             let content = UNMutableNotificationContent()
-            switch reminder.kind {
-            case .assignment:
-                content.title = "Sắp đến hạn nộp bài tập"
-            case .quiz:
-                content.title = "Sắp đóng bài trắc nghiệm LMS"
-            case .forum:
-                content.title = "Sắp đến hạn thảo luận LMS"
-            case .attendance:
-                content.title = "Sắp đến giờ điểm danh LMS"
-            case .other:
-                content.title = "Nhắc nhở hạn nộp VAU LMS"
+            switch reminder.eventKind {
+            case .opened:
+                content.title = reminder.kind == .quiz
+                    ? "Bài trắc nghiệm LMS đã mở"
+                    : "Bài tập LMS đã mở nộp"
+                content.subtitle = reminder.courseTitle
+                if reminder.dueDate > reminder.triggerDate {
+                    content.body = "\(reminder.title) · Hạn \(dueFormatter.string(from: reminder.dueDate))"
+                } else {
+                    content.body = "\(reminder.title) đã mở để thực hiện"
+                }
+            case .deadline, .newlyPosted:
+                switch reminder.kind {
+                case .assignment:
+                    content.title = "Sắp đến hạn nộp bài tập"
+                case .quiz:
+                    content.title = "Sắp đóng bài trắc nghiệm LMS"
+                case .forum:
+                    content.title = "Sắp đến hạn thảo luận LMS"
+                case .attendance:
+                    content.title = "Sắp đến giờ điểm danh LMS"
+                case .other:
+                    content.title = "Nhắc nhở hạn nộp VAU LMS"
+                }
+                content.subtitle = reminder.courseTitle
+                let leadText = reminder.leadMinutes > 0
+                    ? "Còn \(LMSReminderFormatter.formatLead(minutes: reminder.leadMinutes, language: .vi)) · "
+                    : ""
+                content.body = "\(reminder.title) · \(leadText)Hạn \(dueFormatter.string(from: reminder.dueDate))"
             }
-            content.subtitle = reminder.courseTitle
 
-            let leadText = reminder.leadMinutes > 0
-                ? "Còn \(LMSReminderFormatter.formatLead(minutes: reminder.leadMinutes, language: .vi)) · "
-                : ""
-            content.body = "\(reminder.title) · \(leadText)Hạn \(dueFormatter.string(from: reminder.dueDate))"
             content.sound = .default
             content.userInfo = [
                 PayloadKey.reminderID: reminder.id,
@@ -176,6 +191,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
                 PayloadKey.subjectName: reminder.title,
                 PayloadKey.lmsCourseTitle: reminder.courseTitle,
                 PayloadKey.lmsKind: reminder.kind.rawValue,
+                PayloadKey.lmsEventKind: reminder.eventKind.rawValue,
                 PayloadKey.lmsDueTimestamp: reminder.dueDate.timeIntervalSince1970,
                 PayloadKey.triggerTimestamp: reminder.triggerDate.timeIntervalSince1970,
                 PayloadKey.leadMinutes: reminder.leadMinutes,
@@ -197,7 +213,72 @@ nonisolated struct StudyReminderScheduler: Sendable {
             try await center.add(request)
         }
 
-        Self.logger.info("Scheduled \(upcoming.count, privacy: .public) LMS deadline reminders")
+        Self.logger.info("Scheduled \(upcoming.count, privacy: .public) LMS deadline & open reminders")
+    }
+
+    func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws {
+        guard !alerts.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+
+        let authorized: Bool
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            authorized = true
+        case .notDetermined:
+            authorized = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+        case .denied:
+            authorized = false
+        @unknown default:
+            authorized = false
+        }
+        guard authorized else { return }
+
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "vi_VN")
+        dateFormatter.dateFormat = "HH:mm dd/MM"
+
+        for (index, alert) in alerts.prefix(8).enumerated() {
+            let content = UNMutableNotificationContent()
+            content.title = alert.kind == .quiz
+                ? "Bài trắc nghiệm mới trên VAU LMS"
+                : "Bài tập mới trên VAU LMS"
+            content.subtitle = alert.courseTitle
+
+            if alert.leadMinutes > 0 {
+                // Newly posted but opens in the future (`triggerDate` holds open time)
+                content.body = "\(alert.title) · Mở lúc \(dateFormatter.string(from: alert.triggerDate))"
+            } else if alert.dueDate > Date() {
+                content.body = "\(alert.title) · Hạn \(dateFormatter.string(from: alert.dueDate))"
+            } else {
+                content.body = alert.title
+            }
+
+            content.sound = .default
+            content.userInfo = [
+                PayloadKey.reminderID: alert.id,
+                PayloadKey.lmsDeadlineID: alert.deadlineID,
+                PayloadKey.subjectName: alert.title,
+                PayloadKey.lmsCourseTitle: alert.courseTitle,
+                PayloadKey.lmsKind: alert.kind.rawValue,
+                PayloadKey.lmsEventKind: alert.eventKind.rawValue,
+                PayloadKey.lmsDueTimestamp: alert.dueDate.timeIntervalSince1970,
+                PayloadKey.triggerTimestamp: alert.triggerDate.timeIntervalSince1970,
+                PayloadKey.leadMinutes: alert.leadMinutes,
+            ]
+
+            let trigger = UNTimeIntervalNotificationTrigger(
+                timeInterval: TimeInterval(max(1, 1 + index)),
+                repeats: false
+            )
+            let request = UNNotificationRequest(
+                identifier: "\(Self.lmsImmediateIdentifierPrefix)\(alert.id)",
+                content: content,
+                trigger: trigger
+            )
+            try await center.add(request)
+        }
+        Self.logger.info("Posted \(min(alerts.count, 8), privacy: .public) immediate new-LMS notifications")
     }
 
     func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder] {
@@ -215,6 +296,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
                 let triggerTS = info[PayloadKey.triggerTimestamp] as? Double
             else { return nil }
             let kind = (info[PayloadKey.lmsKind] as? String).flatMap(LMSDeadlineKind.init(rawValue:)) ?? .assignment
+            let eventKind = (info[PayloadKey.lmsEventKind] as? String).flatMap(LMSReminderEventKind.init(rawValue:)) ?? .deadline
             let lead = info[PayloadKey.leadMinutes] as? Int ?? 30
             return LocalLMSDeadlineReminder(
                 id: id,
@@ -222,6 +304,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
                 title: title,
                 courseTitle: courseTitle,
                 kind: kind,
+                eventKind: eventKind,
                 dueDate: Date(timeIntervalSince1970: dueTS),
                 triggerDate: Date(timeIntervalSince1970: triggerTS),
                 leadMinutes: lead
