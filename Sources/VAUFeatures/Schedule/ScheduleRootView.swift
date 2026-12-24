@@ -5,6 +5,7 @@ import VAUDesignSystem
 public struct ScheduleRootView: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(LMSFeed.self) private var lmsFeed: LMSFeed?
     @State private var selectedEntry: ScheduleEntry?
     @State private var isSemesterSheetPresented = false
     @State private var isRemindersSheetPresented = false
@@ -82,6 +83,10 @@ public struct ScheduleRootView: View {
         }
         .task(id: reloadIdentity) {
             await loadInitial()
+            await consumeRequestedScheduleDateIfNeeded()
+        }
+        .onChange(of: router.requestedScheduleDate) { _, _ in
+            Task { await consumeRequestedScheduleDateIfNeeded() }
         }
         .sheet(item: $selectedEntry) { entry in
             ScheduleDetailSheet(
@@ -127,10 +132,17 @@ public struct ScheduleRootView: View {
         }
     }
 
+    private var scheduleLMSDeadlines: [LMSDeadlineItem] {
+        (lmsFeed?.overview?.allDeadlines() ?? []).filter { $0.kind != .attendance }
+    }
+
     private var scheduleContent: some View {
         SchedulePage(
-            store: scheduleStore, mode: scheduleStore.viewMode,
-            bellSchedule: sessionStore.preferences.fallbackBellSchedule, language: sessionStore.language,
+            store: scheduleStore,
+            mode: scheduleStore.viewMode,
+            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
+            language: sessionStore.language,
+            lmsDeadlines: scheduleLMSDeadlines,
             select: { date in
                 Task {
                     await scheduleStore.selectDate(
@@ -156,7 +168,30 @@ public struct ScheduleRootView: View {
             },
             open: { selectedEntry = $0 },
             room: { router.openCampusRoom($0) },
-            lms: { router.openPortal(.lms(courseID: $0)) }
+            lms: { router.openPortal(.lms(courseID: $0)) },
+            openLMSDeadline: { deadline in
+                if let courseRef = deadline.courseCode ?? deadline.courseID.map(String.init) {
+                    router.openPortal(.lms(courseID: courseRef))
+                } else {
+                    lmsFeed?.requestedHubTab = .tasks
+                    lmsFeed?.requestedTaskFilterRaw = deadline.isCompleted ? "submittedOnTime" : "pending"
+                    router.openPortal(.lms(courseID: nil))
+                }
+            }
+        )
+    }
+
+    private func consumeRequestedScheduleDateIfNeeded() async {
+        guard let requestedDate = router.requestedScheduleDate else { return }
+        router.requestedScheduleDate = nil
+        await scheduleStore.selectDate(
+            requestedDate,
+            repository: sessionStore.activeRepository,
+            language: sessionStore.language,
+            bellSchedule: sessionStore.preferences.fallbackBellSchedule,
+            remindersEnabled: sessionStore.preferences.studyRemindersEnabled,
+            leadMinutes: sessionStore.preferences.reminderLeadMinutes,
+            platformBridge: sessionStore.platformBridge
         )
     }
 
@@ -373,6 +408,7 @@ public struct ScheduleRootView: View {
     }
 
     private func loadInitial() async {
+        async let lmsLoad: Void = refreshLMSFeed(force: false)
         await scheduleStore.loadInitial(
             repository: sessionStore.activeRepository,
             language: sessionStore.language,
@@ -381,9 +417,11 @@ public struct ScheduleRootView: View {
             leadMinutes: sessionStore.preferences.reminderLeadMinutes,
             platformBridge: sessionStore.platformBridge
         )
+        await lmsLoad
     }
 
     private func reload(isRefresh: Bool) async {
+        async let lmsLoad: Void = refreshLMSFeed(force: isRefresh)
         await scheduleStore.reloadSchedule(
             repository: sessionStore.activeRepository,
             language: sessionStore.language,
@@ -393,6 +431,11 @@ public struct ScheduleRootView: View {
             platformBridge: sessionStore.platformBridge,
             isRefresh: isRefresh
         )
+        await lmsLoad
+    }
+
+    private func refreshLMSFeed(force: Bool) async {
+        _ = await lmsFeed?.load(force: force)
     }
 }
 

@@ -4,11 +4,13 @@ import VAUDesignSystem
 
 struct ScheduleAgenda: View {
     let entries: [ScheduleEntry]
+    var lmsDeadlines: [LMSDeadlineItem] = []
     let bellSchedule: PeriodClockSchedule
     let language: AppLanguage
     let open: (ScheduleEntry) -> Void
     let room: (String) -> Void
     let lms: (String) -> Void
+    var openLMSDeadline: ((LMSDeadlineItem) -> Void)? = nil
 
     var body: some View {
         // One minute clock for the visible agenda, independent of the calendar.
@@ -18,6 +20,21 @@ struct ScheduleAgenda: View {
                     ScheduleEntryCard(entry: entry, bellSchedule: bellSchedule, language: language,
                                       onSelect: { open(entry) }, onOpenRoom: room, onOpenLMS: lms)
                         .ticket(at: context.date)
+                }
+
+                ForEach(lmsDeadlines) { deadline in
+                    LMSDeadlineAgendaCard(
+                        deadline: deadline,
+                        now: context.date,
+                        language: language,
+                        onOpen: {
+                            if let openLMSDeadline {
+                                openLMSDeadline(deadline)
+                            } else if let ref = deadline.courseCode ?? deadline.courseID.map(String.init) {
+                                lms(ref)
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -259,5 +276,185 @@ public struct ScheduleEntryCard: View {
             }
             .accessibilityLabel(L10n.string("schedule.open_lms", language: language))
         }
+    }
+}
+
+/// Boarding-pass styled LMS assignment/quiz deadline card for the Schedule day timeline.
+struct LMSDeadlineAgendaCard: View {
+    @Environment(\.vauPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    let deadline: LMSDeadlineItem
+    let now: Date
+    let language: AppLanguage
+    let onOpen: () -> Void
+
+    private var isVI: Bool { language == .vi }
+
+    private var statusColor: Color {
+        if deadline.isCompleted {
+            return deadline.isSubmittedLate ? palette.warning : palette.success
+        }
+        if deadline.isOverdue(at: now) {
+            return palette.danger
+        }
+        if deadline.dueDate.timeIntervalSince(now) <= 48 * 3600 {
+            return palette.accentCopper
+        }
+        return palette.accentBlue
+    }
+
+    private var statusLabel: String {
+        if deadline.isCompleted {
+            if deadline.isSubmittedLate {
+                return isVI ? "Nộp trễ" : "Submitted late"
+            }
+            return isVI ? "Đã nộp" : "Submitted"
+        }
+        return deadline.countdownLabel(at: now, language: language)
+    }
+
+    private static let clockFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    private var clockText: String {
+        Self.clockFormatter.string(from: deadline.dueDate)
+    }
+
+    var body: some View {
+        let stacked = textSize >= .xxLarge
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 0))
+
+        return Button(action: onOpen) {
+            layout {
+                timeStub(stacked: stacked)
+                    .frame(maxWidth: stacked ? .infinity : nil, maxHeight: stacked ? nil : .infinity)
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 12)
+
+                ticketSeam(stacked: stacked)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        VAUIcon(deadline.kind == .quiz ? "checklist" : "graduationcap.fill")
+                            .accessibilityHidden(true)
+                        Text("LMS · \(deadline.kind.label(language: language))")
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(statusLabel)
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(statusColor)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(statusColor.opacity(palette.isDark ? 0.16 : 0.12), in: Capsule())
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(statusColor)
+
+                    Text(deadline.title)
+                        .font(.headline)
+                        .foregroundStyle(palette.primaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !deadline.courseName.isEmpty {
+                        Text(deadline.courseName)
+                            .font(.subheadline)
+                            .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(2)
+                    }
+
+                    HStack(spacing: 10) {
+                        Label(
+                            isVI ? "Mở trên VAU LMS" : "Open in VAU LMS",
+                            systemImage: "arrow.up.right"
+                        )
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(palette.accentBlue)
+
+                        if !deadline.submittedFiles.isEmpty {
+                            Text(
+                                isVI
+                                    ? "· \(deadline.submittedFiles.count) tệp đã nộp"
+                                    : "· \(deadline.submittedFiles.count) file(s)"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(palette.tertiaryInk)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(.horizontal, 15)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .background(palette.surface, in: .rect(cornerRadius: 19))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.obsidianPressable(scale: 0.985))
+    }
+
+    private func timeStub(stacked: Bool) -> some View {
+        VStack(spacing: 6) {
+            Text(clockText)
+                .font(.headline.bold())
+                .foregroundStyle(palette.primaryInk)
+
+            if !stacked {
+                GeometryReader { proxy in
+                    let x = proxy.size.width / 2
+                    let h = proxy.size.height
+                    Path { path in
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: h))
+                    }
+                    .stroke(palette.secondaryInk.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    Image(systemName: deadline.isCompleted ? "checkmark.circle.fill" : "clock.badge.exclamationmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(statusColor)
+                        .background(palette.surface, in: Circle())
+                        .position(x: x, y: h / 2)
+                }
+                .frame(width: 22, height: 26)
+            }
+
+            Text(isVI ? "Hạn nộp" : "Due")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(palette.secondaryInk)
+        }
+        .monospacedDigit()
+        .fixedSize(horizontal: !stacked, vertical: true)
+        .frame(minWidth: stacked ? nil : 56)
+        .multilineTextAlignment(.center)
+    }
+
+    private func ticketSeam(stacked: Bool) -> some View {
+        let canvas = palette.canvas
+        let ink = palette.secondaryInk
+        return Canvas { context, size in
+            let a = stacked ? CGPoint(x: 0, y: size.height / 2) : CGPoint(x: size.width / 2, y: 0)
+            let b = stacked ? CGPoint(x: size.width, y: size.height / 2) : CGPoint(x: size.width / 2, y: size.height)
+            var line = Path()
+            line.move(to: a)
+            line.addLine(to: b)
+            context.stroke(line, with: .color(ink.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            for point in [a, b] {
+                context.fill(
+                    Path(ellipseIn: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12)),
+                    with: .color(canvas)
+                )
+            }
+        }
+        .frame(width: stacked ? nil : 12, height: stacked ? 12 : nil)
+        .accessibilityHidden(true)
     }
 }
