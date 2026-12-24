@@ -62,6 +62,60 @@ struct ExamPortalEndpointsTests {
                 )
             case (.get, "/api/v1/students/me/exam-registrations/non-online-mcq"):
                 return HTTPResponse(statusCode: 200, body: Data(#"{"data":[]}"#.utf8))
+            case (.get, "/api/v1/students/me/exam-schedule"):
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data("""
+                    {
+                      "data": [
+                        {
+                          "courseSectionId": "cs-1",
+                          "schedules": [
+                            {
+                              "examRegistrationId": "reg-2",
+                              "examPeriodId": "ep-2",
+                              "examPeriodName": "Thi cuối kỳ",
+                              "courseSectionId": "cs-1",
+                              "courseSectionCode": "010110006011",
+                              "courseSectionName": "Tổng quan hàng không dân dụng",
+                              "examDate": "2026-12-29",
+                              "examStartTime": "09:00:00",
+                              "examEndTime": "10:00:00",
+                              "examSessionType": "FINAL",
+                              "examSessionStatus": "scheduled",
+                              "roomName": "E01",
+                              "computerName": "PC12",
+                              "canExam": 1
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """.utf8)
+                )
+            case (.get, "/api/v1/students/me/exam-results"):
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data("""
+                    {
+                      "data": [
+                        {
+                          "examResultId": "res-1",
+                          "courseSectionCode": "010110000103",
+                          "subjectName": "Triết học Mác - Lênin",
+                          "examPeriodName": "Giữa kỳ lần 2",
+                          "semesterName": "HK 1",
+                          "sessionType": "MIDTERM",
+                          "registeredExamDate": "2026-11-12",
+                          "score": 5.6,
+                          "finalScore": 5.6,
+                          "correctAnswers": 28,
+                          "totalQuestions": 50
+                        }
+                      ]
+                    }
+                    """.utf8)
+                )
             case (.get, "/api/v1/students/me/available-exam-periods"):
                 if req.url.query?.contains("groupBy=courseSection") == true {
                     return HTTPResponse(
@@ -74,7 +128,9 @@ struct ExamPortalEndpointsTests {
                               "courseSectionCode": "010110006011",
                               "courseSectionName": "Tổng quan hàng không dân dụng",
                               "subjectName": "Tổng quan hàng không dân dụng",
+                              "academicYearId": "ay-1",
                               "academicYearName": "2026 - 2027",
+                              "semesterId": "sem-1",
                               "semesterName": "HK 1",
                               "periodCount": 2,
                               "hasOpenRegistration": 1
@@ -94,7 +150,13 @@ struct ExamPortalEndpointsTests {
                           "courseSectionCode": "010110006011",
                           "courseSectionName": "Tổng quan hàng không dân dụng",
                           "canExam": 1,
-                          "examPeriod": { "id": "ep-2", "name": "Thi cuối kỳ" },
+                          "examPeriod": {
+                            "id": "ep-2",
+                            "name": "Thi cuối kỳ",
+                            "sessionType": "FINAL",
+                            "academicYearId": "ay-1",
+                            "semesterId": "sem-1"
+                          },
                           "registrationInfo": { "isRegistered": 0, "canRegister": 1, "isLocked": 0 }
                         }
                       ]
@@ -126,9 +188,9 @@ struct ExamPortalEndpointsTests {
             case (.get, "/api/v1/exam-review-requests/my"):
                 return HTTPResponse(statusCode: 200, body: Data(#"{"data":[]}"#.utf8))
             case (.get, "/api/v1/academic-years"):
-                return HTTPResponse(statusCode: 200, body: Data(#"{"data":[{"id":"ay-1","name":"2026 - 2027"}]}"#.utf8))
+                return HTTPResponse(statusCode: 200, body: Data(#"{"data":[{"id":"ay-0","name":"2025 - 2026","yearStart":2025},{"id":"ay-1","name":"2026 - 2027","yearStart":2026}]}"#.utf8))
             case (.get, "/api/v1/semesters"):
-                return HTTPResponse(statusCode: 200, body: Data(#"{"data":[{"id":"sem-1","name":"HK 1","academicYearId":"ay-1"}]}"#.utf8))
+                return HTTPResponse(statusCode: 200, body: Data(#"{"data":[{"id":"sem-0","name":"HK 1","academicYearId":"ay-0","academicYear":{"id":"ay-0","name":"2025 - 2026","yearStart":2025}},{"id":"sem-1","name":"HK 1","academicYearId":"ay-1","academicYear":{"id":"ay-1","name":"2026 - 2027","yearStart":2026}}]}"#.utf8))
             case (.get, "/api/v1/students/me/exam-dates"):
                 return HTTPResponse(
                     statusCode: 200,
@@ -143,7 +205,9 @@ struct ExamPortalEndpointsTests {
                               "startTime": "08:00:00",
                               "endTime": "09:00:00",
                               "remainingCapacity": 14,
-                              "roomName": "G506"
+                              "capacity": 40,
+                              "roomName": "G506",
+                              "note": "Mang theo thẻ sinh viên"
                             }
                           ]
                         }
@@ -167,22 +231,30 @@ struct ExamPortalEndpointsTests {
         }
 
         let overview = try await endpoints.fetchExamPortalOverview()
-        #expect(overview.registrations.count == 1)
-        #expect(overview.registrations[0].computerName == "PC50")
-        #expect(overview.registrations[0].roomName == "G506")
+        #expect(overview.registrations.count == 2)
+        #expect(overview.registrations.contains { $0.computerName == "PC50" && $0.roomName == "G506" })
+        #expect(overview.registrations.contains { $0.id == "reg-2" && $0.examSessionType == "FINAL" })
+        #expect(overview.academicYears.first?.id == "ay-1")
+        #expect(overview.semesters.first?.id == "sem-1")
         #expect(overview.courseGroups.count == 1)
         #expect(overview.courseGroups[0].hasOpenRegistration == true)
+        #expect(overview.availablePeriods.count == 1)
+        #expect(overview.availablePeriods[0].canBookSlotNow == true)
         #expect(overview.reviewableResults.count == 1)
         #expect(overview.reviewableResults[0].canSubmitReview == true)
+        #expect(overview.reviewableResults[0].correctAnswers == 28)
+        #expect(overview.reviewableResults[0].totalQuestions == 50)
         #expect(await counter.refreshes >= 1)
 
         let periods = try await endpoints.fetchExamPeriodsForCourse(courseSectionID: "cs-1")
         #expect(periods.count == 1)
-        #expect(periods[0].canRegister == true)
+        #expect(periods[0].canBookSlotNow == true)
 
         let dates = try await endpoints.fetchExamDatesForSlotBooking(courseSectionID: "cs-1", examPeriodID: "ep-2")
         #expect(dates.count == 1)
         #expect(dates[0].timeSlots[0].remainingCapacity == 14)
+        #expect(dates[0].timeSlots[0].totalCapacity == 40)
+        #expect(dates[0].timeSlots[0].note == "Mang theo thẻ sinh viên")
 
         try await endpoints.createExamRegistration(
             courseSectionID: "cs-1",

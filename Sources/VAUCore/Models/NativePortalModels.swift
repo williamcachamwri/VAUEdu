@@ -1206,12 +1206,29 @@ public struct ExamSemesterItem: Codable, Hashable, Sendable, Identifiable {
     public let name: String
     public let academicYearID: String?
     public let academicYearName: String?
+    public let academicYearStart: Int?
+    public let startDate: Date?
+    public let endDate: Date?
+    public let externalTermID: Int?
 
-    public init(id: String, name: String, academicYearID: String? = nil, academicYearName: String? = nil) {
+    public init(
+        id: String,
+        name: String,
+        academicYearID: String? = nil,
+        academicYearName: String? = nil,
+        academicYearStart: Int? = nil,
+        startDate: Date? = nil,
+        endDate: Date? = nil,
+        externalTermID: Int? = nil
+    ) {
         self.id = id
         self.name = name
         self.academicYearID = academicYearID
         self.academicYearName = academicYearName
+        self.academicYearStart = academicYearStart
+        self.startDate = startDate
+        self.endDate = endDate
+        self.externalTermID = externalTermID
     }
 }
 
@@ -1222,6 +1239,10 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
     public let courseSectionID: String?
     public let courseSectionCode: String
     public let courseSectionName: String
+    public let academicYearID: String?
+    public let academicYearName: String?
+    public let semesterID: String?
+    public let semesterName: String?
     public let examDate: String?
     public let examStartTime: String?
     public let examEndTime: String?
@@ -1230,12 +1251,22 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
     public let examFormatTitle: String?
     public let examSessionName: String?
     public let examSessionStatus: String?
+    public let examSessionType: String?
+    public let sittingNumber: Int?
+    public let subjectCredit: Int?
+    public let examRegistrationStatus: String?
     public let roomName: String?
     public let computerName: String?
     public let documentNote: String?
+    public let note: String?
     public let canExam: Bool
     public let canExamReason: String?
     public let isNonOnlineMCQ: Bool
+
+    public var isCompletedSession: Bool {
+        let s = (examSessionStatus ?? "").lowercased()
+        return s == "completed" || s == "finished" || s == "ended"
+    }
 
     public init(
         id: String,
@@ -1244,6 +1275,10 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         courseSectionID: String? = nil,
         courseSectionCode: String,
         courseSectionName: String,
+        academicYearID: String? = nil,
+        academicYearName: String? = nil,
+        semesterID: String? = nil,
+        semesterName: String? = nil,
         examDate: String? = nil,
         examStartTime: String? = nil,
         examEndTime: String? = nil,
@@ -1252,9 +1287,14 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         examFormatTitle: String? = nil,
         examSessionName: String? = nil,
         examSessionStatus: String? = nil,
+        examSessionType: String? = nil,
+        sittingNumber: Int? = nil,
+        subjectCredit: Int? = nil,
+        examRegistrationStatus: String? = nil,
         roomName: String? = nil,
         computerName: String? = nil,
         documentNote: String? = nil,
+        note: String? = nil,
         canExam: Bool = true,
         canExamReason: String? = nil,
         isNonOnlineMCQ: Bool = false
@@ -1265,6 +1305,10 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         self.courseSectionID = courseSectionID
         self.courseSectionCode = courseSectionCode
         self.courseSectionName = courseSectionName
+        self.academicYearID = academicYearID
+        self.academicYearName = academicYearName
+        self.semesterID = semesterID
+        self.semesterName = semesterName
         self.examDate = examDate
         self.examStartTime = examStartTime
         self.examEndTime = examEndTime
@@ -1273,9 +1317,14 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         self.examFormatTitle = examFormatTitle
         self.examSessionName = examSessionName
         self.examSessionStatus = examSessionStatus
+        self.examSessionType = examSessionType
+        self.sittingNumber = sittingNumber
+        self.subjectCredit = subjectCredit
+        self.examRegistrationStatus = examRegistrationStatus
         self.roomName = roomName
         self.computerName = computerName
         self.documentNote = documentNote
+        self.note = note
         self.canExam = canExam
         self.canExamReason = canExamReason
         self.isNonOnlineMCQ = isNonOnlineMCQ
@@ -1288,7 +1337,9 @@ public struct ExamCoursePeriodGroup: Codable, Hashable, Sendable, Identifiable {
     public let courseSectionCode: String
     public let courseSectionName: String
     public let subjectName: String
+    public let academicYearID: String?
     public let academicYearName: String?
+    public let semesterID: String?
     public let semesterName: String?
     public let periodCount: Int
     public let hasOpenRegistration: Bool
@@ -1299,7 +1350,9 @@ public struct ExamCoursePeriodGroup: Codable, Hashable, Sendable, Identifiable {
         courseSectionCode: String,
         courseSectionName: String,
         subjectName: String,
+        academicYearID: String? = nil,
         academicYearName: String? = nil,
+        semesterID: String? = nil,
         semesterName: String? = nil,
         periodCount: Int = 0,
         hasOpenRegistration: Bool = false,
@@ -1309,7 +1362,9 @@ public struct ExamCoursePeriodGroup: Codable, Hashable, Sendable, Identifiable {
         self.courseSectionCode = courseSectionCode
         self.courseSectionName = courseSectionName
         self.subjectName = subjectName
+        self.academicYearID = academicYearID
         self.academicYearName = academicYearName
+        self.semesterID = semesterID
         self.semesterName = semesterName
         self.periodCount = periodCount
         self.hasOpenRegistration = hasOpenRegistration
@@ -1324,8 +1379,12 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
     public let courseSectionName: String
     public let examPeriodID: String
     public let examPeriodName: String
+    public let academicYearID: String?
     public let academicYearName: String?
+    public let semesterID: String?
     public let semesterName: String?
+    public let sessionType: String?
+    public let sittingNumber: Int?
     public let examSkillCode: String?
     public let canExam: Bool
     public let canExamReason: String?
@@ -1343,6 +1402,14 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
     public let bookedStartTime: String?
     public let bookedEndTime: String?
     public let bookedStatus: String?
+    public let bookedNote: String?
+
+    /// True when the student can currently book or re-book an exam time slot for this period.
+    public var canBookSlotNow: Bool {
+        let status = (bookedStatus ?? "").lowercased()
+        let registrationBlocked = isRegistered && status != "cancelled" && status != "rejected"
+        return !registrationBlocked && canRegister && canExam && !isLocked
+    }
 
     public init(
         courseSectionID: String,
@@ -1350,8 +1417,12 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
         courseSectionName: String,
         examPeriodID: String,
         examPeriodName: String,
+        academicYearID: String? = nil,
         academicYearName: String? = nil,
+        semesterID: String? = nil,
         semesterName: String? = nil,
+        sessionType: String? = nil,
+        sittingNumber: Int? = nil,
         examSkillCode: String? = nil,
         canExam: Bool = true,
         canExamReason: String? = nil,
@@ -1368,15 +1439,20 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
         bookedDate: String? = nil,
         bookedStartTime: String? = nil,
         bookedEndTime: String? = nil,
-        bookedStatus: String? = nil
+        bookedStatus: String? = nil,
+        bookedNote: String? = nil
     ) {
         self.courseSectionID = courseSectionID
         self.courseSectionCode = courseSectionCode
         self.courseSectionName = courseSectionName
         self.examPeriodID = examPeriodID
         self.examPeriodName = examPeriodName
+        self.academicYearID = academicYearID
         self.academicYearName = academicYearName
+        self.semesterID = semesterID
         self.semesterName = semesterName
+        self.sessionType = sessionType
+        self.sittingNumber = sittingNumber
         self.examSkillCode = examSkillCode
         self.canExam = canExam
         self.canExamReason = canExamReason
@@ -1394,6 +1470,7 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
         self.bookedStartTime = bookedStartTime
         self.bookedEndTime = bookedEndTime
         self.bookedStatus = bookedStatus
+        self.bookedNote = bookedNote
     }
 }
 
@@ -1405,6 +1482,7 @@ public struct ExamAvailableDateSlot: Codable, Hashable, Sendable, Identifiable {
     public let remainingCapacity: Int
     public let totalCapacity: Int?
     public let roomName: String?
+    public let note: String?
 
     public init(
         examRegistrationSlotID: String,
@@ -1412,7 +1490,8 @@ public struct ExamAvailableDateSlot: Codable, Hashable, Sendable, Identifiable {
         endTime: String,
         remainingCapacity: Int,
         totalCapacity: Int? = nil,
-        roomName: String? = nil
+        roomName: String? = nil,
+        note: String? = nil
     ) {
         self.examRegistrationSlotID = examRegistrationSlotID
         self.startTime = startTime
@@ -1420,6 +1499,7 @@ public struct ExamAvailableDateSlot: Codable, Hashable, Sendable, Identifiable {
         self.remainingCapacity = remainingCapacity
         self.totalCapacity = totalCapacity
         self.roomName = roomName
+        self.note = note
     }
 }
 
@@ -1441,13 +1521,21 @@ public struct ExamReviewableResultItem: Codable, Hashable, Sendable, Identifiabl
     public let courseSectionCode: String
     public let courseSectionName: String
     public let examPeriodName: String
+    public let academicYearID: String?
     public let academicYearName: String?
+    public let semesterID: String?
+    public let semesterName: String?
+    public let sessionType: String?
     public let examDate: String?
+    public let startTime: String?
+    public let endTime: String?
     public let examSessionName: String?
     public let examFormat: String?
     public let originalScore: Double?
     public let finalScore: Double?
     public let letterGrade: String?
+    public let correctAnswers: Int?
+    public let totalQuestions: Int?
     public let status: String?
     public let alreadyRequested: Bool
     public let examReviewPeriodID: String?
@@ -1464,13 +1552,21 @@ public struct ExamReviewableResultItem: Codable, Hashable, Sendable, Identifiabl
         courseSectionCode: String,
         courseSectionName: String,
         examPeriodName: String,
+        academicYearID: String? = nil,
         academicYearName: String? = nil,
+        semesterID: String? = nil,
+        semesterName: String? = nil,
+        sessionType: String? = nil,
         examDate: String? = nil,
+        startTime: String? = nil,
+        endTime: String? = nil,
         examSessionName: String? = nil,
         examFormat: String? = nil,
         originalScore: Double? = nil,
         finalScore: Double? = nil,
         letterGrade: String? = nil,
+        correctAnswers: Int? = nil,
+        totalQuestions: Int? = nil,
         status: String? = nil,
         alreadyRequested: Bool = false,
         examReviewPeriodID: String? = nil,
@@ -1482,13 +1578,21 @@ public struct ExamReviewableResultItem: Codable, Hashable, Sendable, Identifiabl
         self.courseSectionCode = courseSectionCode
         self.courseSectionName = courseSectionName
         self.examPeriodName = examPeriodName
+        self.academicYearID = academicYearID
         self.academicYearName = academicYearName
+        self.semesterID = semesterID
+        self.semesterName = semesterName
+        self.sessionType = sessionType
         self.examDate = examDate
+        self.startTime = startTime
+        self.endTime = endTime
         self.examSessionName = examSessionName
         self.examFormat = examFormat
         self.originalScore = originalScore
         self.finalScore = finalScore
         self.letterGrade = letterGrade
+        self.correctAnswers = correctAnswers
+        self.totalQuestions = totalQuestions
         self.status = status
         self.alreadyRequested = alreadyRequested
         self.examReviewPeriodID = examReviewPeriodID
@@ -1545,6 +1649,7 @@ public struct ExamReviewRequestItem: Codable, Hashable, Sendable, Identifiable {
 public struct ExamPortalOverview: Codable, Hashable, Sendable {
     public let registrations: [ExamRegistrationItem]
     public let courseGroups: [ExamCoursePeriodGroup]
+    public let availablePeriods: [ExamAvailablePeriodItem]
     public let reviewableResults: [ExamReviewableResultItem]
     public let reviewRequests: [ExamReviewRequestItem]
     public let academicYears: [ExamAcademicYearItem]
@@ -1553,6 +1658,7 @@ public struct ExamPortalOverview: Codable, Hashable, Sendable {
     public init(
         registrations: [ExamRegistrationItem] = [],
         courseGroups: [ExamCoursePeriodGroup] = [],
+        availablePeriods: [ExamAvailablePeriodItem] = [],
         reviewableResults: [ExamReviewableResultItem] = [],
         reviewRequests: [ExamReviewRequestItem] = [],
         academicYears: [ExamAcademicYearItem] = [],
@@ -1560,6 +1666,7 @@ public struct ExamPortalOverview: Codable, Hashable, Sendable {
     ) {
         self.registrations = registrations
         self.courseGroups = courseGroups
+        self.availablePeriods = availablePeriods
         self.reviewableResults = reviewableResults
         self.reviewRequests = reviewRequests
         self.academicYears = academicYears

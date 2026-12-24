@@ -18,6 +18,20 @@ enum ExamPortalTab: String, CaseIterable, Hashable {
     }
 }
 
+enum ExamScheduleStatusFilter: String, CaseIterable, Hashable {
+    case all
+    case upcoming
+    case completed
+
+    func title(language: AppLanguage) -> String {
+        switch self {
+        case .all: language == .en ? "All" : "Tất cả"
+        case .upcoming: language == .en ? "Upcoming" : "Sắp thi"
+        case .completed: language == .en ? "Completed" : "Đã thi"
+        }
+    }
+}
+
 @Observable
 final class ExamPortalStore {
     enum LoadState: Equatable {
@@ -36,14 +50,23 @@ final class ExamPortalStore {
     var selectedTab: ExamPortalTab = .schedule
     var selectedYearID: String?
     var selectedSemesterID: String?
+    var scheduleStatusFilter: ExamScheduleStatusFilter = .all
     var searchQuery: String = ""
 
     init(endpoints: NativePortalEndpoints) {
         self.endpoints = endpoints
     }
 
+    var openBookablePeriods: [ExamAvailablePeriodItem] {
+        overview.availablePeriods.filter { period in
+            period.canBookSlotNow && matchesSelectedTerm(yearID: period.academicYearID, semesterID: period.semesterID)
+        }
+    }
+
     var openRegistrationCount: Int {
-        overview.courseGroups.filter(\.hasOpenRegistration).count
+        let fromPeriods = openBookablePeriods.count
+        if fromPeriods > 0 { return fromPeriods }
+        return filteredCourseGroups.filter(\.hasOpenRegistration).count
     }
 
     var availableSemesters: [ExamSemesterItem] {
@@ -51,37 +74,66 @@ final class ExamPortalStore {
         return overview.semesters.filter { $0.academicYearID == selectedYearID }
     }
 
+    func periods(for courseSectionID: String) -> [ExamAvailablePeriodItem] {
+        overview.availablePeriods.filter { $0.courseSectionID == courseSectionID }
+    }
+
+    private func matchesSelectedTerm(yearID: String?, semesterID: String?) -> Bool {
+        if let selectedYearID, let yearID, !yearID.isEmpty,
+           yearID != "00000000-0000-0000-0000-000000000000", yearID != selectedYearID {
+            return false
+        }
+        if let selectedSemesterID, let semesterID, !semesterID.isEmpty,
+           semesterID != "00000000-0000-0000-0000-000000000000", semesterID != selectedSemesterID {
+            return false
+        }
+        return true
+    }
+
     var filteredRegistrations: [ExamRegistrationItem] {
+        let statusFiltered = overview.registrations.filter { item in
+            switch scheduleStatusFilter {
+            case .all: true
+            case .upcoming: !item.isCompletedSession
+            case .completed: item.isCompletedSession
+            }
+        }
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return overview.registrations }
+        guard !trimmed.isEmpty else { return statusFiltered }
         let needle = RoomCodeNormalizer.foldVietnameseDiacritics(trimmed).lowercased()
-        return overview.registrations.filter { item in
+        return statusFiltered.filter { item in
             let hay = RoomCodeNormalizer.foldVietnameseDiacritics(
-                "\(item.courseSectionName) \(item.courseSectionCode) \(item.examPeriodName) \(item.roomName ?? "") \(item.computerName ?? "")"
+                "\(item.courseSectionName) \(item.courseSectionCode) \(item.examPeriodName) \(item.roomName ?? "") \(item.computerName ?? "") \(item.semesterName ?? "")"
             ).lowercased()
             return hay.contains(needle)
         }
     }
 
     var filteredCourseGroups: [ExamCoursePeriodGroup] {
+        let termFiltered = overview.courseGroups.filter {
+            matchesSelectedTerm(yearID: $0.academicYearID, semesterID: $0.semesterID)
+        }
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return overview.courseGroups }
+        guard !trimmed.isEmpty else { return termFiltered }
         let needle = RoomCodeNormalizer.foldVietnameseDiacritics(trimmed).lowercased()
-        return overview.courseGroups.filter { item in
+        return termFiltered.filter { item in
             let hay = RoomCodeNormalizer.foldVietnameseDiacritics(
-                "\(item.courseSectionName) \(item.subjectName) \(item.courseSectionCode)"
+                "\(item.courseSectionName) \(item.subjectName) \(item.courseSectionCode) \(item.semesterName ?? "")"
             ).lowercased()
             return hay.contains(needle)
         }
     }
 
     var filteredResults: [ExamReviewableResultItem] {
+        let termFiltered = overview.reviewableResults.filter {
+            matchesSelectedTerm(yearID: $0.academicYearID, semesterID: $0.semesterID)
+        }
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return overview.reviewableResults }
+        guard !trimmed.isEmpty else { return termFiltered }
         let needle = RoomCodeNormalizer.foldVietnameseDiacritics(trimmed).lowercased()
-        return overview.reviewableResults.filter { item in
+        return termFiltered.filter { item in
             let hay = RoomCodeNormalizer.foldVietnameseDiacritics(
-                "\(item.courseSectionName) \(item.courseSectionCode) \(item.examPeriodName)"
+                "\(item.courseSectionName) \(item.courseSectionCode) \(item.examPeriodName) \(item.semesterName ?? "")"
             ).lowercased()
             return hay.contains(needle)
         }
@@ -177,6 +229,7 @@ public struct ExamPortalView: View {
 
     @State private var hasAppeared = false
     @State private var selectedCourseGroup: ExamCoursePeriodGroup?
+    @State private var directBookingPeriod: ExamAvailablePeriodItem?
     @State private var reviewTarget: ExamReviewableResultItem?
     @State private var pendingCancelReview: ExamReviewRequestItem?
     @State private var showsSEBInfoSheet = false
@@ -293,6 +346,16 @@ public struct ExamPortalView: View {
                 }
             )
         }
+        .sheet(item: $directBookingPeriod) { period in
+            ExamSlotBookingSheet(
+                period: period,
+                store: store,
+                language: language,
+                onBooked: {
+                    toasts.show(language == .en ? "Exam slot registered!" : "Đăng ký ca thi thành công!")
+                }
+            )
+        }
         .sheet(item: $reviewTarget) { result in
             ExamReviewComposerSheet(
                 result: result,
@@ -357,6 +420,9 @@ public struct ExamPortalView: View {
                 Task { await store.load(force: true) }
             }
         case .loaded:
+            if !store.overview.academicYears.isEmpty {
+                filterDropdownRow
+            }
             inlineSearchField
 
             switch store.selectedTab {
@@ -404,8 +470,28 @@ public struct ExamPortalView: View {
 
     @ViewBuilder
     private var scheduleTabContent: some View {
-        if !store.overview.academicYears.isEmpty {
-            filterDropdownRow
+        HStack(spacing: VAUSpacing.xs) {
+            ForEach(ExamScheduleStatusFilter.allCases, id: \.self) { filter in
+                let active = store.scheduleStatusFilter == filter
+                Button {
+                    hapticTick += 1
+                    withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
+                        store.scheduleStatusFilter = filter
+                    }
+                } label: {
+                    Text(filter.title(language: language))
+                        .vauTextStyle(.footnoteMedium)
+                        .foregroundStyle(active ? palette.onAccent : palette.secondaryInk)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            active ? palette.accentBlue : palette.elevatedSurface,
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.obsidianPressable)
+            }
+            Spacer(minLength: 0)
         }
 
         let items = store.filteredRegistrations
@@ -415,7 +501,7 @@ public struct ExamPortalView: View {
                 title: language == .en ? "No scheduled exams" : "Chưa có lịch thi",
                 message: language == .en
                     ? "Your registered exam rooms and seats will appear here."
-                    : "Các ca thi, phòng thi và số máy bạn đã đăng ký sẽ hiển thị tại đây."
+                    : "Các ca thi, phòng thi và số máy bạn đã đăng ký trong học kỳ đã chọn sẽ hiển thị tại đây."
             )
         } else {
             LazyVStack(spacing: VAUSpacing.sm) {
@@ -515,14 +601,26 @@ public struct ExamPortalView: View {
         ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
             VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                 HStack(spacing: VAUSpacing.xs) {
-                    if let format = exam.examFormatTitle ?? exam.examFormat, !format.isEmpty {
+                    if let sessionLabel = ExamPortalPresentation.sessionTypeLabel(
+                        exam.examSessionType,
+                        sitting: exam.sittingNumber,
+                        language: language
+                    ) {
+                        StatusPill(
+                            sessionLabel,
+                            tone: exam.examSessionType?.uppercased() == "FINAL" ? .copper : .blue,
+                            compact: true
+                        )
+                    } else if let format = exam.examFormatTitle ?? exam.examFormat, !format.isEmpty {
                         StatusPill(format, tone: .blue, compact: true, flexible: true)
                     }
                     StatusPill(
-                        exam.canExam
-                            ? (language == .en ? "Eligible" : "Đủ điều kiện")
-                            : (language == .en ? "Ineligible" : "Chưa đủ ĐK"),
-                        tone: exam.canExam ? .success : .danger,
+                        exam.isCompletedSession
+                            ? (language == .en ? "Done" : "Đã thi")
+                            : (exam.canExam
+                                ? (language == .en ? "Eligible" : "Đủ ĐK")
+                                : (language == .en ? "Ineligible" : "Chưa đủ ĐK")),
+                        tone: exam.isCompletedSession ? .neutral : (exam.canExam ? .success : .danger),
                         compact: true
                     )
                     Spacer(minLength: 4)
@@ -563,7 +661,7 @@ public struct ExamPortalView: View {
                     .foregroundStyle(palette.primaryInk)
                 }
 
-                if exam.roomName != nil || exam.computerName != nil {
+                if exam.roomName != nil || exam.computerName != nil || exam.examFormatTitle != nil {
                     ObsidianDivider()
                     HStack(spacing: VAUSpacing.sm) {
                         if let room = RoomCodeNormalizer.displayCode(for: exam.roomName), !room.isEmpty {
@@ -589,10 +687,16 @@ public struct ExamPortalView: View {
                             .background(palette.accentCopper.opacity(0.12), in: Capsule())
                         }
                         Spacer(minLength: 0)
+                        if let format = exam.examFormatTitle, !format.isEmpty {
+                            Text(format)
+                                .vauTextStyle(.timestamp)
+                                .foregroundStyle(palette.tertiaryInk)
+                                .lineLimit(1)
+                        }
                     }
                 }
 
-                if let note = exam.documentNote, !note.isEmpty {
+                if let note = exam.note ?? exam.documentNote, !note.isEmpty {
                     Text(note)
                         .vauTextStyle(.timestamp)
                         .foregroundStyle(palette.secondaryInk)
@@ -612,18 +716,91 @@ public struct ExamPortalView: View {
 
     @ViewBuilder
     private var registerTabContent: some View {
+        let openPeriods = store.openBookablePeriods
+        if !openPeriods.isEmpty {
+            SectionHeader(
+                language == .en ? "Open for Slot Booking" : "Đang mở đăng ký khung giờ",
+                subtitle: "\(openPeriods.count)"
+            )
+            LazyVStack(spacing: VAUSpacing.sm) {
+                ForEach(openPeriods) { period in
+                    ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                            HStack(spacing: VAUSpacing.xs) {
+                                StatusPill(
+                                    language == .en ? "Open Now" : "Đang mở ĐK",
+                                    tone: .success,
+                                    compact: true
+                                )
+                                if let sessionLabel = ExamPortalPresentation.sessionTypeLabel(
+                                    period.sessionType,
+                                    sitting: period.sittingNumber,
+                                    language: language
+                                ) {
+                                    StatusPill(sessionLabel, tone: .blue, compact: true)
+                                }
+                                Spacer(minLength: 4)
+                                if let end = period.registrationEndDate {
+                                    Text(
+                                        "\(language == .en ? "Closes" : "Hạn ĐK") \(ExamPortalPresentation.formatShortDateTime(end))"
+                                    )
+                                    .vauTextStyle(.timestamp)
+                                    .foregroundStyle(palette.accentCopper)
+                                }
+                            }
+
+                            Text(period.courseSectionName)
+                                .vauTextStyle(.bodyMedium)
+                                .foregroundStyle(palette.primaryInk)
+
+                            Text("\(period.courseSectionCode) · \(period.examPeriodName)")
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.secondaryInk)
+
+                            Button {
+                                hapticTick += 1
+                                directBookingPeriod = period
+                            } label: {
+                                HStack {
+                                    VAUIcon("calendar.badge.plus")
+                                    Text(language == .en ? "Pick Exam Time Slot" : "Chọn ngày & khung giờ thi")
+                                        .vauTextStyle(.footnoteMedium)
+                                }
+                                .foregroundStyle(palette.onAccent)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                            }
+                            .buttonStyle(.obsidianPressable)
+                            .padding(.top, 2)
+                        }
+                    }
+                }
+            }
+        }
+
         let groups = store.filteredCourseGroups
-        if groups.isEmpty {
+        if groups.isEmpty && openPeriods.isEmpty {
             VAUEmptyStateView(
                 systemImage: "list.bullet.clipboard",
                 title: language == .en ? "No exam periods available" : "Chưa có đợt đăng ký thi",
                 message: language == .en
                     ? "Your enrolled courses eligible for exam slot booking will appear here."
-                    : "Các học phần mở đăng ký ca thi sẽ xuất hiện tại đây."
+                    : "Các học phần thuộc học kỳ đã chọn có mở đăng ký ca thi sẽ xuất hiện tại đây."
             )
-        } else {
+        } else if !groups.isEmpty {
+            if !openPeriods.isEmpty {
+                SectionHeader(
+                    language == .en ? "Courses & Exam Periods" : "Theo lớp học phần",
+                    subtitle: "\(groups.count)"
+                )
+            }
             LazyVStack(spacing: VAUSpacing.sm) {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { idx, course in
+                    let coursePeriods = store.periods(for: course.courseSectionID)
+                    let bookedCount = coursePeriods.filter(\.isRegistered).count
+                    let openNow = course.hasOpenRegistration || coursePeriods.contains(where: \.canBookSlotNow)
+
                     Button {
                         hapticTick += 1
                         selectedCourseGroup = course
@@ -633,10 +810,12 @@ public struct ExamPortalView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack(spacing: VAUSpacing.xs) {
                                         StatusPill(
-                                            course.hasOpenRegistration
+                                            openNow
                                                 ? (language == .en ? "Open" : "Đang mở ĐK")
-                                                : (language == .en ? "Closed" : "Đã đóng ĐK"),
-                                            tone: course.hasOpenRegistration ? .success : .neutral,
+                                                : (bookedCount > 0
+                                                    ? (language == .en ? "Registered \(bookedCount)/\(max(course.periodCount, bookedCount))" : "Đã ĐK \(bookedCount)/\(max(course.periodCount, bookedCount))")
+                                                    : (language == .en ? "Closed" : "Đã đóng ĐK")),
+                                            tone: openNow ? .success : (bookedCount > 0 ? .blue : .neutral),
                                             compact: true
                                         )
                                         if course.periodCount > 0 {
@@ -742,7 +921,12 @@ public struct ExamPortalView: View {
                                     .lineLimit(2)
 
                                 Text(
-                                    [item.courseSectionCode, item.examPeriodName, item.examSessionName]
+                                    [
+                                        ExamPortalPresentation.sessionTypeLabel(item.sessionType, sitting: nil, language: language),
+                                        item.semesterName,
+                                        item.examPeriodName,
+                                        item.examSessionName,
+                                    ]
                                         .compactMap { $0 }
                                         .filter { !$0.isEmpty }
                                         .joined(separator: " · ")
@@ -755,6 +939,11 @@ public struct ExamPortalView: View {
                                         Text(ExamPortalPresentation.formatDate(date))
                                             .vauTextStyle(.timestamp)
                                             .foregroundStyle(palette.tertiaryInk)
+                                    }
+                                    if let correct = item.correctAnswers, let total = item.totalQuestions, total > 0 {
+                                        Text("· \(correct)/\(total) \(language == .en ? "correct" : "câu đúng")")
+                                            .vauTextStyle(.code)
+                                            .foregroundStyle(palette.accentBlue)
                                     }
                                     if item.alreadyRequested {
                                         StatusPill(language == .en ? "Review requested" : "Đã gửi phúc khảo", tone: .copper, compact: true)
@@ -942,12 +1131,19 @@ private struct ExamCoursePeriodsSheet: View {
                                 VStack(alignment: .leading, spacing: VAUSpacing.xs) {
                                     HStack(spacing: VAUSpacing.xs) {
                                         StatusPill(
-                                            period.isRegistered
+                                            period.isRegistered && !period.canBookSlotNow
                                                 ? (language == .en ? "Registered" : "Đã đăng ký")
-                                                : (period.canRegister ? (language == .en ? "Open" : "Mở đăng ký") : (language == .en ? "Closed" : "Đã đóng")),
-                                            tone: period.isRegistered ? .blue : (period.canRegister ? .success : .neutral),
+                                                : (period.canBookSlotNow ? (language == .en ? "Open" : "Mở đăng ký") : (language == .en ? "Closed" : "Đã đóng")),
+                                            tone: period.isRegistered && !period.canBookSlotNow ? .blue : (period.canBookSlotNow ? .success : .neutral),
                                             compact: true
                                         )
+                                        if let sessionLabel = ExamPortalPresentation.sessionTypeLabel(
+                                            period.sessionType,
+                                            sitting: period.sittingNumber,
+                                            language: language
+                                        ) {
+                                            StatusPill(sessionLabel, tone: .copper, compact: true)
+                                        }
                                         StatusPill(
                                             period.canExam
                                                 ? (language == .en ? "Eligible" : "Đủ ĐK thi")
@@ -961,7 +1157,23 @@ private struct ExamCoursePeriodsSheet: View {
                                         .vauTextStyle(.headline)
                                         .foregroundStyle(palette.primaryInk)
 
-                                    if period.isRegistered {
+                                    if let regStart = period.registrationStartDate, let regEnd = period.registrationEndDate {
+                                        Text(
+                                            "\(language == .en ? "Registration" : "Cổng ĐK"): \(ExamPortalPresentation.formatShortDateTime(regStart)) – \(ExamPortalPresentation.formatShortDateTime(regEnd))"
+                                        )
+                                        .vauTextStyle(.timestamp)
+                                        .foregroundStyle(palette.secondaryInk)
+                                    }
+
+                                    if let s = period.startDate, let e = period.endDate {
+                                        Text(
+                                            "\(language == .en ? "Exam window" : "Lịch thi đợt"): \(ExamPortalPresentation.formatDate(s)) – \(ExamPortalPresentation.formatDate(e))"
+                                        )
+                                        .vauTextStyle(.timestamp)
+                                        .foregroundStyle(palette.tertiaryInk)
+                                    }
+
+                                    if period.isRegistered && !period.canBookSlotNow {
                                         VStack(alignment: .leading, spacing: 3) {
                                             if let d = period.bookedDate {
                                                 let tr = ExamPortalPresentation.timeRange(start: period.bookedStartTime, end: period.bookedEndTime)
@@ -969,22 +1181,27 @@ private struct ExamCoursePeriodsSheet: View {
                                                     .vauTextStyle(.footnoteMedium)
                                                     .foregroundStyle(palette.primaryInk)
                                             }
-                                            if let room = period.bookedRoomName {
+                                            if let room = period.bookedRoomName, !room.isEmpty {
                                                 Label(
-                                                    [room, period.bookedComputerName.map { "Máy \($0)" }].compactMap { $0 }.joined(separator: " · "),
+                                                    [room, period.bookedComputerName.flatMap { $0.isEmpty ? nil : "Máy \($0)" }].compactMap { $0 }.joined(separator: " · "),
                                                     systemImage: "desktopcomputer"
                                                 )
                                                 .vauTextStyle(.footnote)
                                                 .foregroundStyle(palette.accentBlue)
                                             }
+                                            if let note = period.bookedNote ?? period.canRegisterReason, !note.isEmpty {
+                                                Text(note)
+                                                    .vauTextStyle(.timestamp)
+                                                    .foregroundStyle(palette.secondaryInk)
+                                            }
                                         }
-                                    } else if period.canRegister && period.canExam && !period.isLocked {
+                                    } else if period.canBookSlotNow {
                                         Button {
                                             bookingPeriod = period
                                         } label: {
                                             HStack {
                                                 VAUIcon("calendar.badge.plus")
-                                                Text(language == .en ? "Choose Exam Slot" : "Chọn ngày & ca thi")
+                                                Text(language == .en ? "Choose Exam Time Slot" : "Chọn ngày & khung giờ thi")
                                                     .vauTextStyle(.footnoteMedium)
                                             }
                                             .foregroundStyle(palette.onAccent)
@@ -1057,15 +1274,57 @@ private struct ExamSlotBookingSheet: View {
     let onBooked: () -> Void
 
     @State private var dateGroups: [ExamAvailableDateGroup] = []
+    @State private var selectedExamDate: String?
+    @State private var onlyAvailableSlots = true
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var pendingSelection: (date: String, slot: ExamAvailableDateSlot)?
     @State private var isBooking = false
 
+    private var visibleGroups: [ExamAvailableDateGroup] {
+        let filteredByDate = selectedExamDate.map { date in
+            dateGroups.filter { $0.examDate == date }
+        } ?? dateGroups
+        guard onlyAvailableSlots else { return filteredByDate }
+        return filteredByDate.compactMap { group in
+            let open = group.timeSlots.filter { $0.remainingCapacity > 0 }
+            return open.isEmpty ? nil : ExamAvailableDateGroup(examDate: group.examDate, timeSlots: open)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: VAUSpacing.md) {
+                    ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(period.courseSectionName)
+                                .vauTextStyle(.headline)
+                                .foregroundStyle(palette.primaryInk)
+                            Text("\(period.courseSectionCode) · \(period.examPeriodName)")
+                                .vauTextStyle(.timestamp)
+                                .foregroundStyle(palette.secondaryInk)
+                            Toggle(
+                                language == .en ? "Available slots only" : "Chỉ hiện khung giờ còn chỗ",
+                                isOn: $onlyAvailableSlots
+                            )
+                            .vauTextStyle(.footnoteMedium)
+                            .tint(palette.accentBlue)
+                            .padding(.top, 4)
+                        }
+                    }
+
+                    if dateGroups.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: VAUSpacing.xs) {
+                                dateFilterChip(label: language == .en ? "All days" : "Tất cả ngày", value: nil)
+                                ForEach(dateGroups) { group in
+                                    dateFilterChip(label: ExamPortalPresentation.formatDate(group.examDate), value: group.examDate)
+                                }
+                            }
+                        }
+                    }
+
                     if isLoading {
                         HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, VAUSpacing.xl)
                     } else if let errorMessage {
@@ -1076,13 +1335,13 @@ private struct ExamSlotBookingSheet: View {
                         ) {
                             Task { await loadSlots() }
                         }
-                    } else if dateGroups.isEmpty {
+                    } else if visibleGroups.isEmpty {
                         VAUEmptyStateView(
                             systemImage: "calendar.badge.exclamationmark",
-                            title: language == .en ? "No available exam slots" : "Chưa có ca thi còn chỗ"
+                            title: language == .en ? "No available exam slots" : "Chưa có khung giờ thi còn chỗ"
                         )
                     } else {
-                        ForEach(dateGroups) { group in
+                        ForEach(visibleGroups) { group in
                             SectionHeader(ExamPortalPresentation.formatDate(group.examDate))
                             VStack(spacing: VAUSpacing.xs) {
                                 ForEach(group.timeSlots) { slot in
@@ -1091,25 +1350,33 @@ private struct ExamSlotBookingSheet: View {
                                         pendingSelection = (group.examDate, slot)
                                     } label: {
                                         ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control) {
-                                            HStack {
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(ExamPortalPresentation.timeRange(start: slot.startTime, end: slot.endTime))
-                                                        .vauTextStyle(.bodyMedium)
-                                                        .foregroundStyle(palette.primaryInk)
-                                                    if let room = slot.roomName, !room.isEmpty {
-                                                        Text(room)
-                                                            .vauTextStyle(.timestamp)
-                                                            .foregroundStyle(palette.secondaryInk)
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                HStack {
+                                                    VStack(alignment: .leading, spacing: 2) {
+                                                        Text(ExamPortalPresentation.timeRange(start: slot.startTime, end: slot.endTime))
+                                                            .vauTextStyle(.bodyMedium)
+                                                            .foregroundStyle(palette.primaryInk)
+                                                        if let room = slot.roomName, !room.isEmpty {
+                                                            Label(room, systemImage: "mappin.and.ellipse")
+                                                                .vauTextStyle(.timestamp)
+                                                                .foregroundStyle(palette.accentBlue)
+                                                        }
                                                     }
+                                                    Spacer()
+                                                    let capLabel: String = if isFull {
+                                                        language == .en ? "Full" : "Hết chỗ"
+                                                    } else if let total = slot.totalCapacity, total > 0 {
+                                                        "\(language == .en ? "Left" : "Còn") \(slot.remainingCapacity)/\(total)"
+                                                    } else {
+                                                        "\(language == .en ? "Left" : "Còn") \(slot.remainingCapacity)"
+                                                    }
+                                                    StatusPill(capLabel, tone: isFull ? .danger : .success, compact: true)
                                                 }
-                                                Spacer()
-                                                StatusPill(
-                                                    isFull
-                                                        ? (language == .en ? "Full" : "Hết chỗ")
-                                                        : "\(language == .en ? "Left" : "Còn") \(slot.remainingCapacity)",
-                                                    tone: isFull ? .danger : .success,
-                                                    compact: true
-                                                )
+                                                if let note = slot.note, !note.isEmpty {
+                                                    Text(note)
+                                                        .vauTextStyle(.timestamp)
+                                                        .foregroundStyle(palette.secondaryInk)
+                                                }
                                             }
                                         }
                                     }
@@ -1124,7 +1391,7 @@ private struct ExamSlotBookingSheet: View {
                 .padding(VAUSpacing.md)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(language == .en ? "Choose Slot" : "Chọn ca thi")
+            .navigationTitle(language == .en ? "Choose Time Slot" : "Chọn khung giờ thi")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -1137,7 +1404,7 @@ private struct ExamSlotBookingSheet: View {
             }
             .task { await loadSlots() }
             .confirmationDialog(
-                language == .en ? "Confirm exam slot registration?" : "Xác nhận đăng ký ca thi?",
+                language == .en ? "Confirm exam slot registration?" : "Xác nhận đăng ký khung giờ thi?",
                 isPresented: Binding(
                     get: { pendingSelection != nil },
                     set: { if !$0 { pendingSelection = nil } }
@@ -1153,15 +1420,34 @@ private struct ExamSlotBookingSheet: View {
                     pendingSelection = nil
                 }
             } message: {
-                Text(
-                    language == .en
-                        ? "Once confirmed, this exam slot cannot be cancelled."
-                        : "Lưu ý: Sau khi xác nhận đăng ký ca thi, hành động này sẽ không hủy được."
-                )
+                if let sel = pendingSelection {
+                    let dateStr = ExamPortalPresentation.formatDate(sel.date)
+                    let timeStr = ExamPortalPresentation.timeRange(start: sel.slot.startTime, end: sel.slot.endTime)
+                    Text(
+                        language == .en
+                            ? "\(period.courseSectionName) · \(dateStr) (\(timeStr)). Once confirmed, this exam slot cannot be cancelled."
+                            : "\(period.courseSectionName) · \(dateStr) (\(timeStr)). Lưu ý: Sau khi xác nhận đăng ký ca thi, hành động này sẽ không hủy được."
+                    )
+                }
             }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func dateFilterChip(label: String, value: String?) -> some View {
+        let active = selectedExamDate == value
+        return Button {
+            selectedExamDate = value
+        } label: {
+            Text(label)
+                .vauTextStyle(.footnoteMedium)
+                .foregroundStyle(active ? palette.onAccent : palette.primaryInk)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(active ? palette.accentBlue : palette.elevatedSurface, in: Capsule())
+        }
+        .buttonStyle(.obsidianPressable)
     }
 
     private func loadSlots() async {
@@ -1320,6 +1606,27 @@ private enum ExamPortalPresentation {
             return "\(parts[2])/\(parts[1])/\(parts[0])"
         }
         return prefix
+    }
+
+    static func formatShortDateTime(_ date: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "vi_VN")
+        df.dateFormat = "dd/MM HH:mm"
+        return df.string(from: date)
+    }
+
+    static func sessionTypeLabel(_ raw: String?, sitting: Int?, language: AppLanguage) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let base: String = switch raw.uppercased() {
+        case "MIDTERM": language == .en ? "Midterm" : "Giữa kỳ"
+        case "FINAL": language == .en ? "Final" : "Cuối kỳ"
+        case "MAKEUP", "RETAKE": language == .en ? "Retake" : "Thi lại"
+        default: raw
+        }
+        if let sitting, sitting > 0 {
+            return "\(base) · \(language == .en ? "Try" : "Lần") \(sitting)"
+        }
+        return base
     }
 
     static func timeRange(start: String?, end: String?) -> String {

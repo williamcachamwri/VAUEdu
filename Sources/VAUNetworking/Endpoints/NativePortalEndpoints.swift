@@ -2151,6 +2151,11 @@ public struct NativePortalEndpoints: Sendable {
             queryItems: regQuery,
             method: .get
         )
+        async let scheduleTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/students/me/exam-schedule",
+            queryItems: regQuery,
+            method: .get
+        )
         async let nonMcqTask: HTTPResponse? = try? await executeExamAPIRequest(
             path: "/students/me/exam-registrations/non-online-mcq",
             method: .get
@@ -2158,6 +2163,14 @@ public struct NativePortalEndpoints: Sendable {
         async let coursesTask: HTTPResponse? = try? await executeExamAPIRequest(
             path: "/students/me/available-exam-periods",
             queryItems: [URLQueryItem(name: "groupBy", value: "courseSection")],
+            method: .get
+        )
+        async let allPeriodsTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/students/me/available-exam-periods",
+            method: .get
+        )
+        async let examResultsTask: HTTPResponse? = try? await executeExamAPIRequest(
+            path: "/students/me/exam-results",
             method: .get
         )
         async let reviewableTask: HTTPResponse? = try? await executeExamAPIRequest(
@@ -2185,36 +2198,74 @@ public struct NativePortalEndpoints: Sendable {
             let msg = HTTPClient.extractServerMessage(from: regsResp.body)
             throw HTTPError.httpStatus(code: regsResp.statusCode, message: msg ?? "Không tải được lịch thi", body: regsResp.body)
         }
-        let (nonMcqResp, coursesResp, reviewableResp, myReviewsResp, yearsResp, semestersResp) = await (
-            nonMcqTask, coursesTask, reviewableTask, myReviewsTask, yearsTask, semestersTask
+        let (scheduleResp, nonMcqResp, coursesResp, allPeriodsResp, examResultsResp, reviewableResp, myReviewsResp, yearsResp, semestersResp) = await (
+            scheduleTask, nonMcqTask, coursesTask, allPeriodsTask, examResultsTask, reviewableTask, myReviewsTask, yearsTask, semestersTask
         )
 
         var registrations = extractExamDataArray(from: regsResp.body).enumerated().map { idx, d in
             parseExamRegistration(from: d, fallbackIndex: idx, isNonOnlineMCQ: false)
         }
+        var seenRegIDs = Set(registrations.map(\.id))
+
+        if let scheduleResp, scheduleResp.isSuccess {
+            var schedIdx = 2000
+            for group in extractExamDataArray(from: scheduleResp.body) {
+                let nested = JSONExtract.objectArray(group, keys: ["schedules"]) ?? []
+                for item in nested {
+                    let parsed = parseExamRegistration(from: item, fallbackIndex: schedIdx, isNonOnlineMCQ: false)
+                    schedIdx += 1
+                    if seenRegIDs.insert(parsed.id).inserted {
+                        registrations.append(parsed)
+                    }
+                }
+            }
+        }
         if let nonMcqResp, nonMcqResp.isSuccess {
-            var seen = Set(registrations.map(\.id))
             let extras = extractExamDataArray(from: nonMcqResp.body).enumerated().map { idx, d in
                 parseExamRegistration(from: d, fallbackIndex: idx + 1000, isNonOnlineMCQ: true)
             }
-            registrations.append(contentsOf: extras.filter { seen.insert($0.id).inserted })
+            registrations.append(contentsOf: extras.filter { seenRegIDs.insert($0.id).inserted })
+        }
+
+        // Sort schedules: upcoming / non-completed first (soonest exam date first), then completed newest-first.
+        registrations.sort { lhs, rhs in
+            if lhs.isCompletedSession != rhs.isCompletedSession {
+                return !lhs.isCompletedSession
+            }
+            let ld = lhs.examDate ?? ""
+            let rd = rhs.examDate ?? ""
+            if ld != rd {
+                return lhs.isCompletedSession ? ld > rd : ld < rd
+            }
+            return (lhs.examStartTime ?? "") < (rhs.examStartTime ?? "")
         }
 
         let courseGroups: [ExamCoursePeriodGroup] = (coursesResp?.isSuccess == true)
             ? extractExamDataArray(from: coursesResp!.body).compactMap(parseExamCoursePeriodGroup)
             : []
-        let reviewableResults: [ExamReviewableResultItem] = (reviewableResp?.isSuccess == true)
+        let availablePeriods: [ExamAvailablePeriodItem] = (allPeriodsResp?.isSuccess == true)
+            ? extractExamDataArray(from: allPeriodsResp!.body).compactMap(parseExamAvailablePeriod)
+            : []
+
+        let reviewableList: [ExamReviewableResultItem] = (reviewableResp?.isSuccess == true)
             ? extractExamDataArray(from: reviewableResp!.body).enumerated().map { idx, d in
                 parseExamReviewableResult(from: d, fallbackIndex: idx)
             }
             : []
+        let rawExamResults: [ExamReviewableResultItem] = (examResultsResp?.isSuccess == true)
+            ? extractExamDataArray(from: examResultsResp!.body).enumerated().map { idx, d in
+                parseExamReviewableResult(from: d, fallbackIndex: idx + 500)
+            }
+            : []
+        let mergedResults = Self.mergeExamResults(reviewable: reviewableList, published: rawExamResults)
+
         let reviewRequests: [ExamReviewRequestItem] = (myReviewsResp?.isSuccess == true)
             ? extractExamDataArray(from: myReviewsResp!.body).enumerated().map { idx, d in
                 parseExamReviewRequest(from: d, fallbackIndex: idx)
             }
             : []
-        let academicYears: [ExamAcademicYearItem] = (yearsResp?.isSuccess == true)
-            ? extractExamDataArray(from: yearsResp!.body).compactMap { d in
+        let academicYears: [ExamAcademicYearItem] = ((yearsResp?.isSuccess == true)
+            ? extractExamDataArray(from: yearsResp!.body).compactMap { d -> ExamAcademicYearItem? in
                 guard let id = JSONExtract.string(d, keys: ["id"]),
                       let name = JSONExtract.string(d, keys: ["name"])
                 else { return nil }
@@ -2225,9 +2276,11 @@ public struct NativePortalEndpoints: Sendable {
                     yearEnd: JSONExtract.int(d, keys: ["yearEnd"])
                 )
             }
-            : []
-        let semesters: [ExamSemesterItem] = (semestersResp?.isSuccess == true)
-            ? extractExamDataArray(from: semestersResp!.body).compactMap { d in
+            : [])
+            .sorted { ($0.yearStart ?? 0) > ($1.yearStart ?? 0) }
+
+        let semesters: [ExamSemesterItem] = ((semestersResp?.isSuccess == true)
+            ? extractExamDataArray(from: semestersResp!.body).compactMap { d -> ExamSemesterItem? in
                 guard let id = JSONExtract.string(d, keys: ["id"]),
                       let name = JSONExtract.string(d, keys: ["name"])
                 else { return nil }
@@ -2236,15 +2289,29 @@ public struct NativePortalEndpoints: Sendable {
                     id: id,
                     name: name,
                     academicYearID: JSONExtract.string(d, keys: ["academicYearId"]) ?? yrObj.flatMap { JSONExtract.string($0, keys: ["id"]) },
-                    academicYearName: yrObj.flatMap { JSONExtract.string($0, keys: ["name"]) }
+                    academicYearName: yrObj.flatMap { JSONExtract.string($0, keys: ["name"]) },
+                    academicYearStart: yrObj.flatMap { JSONExtract.int($0, keys: ["yearStart"]) },
+                    startDate: JSONExtract.date(d, keys: ["startDate"]),
+                    endDate: JSONExtract.date(d, keys: ["endDate"]),
+                    externalTermID: JSONExtract.int(d, keys: ["externalTermId"])
                 )
             }
-            : []
+            : [])
+            .sorted { lhs, rhs in
+                let ly = lhs.academicYearStart ?? 0
+                let ry = rhs.academicYearStart ?? 0
+                if ly != ry { return ly > ry }
+                if let ls = lhs.startDate, let rs = rhs.startDate, ls != rs {
+                    return ls > rs
+                }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedDescending
+            }
 
         return ExamPortalOverview(
             registrations: registrations,
             courseGroups: courseGroups,
-            reviewableResults: reviewableResults,
+            availablePeriods: availablePeriods,
+            reviewableResults: mergedResults,
             reviewRequests: reviewRequests,
             academicYears: academicYears,
             semesters: semesters
@@ -2262,6 +2329,33 @@ public struct NativePortalEndpoints: Sendable {
             throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không tải được đợt thi", body: resp.body)
         }
         return extractExamDataArray(from: resp.body).compactMap(parseExamAvailablePeriod)
+    }
+
+    public func fetchExamPeriodDetail(
+        examPeriodID: String,
+        courseSectionID: String,
+        examSkillCode: String? = nil
+    ) async throws -> ExamAvailablePeriodItem? {
+        let allowed = CharacterSet.urlPathAllowed
+        let pID = examPeriodID.addingPercentEncoding(withAllowedCharacters: allowed) ?? examPeriodID
+        let cID = courseSectionID.addingPercentEncoding(withAllowedCharacters: allowed) ?? courseSectionID
+        var queryItems: [URLQueryItem] = []
+        if let examSkillCode, !examSkillCode.isEmpty {
+            queryItems.append(URLQueryItem(name: "examSkillCode", value: examSkillCode))
+        }
+        let resp = try await executeExamAPIRequest(
+            path: "/students/me/available-exam-periods/\(pID)/\(cID)",
+            queryItems: queryItems,
+            method: .get
+        )
+        guard resp.isSuccess else {
+            let msg = HTTPClient.extractServerMessage(from: resp.body)
+            throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Không tải được thông tin đợt thi", body: resp.body)
+        }
+        guard let root = try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any],
+              let data = (root["data"] as? [String: Any]) ?? root as [String: Any]?
+        else { return nil }
+        return parseExamAvailablePeriod(from: data)
     }
 
     public func fetchExamDatesForSlotBooking(
@@ -2306,7 +2400,8 @@ public struct NativePortalEndpoints: Sendable {
                     totalCapacity: JSONExtract.int(s, keys: ["capacity", "totalCapacity"]),
                     roomName: RoomCodeNormalizer.displayCode(
                         for: JSONExtract.string(s, keys: ["roomName", "roomCode"])
-                    )
+                    ),
+                    note: JSONExtract.string(s, keys: ["note"])
                 )
             }
             return ExamAvailableDateGroup(examDate: examDate, timeSlots: slots)
@@ -2449,10 +2544,14 @@ public struct NativePortalEndpoints: Sendable {
         return ExamRegistrationItem(
             id: JSONExtract.string(d, keys: ["examRegistrationId", "id"]) ?? "exam-reg-\(fallbackIndex)",
             examPeriodID: JSONExtract.string(d, keys: ["examPeriodId"]),
-            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName"]) ?? "Đợt thi",
+            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName"])?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Đợt thi",
             courseSectionID: JSONExtract.string(d, keys: ["courseSectionId"]),
             courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode", "subjectCode"]) ?? "",
             courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Môn thi",
+            academicYearID: JSONExtract.string(d, keys: ["academicYearId"]),
+            academicYearName: JSONExtract.string(d, keys: ["academicYearName"]),
+            semesterID: JSONExtract.string(d, keys: ["semesterId"]),
+            semesterName: JSONExtract.string(d, keys: ["semesterName"]),
             examDate: JSONExtract.string(d, keys: ["examDate"]),
             examStartTime: JSONExtract.string(d, keys: ["examStartTime", "examSessionStartTime"]),
             examEndTime: JSONExtract.string(d, keys: ["examEndTime", "examSessionEndTime"]),
@@ -2461,11 +2560,16 @@ public struct NativePortalEndpoints: Sendable {
             examFormatTitle: JSONExtract.string(d, keys: ["examFormatTitle"]),
             examSessionName: JSONExtract.string(d, keys: ["examSessionName"]),
             examSessionStatus: JSONExtract.string(d, keys: ["examSessionStatus", "status"]),
+            examSessionType: JSONExtract.string(d, keys: ["examSessionType", "sessionType"]),
+            sittingNumber: JSONExtract.int(d, keys: ["sittingNumber"]),
+            subjectCredit: JSONExtract.int(d, keys: ["subjectCredit"]),
+            examRegistrationStatus: JSONExtract.string(d, keys: ["examRegistrationStatus"]),
             roomName: RoomCodeNormalizer.displayCode(
                 for: JSONExtract.string(d, keys: ["roomName", "roomCode"])
             ),
             computerName: JSONExtract.string(d, keys: ["computerName", "computerCode"]),
-            documentNote: JSONExtract.string(d, keys: ["documentNote", "note"]),
+            documentNote: JSONExtract.string(d, keys: ["documentNote"]),
+            note: JSONExtract.string(d, keys: ["note"]),
             canExam: canExamBool,
             canExamReason: JSONExtract.string(d, keys: ["canExamReason"]),
             isNonOnlineMCQ: isNonOnlineMCQ
@@ -2481,7 +2585,9 @@ public struct NativePortalEndpoints: Sendable {
             courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode"]) ?? "",
             courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Học phần",
             subjectName: JSONExtract.string(d, keys: ["subjectName", "courseSectionName"]) ?? "Học phần",
+            academicYearID: JSONExtract.string(d, keys: ["academicYearId"]),
             academicYearName: JSONExtract.string(d, keys: ["academicYearName"]),
+            semesterID: JSONExtract.string(d, keys: ["semesterId"]),
             semesterName: JSONExtract.string(d, keys: ["semesterName"]),
             periodCount: JSONExtract.int(d, keys: ["periodCount"]) ?? 0,
             hasOpenRegistration: hasOpen,
@@ -2512,9 +2618,13 @@ public struct NativePortalEndpoints: Sendable {
             courseSectionCode: JSONExtract.string(d, keys: ["courseSectionCode"]) ?? "",
             courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"]) ?? "Học phần",
             examPeriodID: periodID,
-            examPeriodName: JSONExtract.string(periodObj, keys: ["name", "examPeriodName"]) ?? "Đợt thi",
-            academicYearName: JSONExtract.string(periodObj, keys: ["academicYearName"]),
-            semesterName: JSONExtract.string(periodObj, keys: ["semesterName"]),
+            examPeriodName: JSONExtract.string(periodObj, keys: ["name", "examPeriodName"])?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Đợt thi",
+            academicYearID: JSONExtract.string(periodObj, keys: ["academicYearId"]) ?? JSONExtract.string(d, keys: ["academicYearId"]),
+            academicYearName: JSONExtract.string(periodObj, keys: ["academicYearName"]) ?? JSONExtract.string(d, keys: ["academicYearName"]),
+            semesterID: JSONExtract.string(periodObj, keys: ["semesterId"]) ?? JSONExtract.string(d, keys: ["semesterId"]),
+            semesterName: JSONExtract.string(periodObj, keys: ["semesterName"]) ?? JSONExtract.string(d, keys: ["semesterName"]),
+            sessionType: JSONExtract.string(periodObj, keys: ["sessionType", "examSessionType"]),
+            sittingNumber: JSONExtract.int(periodObj, keys: ["sittingNumber"]),
             examSkillCode: JSONExtract.string(d, keys: ["examSkillCode"]),
             canExam: canExam,
             canExamReason: JSONExtract.string(d, keys: ["canExamReason"]),
@@ -2533,7 +2643,8 @@ public struct NativePortalEndpoints: Sendable {
             bookedDate: myReg.flatMap { JSONExtract.string($0, keys: ["examDate"]) },
             bookedStartTime: myReg.flatMap { JSONExtract.string($0, keys: ["examSessionStartTime", "examStartTime"]) },
             bookedEndTime: myReg.flatMap { JSONExtract.string($0, keys: ["examSessionEndTime", "examEndTime"]) },
-            bookedStatus: myReg.flatMap { JSONExtract.string($0, keys: ["status"]) }
+            bookedStatus: myReg.flatMap { JSONExtract.string($0, keys: ["status"]) },
+            bookedNote: myReg.flatMap { JSONExtract.string($0, keys: ["note"]) }
         )
     }
 
@@ -2547,20 +2658,77 @@ public struct NativePortalEndpoints: Sendable {
             courseSectionName: JSONExtract.string(d, keys: ["courseSectionName", "subjectName"])
                 ?? JSONExtract.string(d, keys: ["courseSectionCode"])
                 ?? "Học phần",
-            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName"]) ?? "Đợt thi",
+            examPeriodName: JSONExtract.string(d, keys: ["examPeriodName"])?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Đợt thi",
+            academicYearID: JSONExtract.string(d, keys: ["academicYearId"]),
             academicYearName: JSONExtract.string(d, keys: ["academicYearName"]),
-            examDate: JSONExtract.string(d, keys: ["examDate"]),
+            semesterID: JSONExtract.string(d, keys: ["semesterId"]),
+            semesterName: JSONExtract.string(d, keys: ["semesterName"]),
+            sessionType: JSONExtract.string(d, keys: ["sessionType", "examSessionType"]),
+            examDate: JSONExtract.string(d, keys: ["examDate", "registeredExamDate"]),
+            startTime: JSONExtract.string(d, keys: ["startTime", "examStartTime"]),
+            endTime: JSONExtract.string(d, keys: ["endTime", "examEndTime"]),
             examSessionName: JSONExtract.string(d, keys: ["examSessionName"]),
             examFormat: JSONExtract.string(d, keys: ["examFormat"]),
-            originalScore: JSONExtract.double(d, keys: ["originalScore"]),
-            finalScore: JSONExtract.double(d, keys: ["finalScore"]),
+            originalScore: JSONExtract.double(d, keys: ["originalScore", "score"]),
+            finalScore: JSONExtract.double(d, keys: ["finalScore", "score"]),
             letterGrade: JSONExtract.string(d, keys: ["letterGrade"]),
+            correctAnswers: JSONExtract.int(d, keys: ["correctAnswers"]),
+            totalQuestions: JSONExtract.int(d, keys: ["totalQuestions"]),
             status: JSONExtract.string(d, keys: ["examResultStatus", "status"]),
             alreadyRequested: alreadyReq,
             examReviewPeriodID: JSONExtract.string(d, keys: ["examReviewPeriodId"]),
             examReviewPeriodName: JSONExtract.string(d, keys: ["examReviewPeriodName"]),
             fee: JSONExtract.double(d, keys: ["fee"])
         )
+    }
+
+    private static func mergeExamResults(
+        reviewable: [ExamReviewableResultItem],
+        published: [ExamReviewableResultItem]
+    ) -> [ExamReviewableResultItem] {
+        var byID: [String: ExamReviewableResultItem] = [:]
+        var orderedIDs: [String] = []
+        for item in reviewable {
+            byID[item.examResultID] = item
+            orderedIDs.append(item.examResultID)
+        }
+        for pub in published {
+            if let existing = byID[pub.examResultID] {
+                byID[pub.examResultID] = ExamReviewableResultItem(
+                    examResultID: existing.examResultID,
+                    examRegistrationID: existing.examRegistrationID ?? pub.examRegistrationID,
+                    courseSectionCode: existing.courseSectionCode.isEmpty ? pub.courseSectionCode : existing.courseSectionCode,
+                    courseSectionName: existing.courseSectionName.isEmpty ? pub.courseSectionName : existing.courseSectionName,
+                    examPeriodName: existing.examPeriodName.isEmpty ? pub.examPeriodName : existing.examPeriodName,
+                    academicYearID: existing.academicYearID ?? pub.academicYearID,
+                    academicYearName: existing.academicYearName ?? pub.academicYearName,
+                    semesterID: existing.semesterID ?? pub.semesterID,
+                    semesterName: existing.semesterName ?? pub.semesterName,
+                    sessionType: existing.sessionType ?? pub.sessionType,
+                    examDate: existing.examDate ?? pub.examDate,
+                    startTime: existing.startTime ?? pub.startTime,
+                    endTime: existing.endTime ?? pub.endTime,
+                    examSessionName: existing.examSessionName ?? pub.examSessionName,
+                    examFormat: existing.examFormat ?? pub.examFormat,
+                    originalScore: existing.originalScore ?? pub.originalScore,
+                    finalScore: existing.finalScore ?? pub.finalScore,
+                    letterGrade: existing.letterGrade ?? pub.letterGrade,
+                    correctAnswers: existing.correctAnswers ?? pub.correctAnswers,
+                    totalQuestions: existing.totalQuestions ?? pub.totalQuestions,
+                    status: existing.status ?? pub.status,
+                    alreadyRequested: existing.alreadyRequested || pub.alreadyRequested,
+                    examReviewPeriodID: existing.examReviewPeriodID ?? pub.examReviewPeriodID,
+                    examReviewPeriodName: existing.examReviewPeriodName ?? pub.examReviewPeriodName,
+                    fee: existing.fee ?? pub.fee
+                )
+            } else {
+                byID[pub.examResultID] = pub
+                orderedIDs.append(pub.examResultID)
+            }
+        }
+        return orderedIDs.compactMap { byID[$0] }.sorted { lhs, rhs in
+            (lhs.examDate ?? "") > (rhs.examDate ?? "")
+        }
     }
 
     private func parseExamReviewRequest(from d: [String: Any], fallbackIndex: Int) -> ExamReviewRequestItem {
