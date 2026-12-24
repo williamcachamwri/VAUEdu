@@ -16,6 +16,7 @@ public struct StudentRootShellView<
     InboxView: View
 >: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var scoreTransition
     @State private var returnedFromSession = false
     @State private var showingLaunch: Bool
@@ -80,11 +81,22 @@ public struct StudentRootShellView<
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.32)) { showingLaunch = false }
             }
             #if os(iOS)
-            .onChange(of: homeStore.widgetUpdate) { _, date in
+            .onChange(of: homeStore.widgetUpdate, initial: true) { _, date in
                 if let date { publish(homeStore.scheduleEntries, at: date) }
             }
-            .onChange(of: scheduleStore.widgetUpdate) { _, date in
+            .onChange(of: scheduleStore.widgetUpdate, initial: true) { _, date in
                 if let date { publish(scheduleStore.entries, at: date) }
+            }
+            .onChange(of: sessionStore.language) { _, _ in
+                republishLatestWidgetAgenda()
+            }
+            .onChange(of: sessionStore.preferences.fallbackBellSchedule) { _, _ in
+                republishLatestWidgetAgenda()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    republishLatestWidgetAgenda()
+                }
             }
             .onChange(of: sessionStore.sessionState, initial: true) { _, state in
                 if !state.isAuthenticated && state != .launching { updateWidget(nil) }
@@ -161,6 +173,15 @@ public struct StudentRootShellView<
     }
 
     #if os(iOS)
+    private func republishLatestWidgetAgenda() {
+        guard sessionStore.sessionState.isAuthenticated else { return }
+        if let date = scheduleStore.widgetUpdate, !scheduleStore.entries.isEmpty {
+            publish(scheduleStore.entries, at: date)
+        } else if let date = homeStore.widgetUpdate {
+            publish(homeStore.scheduleEntries, at: date)
+        }
+    }
+
     private func publish(_ entries: [ScheduleEntry], at date: Date) {
         guard sessionStore.sessionState.isAuthenticated else { return }
         updateWidget(WidgetAgenda(entries: entries, bells: sessionStore.preferences.fallbackBellSchedule,
@@ -171,6 +192,7 @@ public struct StudentRootShellView<
         Task {
             if await WidgetAgendaStore.shared.replace(with: agenda) {
                 WidgetCenter.shared.reloadTimelines(ofKind: WidgetAgenda.kind)
+                WidgetCenter.shared.reloadAllTimelines()
             }
         }
     }

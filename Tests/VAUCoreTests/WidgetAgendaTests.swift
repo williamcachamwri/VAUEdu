@@ -61,4 +61,84 @@ struct WidgetAgendaTests {
         let agenda = WidgetAgenda(entries: [chgEntry], bells: .defaultVAU, language: .vi, date: now, calendar: calendar)
         #expect(agenda.classes.first?.room == "G505")
     }
+
+    @Test func resolvesIdenticalRuntimeSharedGroupsAcrossResignedAppAndWidgetExtension() throws {
+        // Simulates an IPA originally built under Team RV2GXBQQP2, then re-signed by ESign/Feather/Sideloadly
+        // under a different Team (ABC9876543) with a renamed Bundle ID (com.custom.vau) and wildcard keychain + App Group!
+        let mockCMSPrefix = Data([0x30, 0x82, 0x01, 0x00])
+        let plistXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>ApplicationIdentifierPrefix</key>
+            <array><string>ABC9876543</string></array>
+            <key>TeamIdentifier</key>
+            <array><string>ABC9876543</string></array>
+            <key>Entitlements</key>
+            <dict>
+                <key>application-identifier</key>
+                <string>ABC9876543.*</string>
+                <key>com.apple.developer.team-identifier</key>
+                <string>ABC9876543</string>
+                <key>keychain-access-groups</key>
+                <array><string>ABC9876543.*</string></array>
+                <key>com.apple.security.application-groups</key>
+                <array><string>group.com.custom.vau</string></array>
+            </dict>
+        </dict>
+        </plist>
+        """
+        let mockProvision = mockCMSPrefix + Data(plistXML.utf8) + Data([0x00, 0x01, 0x02])
+        let parsed = try #require(WidgetSharedAccessResolver.parseMobileProvision(mockProvision))
+
+        #expect(parsed.teamIdentifier == "ABC9876543")
+        #expect(parsed.applicationIdentifierPrefix == "ABC9876543.")
+        #expect(parsed.applicationGroups == ["group.com.custom.vau"])
+        #expect(parsed.keychainAccessGroups == ["ABC9876543.*"])
+
+        // Stale build-time Info.plist value left over from original Xcode archive
+        let staleInfoPlistGroup = "RV2GXBQQP2.com.vinhkhang.vau.edu.agenda"
+
+        let appPlan = WidgetSharedAccessResolver.resolvePlan(
+            bundleIdentifier: "com.custom.vau",
+            isExtension: false,
+            infoPlistAgendaGroup: staleInfoPlistGroup,
+            provisioning: parsed
+        )
+        let widgetPlan = WidgetSharedAccessResolver.resolvePlan(
+            bundleIdentifier: "com.custom.vau.schedule",
+            isExtension: true,
+            infoPlistAgendaGroup: staleInfoPlistGroup,
+            provisioning: parsed
+        )
+
+        #expect(appPlan == widgetPlan)
+        #expect(appPlan.hostBundleIdentifier == "com.custom.vau")
+        #expect(appPlan.runtimeTeamPrefix == "ABC9876543.")
+        #expect(appPlan.appGroupIdentifiers.first == "group.com.custom.vau")
+        #expect(appPlan.keychainAccessGroups.first == "ABC9876543.com.custom.vau.agenda")
+        #expect(appPlan.keychainAccessGroups.contains("ABC9876543.com.vinhkhang.vau.edu.agenda"))
+    }
+
+    @Test func fallsBackToProbedKeychainTeamPrefixWhenMobileProvisionIsAbsent() {
+        let appPlan = WidgetSharedAccessResolver.resolvePlan(
+            bundleIdentifier: "com.vinhkhang.vau.edu",
+            isExtension: false,
+            infoPlistAgendaGroup: "RV2GXBQQP2.com.vinhkhang.vau.edu.agenda",
+            provisioning: nil,
+            probedDefaultKeychainGroup: "NEWTEAM999.com.vinhkhang.vau.edu"
+        )
+        let widgetPlan = WidgetSharedAccessResolver.resolvePlan(
+            bundleIdentifier: "com.vinhkhang.vau.edu.schedule",
+            isExtension: true,
+            infoPlistAgendaGroup: "RV2GXBQQP2.com.vinhkhang.vau.edu.agenda",
+            provisioning: nil,
+            probedDefaultKeychainGroup: "NEWTEAM999.com.vinhkhang.vau.edu.schedule"
+        )
+
+        #expect(appPlan == widgetPlan)
+        #expect(appPlan.runtimeTeamPrefix == "NEWTEAM999.")
+        #expect(appPlan.keychainAccessGroups.first == "NEWTEAM999.com.vinhkhang.vau.edu.agenda")
+    }
 }
