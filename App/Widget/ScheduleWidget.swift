@@ -11,12 +11,44 @@ struct ScheduleProvider: TimelineProvider {
     func placeholder(in context: Context) -> ScheduleEntrySnapshot {
         let now = Date()
         let sample = ScheduleEntry(id: "preview", kind: .lesson, courseCode: "",
-                                   subjectName: "Khí động học", roomCode: "A303",
-                                   date: now, startPeriod: 1, endPeriod: 3,
-                                   startTimeText: "08:00", endTimeText: "10:30")
-        return ScheduleEntrySnapshot(date: Calendar.current.startOfDay(for: now),
-                                     agenda: WidgetAgenda(entries: [sample], bells: .defaultVAU,
-                                                          language: .vi, date: now))
+                                   subjectName: "Lập trình cơ bản", roomCode: "K405",
+                                   date: now, startPeriod: 6, endPeriod: 9,
+                                   startTimeText: "12:00", endTimeText: "15:35")
+        let sampleLMS = WidgetAgenda.LMSSnapshot(
+            activeSemesterLabel: "HK2 26-27",
+            percentageInt: 73,
+            completedTasks: 24,
+            totalTasks: 33,
+            pendingTasks: 9,
+            submittedLateCount: 1,
+            tasks: [
+                WidgetAgenda.LMSTask(
+                    id: "preview-a1",
+                    title: "Bài tập Thực hành Chương 3",
+                    courseName: "Kiến trúc máy tính",
+                    dueDate: now.addingTimeInterval(18 * 3600),
+                    kind: .assignment
+                ),
+                WidgetAgenda.LMSTask(
+                    id: "preview-q1",
+                    title: "Trắc nghiệm Chương 2",
+                    courseName: "Lập trình cơ bản",
+                    dueDate: now.addingTimeInterval(3 * 86_400),
+                    kind: .quiz
+                ),
+            ],
+            updatedAt: now
+        )
+        return ScheduleEntrySnapshot(
+            date: Calendar.current.startOfDay(for: now),
+            agenda: WidgetAgenda(
+                entries: [sample],
+                bells: .defaultVAU,
+                language: .vi,
+                date: now,
+                lms: sampleLMS
+            )
+        )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ScheduleEntrySnapshot) -> Void) {
@@ -47,6 +79,7 @@ struct AgendaFace: View {
     private let pocketHeight: CGFloat = 39
     private func gateWidth(_ width: CGFloat) -> CGFloat { (width * 0.285).rounded() }
     private var small: Bool { family == .systemSmall }
+    private var medium: Bool { family == .systemMedium }
     private var large: Bool { family == .systemLarge }
     private var full: Bool { rendering == .fullColor && showsBackground }
     private var stock: Color {
@@ -54,35 +87,52 @@ struct AgendaFace: View {
     }
     private var blue: Color { Color(red: 0.045, green: 0.235, blue: 0.58) }
     private var accent: Color { scheme == .dark ? Color(red: 0.52, green: 0.77, blue: 1) : blue }
+    private var copper: Color { scheme == .dark ? Color(red: 0.96, green: 0.67, blue: 0.36) : Color(red: 0.76, green: 0.39, blue: 0.08) }
+    private var danger: Color { scheme == .dark ? Color(red: 1.0, green: 0.44, blue: 0.42) : Color(red: 0.80, green: 0.18, blue: 0.16) }
+    private var emerald: Color { scheme == .dark ? Color(red: 0.36, green: 0.84, blue: 0.56) : Color(red: 0.11, green: 0.56, blue: 0.32) }
+    private var lms: WidgetAgenda.LMSSnapshot? {
+        guard !small else { return nil }
+        return entry.agenda?.lms
+    }
 
     var body: some View {
         let classes = entry.agenda?.remaining(at: entry.date) ?? []
         GeometryReader { geometry in
             if let first = classes.first {
                 let height = geometry.size.height
-                let head = large ? min(158, height * 0.47) : height
+                let hasLMS = lms != nil
+                let head: CGFloat = large ? (hasLMS ? min(132, height * 0.37) : min(158, height * 0.47)) : height
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         if small {
                             VStack(spacing: 0) {
-                                ticket(first)
+                                ticket(first, compactMediumLMS: false)
                                 pocketStub(first)
                             }
                         } else {
-                            ticket(first)
+                            ticket(first, compactMediumLMS: medium && hasLMS)
                         }
                         if !small {
-                            gate(first).frame(width: gateWidth(geometry.size.width))
+                            gate(first, compact: large && hasLMS)
+                                .frame(width: gateWidth(geometry.size.width))
                         }
                     }
                     .frame(width: geometry.size.width, height: head)
                     .overlay { tearLine }
+
                     if large {
-                        connections(Array(classes.dropFirst().prefix(3)))
-                            .frame(height: height - head)
+                        largeLowerDeck(
+                            remainingClasses: Array(classes.dropFirst()),
+                            lms: lms,
+                            availableHeight: height - head
+                        )
+                        .frame(height: height - head)
                     }
                 }
                 .privacySensitive()
+            } else if let lms, !small {
+                lmsOnlyFace(lms, size: geometry.size)
+                    .privacySensitive()
             } else {
                 empty
             }
@@ -97,11 +147,11 @@ struct AgendaFace: View {
         Text(date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
     }
 
-    private func ticket(_ item: WidgetAgenda.Class) -> some View {
+    private func ticket(_ item: WidgetAgenda.Class, compactMediumLMS: Bool) -> some View {
         let active = entry.date >= item.start
         let ink: Color = item.isExam ? (scheme == .dark ? .orange : .brown) : accent
         let label = active ? (vi ? "ĐANG HỌC" : "IN CLASS") : (vi ? "SẮP TỚI" : "NEXT")
-        return VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: compactMediumLMS ? 2 : 3) {
             HStack(spacing: 5) {
                 Image(systemName: item.isExam ? "pencil" : "airplane.departure")
                     .fontWeight(.medium)
@@ -112,34 +162,381 @@ struct AgendaFace: View {
                 }
                 Text(item.start, format: .dateTime.day(.twoDigits).month(.twoDigits))
             }
-            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .font(.system(size: compactMediumLMS ? 10 : 11, weight: .bold, design: .monospaced))
             .foregroundStyle(ink).widgetAccentable()
             .lineLimit(1).minimumScaleFactor(0.74)
-            Spacer(minLength: 0)
+
+            if !compactMediumLMS {
+                Spacer(minLength: 0)
+            }
+
             HStack(alignment: .center, spacing: 6) {
                 time(item.start)
-                    .font(.system(size: small ? 34 : 33, weight: .bold))
-                    .tracking(-1.3).layoutPriority(1)
+                    .font(.system(size: small ? 34 : (compactMediumLMS ? 27 : 32), weight: .bold))
+                    .tracking(-1.2).layoutPriority(1)
                 if !small {
                     routeLine
                     time(item.end)
-                        .font(.system(size: 17, weight: .semibold)).layoutPriority(1)
+                        .font(.system(size: compactMediumLMS ? 14 : 17, weight: .semibold)).layoutPriority(1)
                         .foregroundStyle(.secondary)
                 }
             }
-            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.72)
+
             Text(item.subject)
-                .font(.system(size: small ? 12.5 : 16, weight: .semibold))
-                .lineLimit(2).minimumScaleFactor(0.74)
+                .font(.system(size: small ? 12.5 : (compactMediumLMS ? 13.5 : 15.5), weight: .semibold))
+                .lineLimit(compactMediumLMS ? 1 : 2).minimumScaleFactor(0.74)
                 .layoutPriority(1)
-            Spacer(minLength: 0)
+
             if active {
                 ProgressView(timerInterval: item.start...item.end, countsDown: false)
-                    .labelsHidden().tint(ink).frame(height: 4)
+                    .labelsHidden().tint(ink).frame(height: 3.5)
+            }
+
+            if compactMediumLMS, let lms {
+                Spacer(minLength: 2)
+                mediumLMSFooter(lms)
+            } else {
+                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, small ? 14 : 17).padding(.vertical, small ? 9 : 14)
+        .padding(.horizontal, small ? 14 : 15)
+        .padding(.vertical, small ? 9 : (compactMediumLMS ? 10 : 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: - Medium Widget LMS Footer Strip
+
+    private func mediumLMSFooter(_ lms: WidgetAgenda.LMSSnapshot) -> some View {
+        let tasks = lms.prioritizedTasks(at: entry.date)
+        let topTask = tasks.first
+        let barColor = lmsBarColor(lms)
+
+        return Link(destination: URL(string: "vauedu://lms")!) {
+            VStack(alignment: .leading, spacing: 4) {
+                Rectangle()
+                    .fill(Color.primary.opacity(scheme == .dark ? 0.14 : 0.10))
+                    .frame(height: 0.6)
+
+                HStack(spacing: 6) {
+                    Image(systemName: "graduationcap.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .widgetAccentable()
+
+                    Text("LMS \(lms.percentageInt)%")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.primary)
+
+                    miniRunwayBar(fraction: lms.progressFraction, tint: barColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 4)
+
+                    Text("\(lms.completedTasks)/\(lms.totalTasks)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if let task = topTask {
+                    let urgency = taskAccent(task)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(urgency)
+                            .frame(width: 5, height: 5)
+
+                        Text(task.title)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Text(dueBadge(for: task))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(urgency)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                } else {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(emerald)
+                            .frame(width: 5, height: 5)
+                        Text(vi ? "Đã hoàn thành bài tập sắp tới" : "All caught up on LMS")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Large Widget Lower Deck (LMS + Connections)
+
+    @ViewBuilder
+    private func largeLowerDeck(
+        remainingClasses: [WidgetAgenda.Class],
+        lms: WidgetAgenda.LMSSnapshot?,
+        availableHeight: CGFloat
+    ) -> some View {
+        if let lms {
+            let hasMoreClasses = !remainingClasses.isEmpty
+            let maxTasks = hasMoreClasses ? 2 : 4
+            let prioritized = Array(lms.prioritizedTasks(at: entry.date).prefix(maxTasks))
+            VStack(spacing: 0) {
+                Divider()
+
+                Link(destination: URL(string: "vauedu://lms")!) {
+                    largeLMSSection(lms: lms, tasks: prioritized, expanded: !hasMoreClasses)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+
+                if hasMoreClasses {
+                    Divider()
+                        .padding(.horizontal, 16)
+                    connections(Array(remainingClasses.prefix(2)), showTopDivider: false)
+                        .frame(maxHeight: .infinity)
+                } else {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar.badge.checkmark")
+                            .font(.caption2)
+                        Text(vi ? "Buổi học cuối trong tuần" : "Last class this week")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+                }
+            }
+        } else {
+            connections(Array(remainingClasses.prefix(3)), showTopDivider: true)
+        }
+    }
+
+    private func largeLMSSection(
+        lms: WidgetAgenda.LMSSnapshot,
+        tasks: [WidgetAgenda.LMSTask],
+        expanded: Bool
+    ) -> some View {
+        let barColor = lmsBarColor(lms)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "graduationcap.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .widgetAccentable()
+
+                Text("VAU LMS")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .tracking(0.6)
+                    .foregroundStyle(accent)
+                    .widgetAccentable()
+
+                if let term = lms.activeSemesterLabel, !term.isEmpty {
+                    Text(term)
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 4)
+
+                Text("\(lms.percentageInt)%")
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+
+                Text("· \(lms.completedTasks)/\(lms.totalTasks)")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+
+            miniRunwayBar(fraction: lms.progressFraction, tint: barColor)
+                .frame(height: 4.5)
+
+            if tasks.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(emerald)
+                    Text(vi ? "Không có bài tập nào sắp đến hạn" : "No upcoming LMS assignments")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.top, 2)
+            } else {
+                VStack(alignment: .leading, spacing: expanded ? 7 : 5) {
+                    ForEach(tasks) { task in
+                        lmsTaskRow(task)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func lmsTaskRow(_ task: WidgetAgenda.LMSTask) -> some View {
+        let urgency = taskAccent(task)
+        return HStack(alignment: .center, spacing: 8) {
+            Capsule()
+                .fill(urgency)
+                .frame(width: 2.5, height: 26)
+                .widgetAccentable()
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(task.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if !task.courseName.isEmpty {
+                    Text(task.courseName)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(dueBadge(for: task))
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(urgency)
+                    .lineLimit(1)
+                if let due = task.dueDate {
+                    Text(due, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).day(.twoDigits).month(.twoDigits))
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    // MARK: - LMS-Focused Board When No More Classes Remain (Medium & Large)
+
+    private func lmsOnlyFace(_ lms: WidgetAgenda.LMSSnapshot, size: CGSize) -> some View {
+        let maxTasks = large ? 4 : 2
+        let tasks = Array(lms.prioritizedTasks(at: entry.date).prefix(maxTasks))
+        let barColor = lmsBarColor(lms)
+
+        return Link(destination: URL(string: "vauedu://lms")!) {
+            VStack(alignment: .leading, spacing: large ? 10 : 7) {
+                HStack(alignment: .center, spacing: 6) {
+                    Image(systemName: "graduationcap.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .widgetAccentable()
+                    Text("VAU LMS")
+                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .tracking(0.8)
+                        .foregroundStyle(accent)
+                        .widgetAccentable()
+                    if let term = lms.activeSemesterLabel, !term.isEmpty {
+                        Text(term)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(vi ? "Hết lịch tuần này" : "No more classes")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
+                    Text("\(lms.percentageInt)%")
+                        .font(.system(size: large ? 34 : 26, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .tracking(-0.8)
+                    Text(vi ? "\(lms.completedTasks)/\(lms.totalTasks) nhiệm vụ" : "\(lms.completedTasks)/\(lms.totalTasks) tasks")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if lms.pendingTasks > 0 {
+                        Text(vi ? "\(lms.pendingTasks) chưa nộp" : "\(lms.pendingTasks) due")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(copper)
+                    }
+                }
+
+                miniRunwayBar(fraction: lms.progressFraction, tint: barColor)
+                    .frame(height: 5)
+
+                if tasks.isEmpty {
+                    Spacer(minLength: 0)
+                    Label(
+                        vi ? "Đã hoàn thành mọi bài tập sắp tới" : "All caught up on LMS tasks",
+                        systemImage: "checkmark.seal.fill"
+                    )
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(emerald)
+                    Spacer(minLength: 0)
+                } else {
+                    VStack(alignment: .leading, spacing: large ? 9 : 6) {
+                        ForEach(tasks) { task in
+                            lmsTaskRow(task)
+                        }
+                    }
+                    .padding(.top, 2)
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(15)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func miniRunwayBar(fraction: Double, tint: Color) -> some View {
+        let clamped = min(max(fraction, 0), 1)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(scheme == .dark ? 0.14 : 0.10))
+                if clamped > 0 {
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: max(6, geo.size.width * clamped))
+                        .widgetAccentable()
+                }
+            }
+        }
+    }
+
+    private func lmsBarColor(_ lms: WidgetAgenda.LMSSnapshot) -> Color {
+        if !full { return .primary.opacity(0.65) }
+        if lms.percentageInt >= 85 { return emerald }
+        return accent
+    }
+
+    private func taskAccent(_ task: WidgetAgenda.LMSTask) -> Color {
+        guard let due = task.dueDate else { return accent }
+        let remaining = due.timeIntervalSince(entry.date)
+        if remaining <= 0 { return danger }
+        if remaining <= 48 * 3600 { return copper }
+        return accent
+    }
+
+    private func dueBadge(for task: WidgetAgenda.LMSTask) -> String {
+        guard let due = task.dueDate else {
+            return vi ? "Đang mở" : "Open"
+        }
+        let delta = due.timeIntervalSince(entry.date)
+        if delta <= 0 {
+            return vi ? "Quá hạn" : "Late"
+        }
+        let mins = max(1, Int((delta / 60).rounded()))
+        if mins < 60 {
+            return vi ? "Còn \(mins)p" : "\(mins)m"
+        }
+        let hours = mins / 60
+        if hours < 24 {
+            return vi ? "Còn \(hours)g" : "\(hours)h"
+        }
+        let days = hours / 24
+        return vi ? "Còn \(days) ngày" : "\(days)d"
     }
 
     private func roomLabel(_ item: WidgetAgenda.Class) -> String {
@@ -234,30 +631,32 @@ struct AgendaFace: View {
         .foregroundStyle(accent).accessibilityHidden(true)
     }
 
-    private func gate(_ item: WidgetAgenda.Class) -> some View {
-        VStack(spacing: 2) {
+    private func gate(_ item: WidgetAgenda.Class, compact: Bool = false) -> some View {
+        VStack(spacing: compact ? 1 : 2) {
             FlightStamp()
-                .frame(maxWidth: 82, maxHeight: 72)
+                .frame(maxWidth: compact ? 64 : 82, maxHeight: compact ? 56 : 72)
                 .accessibilityHidden(true)
             Text(vi ? "PHÒNG" : "ROOM")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                 .tracking(2).opacity(0.86)
             Text(roomLabel(item))
-                .font(.system(size: 26, weight: .bold)).tracking(-0.5)
+                .font(.system(size: compact ? 23 : 26, weight: .bold)).tracking(-0.5)
                 .lineLimit(2).minimumScaleFactor(0.46)
                 .layoutPriority(1)
         }
         .multilineTextAlignment(.center)
-        .padding(.horizontal, 7).padding(.top, 8).padding(.bottom, 13)
+        .padding(.horizontal, 7).padding(.top, compact ? 6 : 8).padding(.bottom, compact ? 8 : 13)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(stubInk(item))
         .background(ticketInk(item))
         .widgetAccentable()
     }
 
-    private func connections(_ classes: [WidgetAgenda.Class]) -> some View {
+    private func connections(_ classes: [WidgetAgenda.Class], showTopDivider: Bool = true) -> some View {
         VStack(spacing: 0) {
-            Divider()
+            if showTopDivider {
+                Divider()
+            }
             if classes.isEmpty {
                 Spacer()
                 Label(vi ? "Buổi cuối tuần này" : "Last class this week", systemImage: "calendar.badge.checkmark")
@@ -290,7 +689,7 @@ struct AgendaFace: View {
                     .frame(maxHeight: .infinity)
                 }
             }
-        }.padding(.horizontal, 17).padding(.bottom, 8)
+        }.padding(.horizontal, 16).padding(.bottom, 8)
     }
 
     private var empty: some View {
@@ -361,8 +760,8 @@ struct VAUScheduleWidget: Widget {
             AgendaFace(entry: entry)
         }
         .contentMarginsDisabled()
-        .configurationDisplayName("Lịch học VAU")
-        .description("Xem giờ học, lịch thi và phòng học trong tuần.")
+        .configurationDisplayName("Lịch học & LMS VAU")
+        .description("Xem giờ học, phòng học, tiến độ VAU LMS và bài tập sắp tới hạn.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

@@ -84,6 +84,7 @@ public struct StudentAppRootView<
             sessionStore: sessionStore,
             router: router,
             sessionKey: sessionIdentity,
+            lmsFeed: lmsFeed,
             destinationView: { route in
                 destinationView(for: route)
             },

@@ -1,9 +1,21 @@
 import SwiftUI
+import UserNotifications
 import VAUCore
 import VAUDesignSystem
 import VAUFeatures
 import VAUMapEngine
 import VAUStorage
+
+private final class ForegroundNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = ForegroundNotificationDelegate()
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+}
 
 @main
 struct VAUEduApp: App {
@@ -13,6 +25,8 @@ struct VAUEduApp: App {
     @State private var campusMapController: CampusMapController
 
     init() {
+        UNUserNotificationCenter.current().delegate = ForegroundNotificationDelegate.shared
+
         let sessionVault = SessionVault()
         let cacheStore = LocalCacheStore()
         let preferencesStore = UserPreferencesStore()
@@ -69,9 +83,17 @@ struct VAUEduApp: App {
                 }
             )
             .onOpenURL { url in
-                guard url.scheme == "vauedu", url.host == "schedule" else { return }
-                router.setPath([], for: .schedule)
-                router.selectedTab = .schedule
+                guard url.scheme == "vauedu" else { return }
+                switch url.host {
+                case "schedule":
+                    router.setPath([], for: .schedule)
+                    router.selectedTab = .schedule
+                case "lms":
+                    router.selectedTab = .home
+                    router.setPath([.webPortal(.lms(courseID: nil))], for: .home)
+                default:
+                    break
+                }
             }
         }
     }

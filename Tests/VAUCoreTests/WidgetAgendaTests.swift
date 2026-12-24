@@ -144,4 +144,56 @@ struct WidgetAgendaTests {
         #expect(appPlan.runtimeTeamPrefix == "NEWTEAM999.")
         #expect(appPlan.keychainAccessGroups.first == "NEWTEAM999.com.vinhkhang.vau.edu.agenda")
     }
+
+    @Test func widgetLMSSnapshotPrioritizesSoonestDueFirstAndDecodesLegacyPayloads() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let course = LMSCourse(id: 10, shortName: "511003", fullName: "Kiến trúc máy tính - HK2 26-27")
+        let soonest = LMSAssignment(
+            id: 1, cmid: 101, courseID: 10, courseName: "Kiến trúc máy tính",
+            name: "Lab 1 (Sắp hạn)", dueDate: now.addingTimeInterval(4 * 3600),
+            submissionStatus: .notSubmitted
+        )
+        let later = LMSAssignment(
+            id: 2, cmid: 102, courseID: 10, courseName: "Kiến trúc máy tính",
+            name: "Lab 2 (Tuần sau)", dueDate: now.addingTimeInterval(72 * 3600),
+            submissionStatus: .notSubmitted
+        )
+        let undated = LMSAssignment(
+            id: 3, cmid: 103, courseID: 10, courseName: "Kiến trúc máy tính",
+            name: "Bài tập mở không hạn", dueDate: nil,
+            submissionStatus: .notSubmitted
+        )
+        let submitted = LMSAssignment(
+            id: 4, cmid: 104, courseID: 10, courseName: "Kiến trúc máy tính",
+            name: "Lab 0 (Đã nộp)", dueDate: now.addingTimeInterval(2 * 3600),
+            submissionStatus: .submitted
+        )
+        let overview = LMSDashboardOverview(
+            courses: [course],
+            assignments: [later, undated, submitted, soonest],
+            quizzes: [],
+            upcomingEvents: [
+                LMSCalendarEvent(id: 500, name: "Điểm danh", moduleName: "attendance", courseID: 10, startDate: now.addingTimeInterval(1800))
+            ],
+            fetchedAt: now
+        )
+
+        let snapshot = WidgetAgenda.LMSSnapshot(from: overview, now: now)
+        #expect(snapshot.completedTasks == 1)
+        #expect(snapshot.totalTasks == 4)
+        #expect(snapshot.percentageInt == 25)
+        let ordered = snapshot.prioritizedTasks(at: now)
+        #expect(ordered.map { $0.title } == ["Lab 1 (Sắp hạn)", "Lab 2 (Tuần sau)", "Bài tập mở không hạn"])
+
+        let agenda = WidgetAgenda(entries: [], bells: .defaultVAU, language: .vi, date: now, lms: snapshot)
+        let encoded = try JSONEncoder().encode(agenda)
+        let decoded = try JSONDecoder().decode(WidgetAgenda.self, from: encoded)
+        #expect(decoded.lms == snapshot)
+        #expect(decoded.refreshDates(from: now).contains(now.addingTimeInterval(4 * 3600)))
+
+        // Backward-compatibility check: legacy JSON payload without `lms` key decodes cleanly.
+        let legacyJSON = #"{"language":"vi","expiresAt":\#(now.addingTimeInterval(3600).timeIntervalSinceReferenceDate),"classes":[]}"#
+        let legacyDecoded = try JSONDecoder().decode(WidgetAgenda.self, from: Data(legacyJSON.utf8))
+        #expect(legacyDecoded.lms == nil)
+    }
 }

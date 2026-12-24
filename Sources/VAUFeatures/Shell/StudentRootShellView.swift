@@ -26,6 +26,7 @@ public struct StudentRootShellView<
     private let sessionStore: AppSessionStore
     private let router: AppRouter
     private let sessionKey: String
+    private let lmsFeed: LMSFeed?
     private let destinationView: (AppRoute) -> DestinationView
     private let personalTabView: () -> PersonalView
     private let inboxView: () -> InboxView
@@ -36,6 +37,7 @@ public struct StudentRootShellView<
         sessionKey: String = "default",
         homeStore: HomeStore = HomeStore(),
         scheduleStore: ScheduleStore = ScheduleStore(),
+        lmsFeed: LMSFeed? = nil,
         @ViewBuilder destinationView: @escaping (AppRoute) -> DestinationView,
         @ViewBuilder personalTabView: @escaping () -> PersonalView,
         @ViewBuilder inboxView: @escaping () -> InboxView
@@ -46,6 +48,7 @@ public struct StudentRootShellView<
         self.sessionKey = sessionKey
         self._homeStore = State(initialValue: homeStore)
         self._scheduleStore = State(initialValue: scheduleStore)
+        self.lmsFeed = lmsFeed
         self.destinationView = destinationView
         self.personalTabView = personalTabView
         self.inboxView = inboxView
@@ -87,6 +90,9 @@ public struct StudentRootShellView<
             .onChange(of: scheduleStore.widgetUpdate, initial: true) { _, date in
                 if let date { publish(scheduleStore.entries, at: date) }
             }
+            .onChange(of: lmsFeed?.widgetUpdate, initial: true) { _, date in
+                if date != nil { republishLatestWidgetAgenda(forceReload: true) }
+            }
             .onChange(of: sessionStore.language) { _, _ in
                 republishLatestWidgetAgenda()
             }
@@ -96,6 +102,9 @@ public struct StudentRootShellView<
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     republishLatestWidgetAgenda(forceReload: true)
+                    if sessionStore.sessionState.isAuthenticated, let lmsFeed {
+                        Task { _ = await lmsFeed.load(force: false) }
+                    }
                 }
             }
             .onChange(of: sessionStore.sessionState, initial: true) { _, state in
@@ -179,14 +188,22 @@ public struct StudentRootShellView<
             publish(scheduleStore.entries, at: date, forceReload: forceReload)
         } else if let date = homeStore.widgetUpdate {
             publish(homeStore.scheduleEntries, at: date, forceReload: forceReload)
+        } else if lmsFeed?.overview != nil {
+            publish([], at: Date(), forceReload: forceReload)
         }
     }
 
     private func publish(_ entries: [ScheduleEntry], at date: Date, forceReload: Bool = false) {
         guard sessionStore.sessionState.isAuthenticated else { return }
+        let lmsSnapshot = lmsFeed?.overview.map { WidgetAgenda.LMSSnapshot(from: $0, now: date) }
         updateWidget(
-            WidgetAgenda(entries: entries, bells: sessionStore.preferences.fallbackBellSchedule,
-                         language: sessionStore.language, date: date),
+            WidgetAgenda(
+                entries: entries,
+                bells: sessionStore.preferences.fallbackBellSchedule,
+                language: sessionStore.language,
+                date: date,
+                lms: lmsSnapshot
+            ),
             forceReload: forceReload
         )
     }
