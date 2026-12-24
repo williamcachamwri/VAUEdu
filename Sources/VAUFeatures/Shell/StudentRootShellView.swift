@@ -95,7 +95,7 @@ public struct StudentRootShellView<
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
-                    republishLatestWidgetAgenda()
+                    republishLatestWidgetAgenda(forceReload: true)
                 }
             }
             .onChange(of: sessionStore.sessionState, initial: true) { _, state in
@@ -173,24 +173,28 @@ public struct StudentRootShellView<
     }
 
     #if os(iOS)
-    private func republishLatestWidgetAgenda() {
+    private func republishLatestWidgetAgenda(forceReload: Bool = false) {
         guard sessionStore.sessionState.isAuthenticated else { return }
         if let date = scheduleStore.widgetUpdate, !scheduleStore.entries.isEmpty {
-            publish(scheduleStore.entries, at: date)
+            publish(scheduleStore.entries, at: date, forceReload: forceReload)
         } else if let date = homeStore.widgetUpdate {
-            publish(homeStore.scheduleEntries, at: date)
+            publish(homeStore.scheduleEntries, at: date, forceReload: forceReload)
         }
     }
 
-    private func publish(_ entries: [ScheduleEntry], at date: Date) {
+    private func publish(_ entries: [ScheduleEntry], at date: Date, forceReload: Bool = false) {
         guard sessionStore.sessionState.isAuthenticated else { return }
-        updateWidget(WidgetAgenda(entries: entries, bells: sessionStore.preferences.fallbackBellSchedule,
-                                  language: sessionStore.language, date: date))
+        updateWidget(
+            WidgetAgenda(entries: entries, bells: sessionStore.preferences.fallbackBellSchedule,
+                         language: sessionStore.language, date: date),
+            forceReload: forceReload
+        )
     }
 
-    private func updateWidget(_ agenda: WidgetAgenda?) {
+    private func updateWidget(_ agenda: WidgetAgenda?, forceReload: Bool = false) {
         Task {
-            if await WidgetAgendaStore.shared.replace(with: agenda) {
+            let changed = await WidgetAgendaStore.shared.replace(with: agenda)
+            if changed || forceReload {
                 WidgetCenter.shared.reloadTimelines(ofKind: WidgetAgenda.kind)
                 WidgetCenter.shared.reloadAllTimelines()
             }

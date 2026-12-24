@@ -144,33 +144,52 @@ public enum WidgetSharedAccessResolver: Sendable {
         appendAppGroup("group.\(hostID)")
         appendAppGroup("group.\(legacyBaseBundleID)")
 
-        // 2. Shared Keychain Access Groups (handles Xcode Personal Team, Paid Dev, Enterprise, Wildcard re-signers).
+        // 2. Shared Keychain Access Groups (handles Xcode Personal Team, Paid Dev, Enterprise, and Web `zsign` signers).
+        // IMPORTANT: On iOS, `securityd` matches `kSecAttrAccessGroup` by EXACT string equality against the
+        // binary's Mach-O `keychain-access-groups` entitlement — NOT by glob expansion!
+        // Web signers (`zsign` / ESign / Feather / Signulous / KravaSign / Enterprise) write the literal
+        // string `"<TEAM>.*"` into BOTH the app's and widget's Mach-O `keychain-access-groups`, so BOTH
+        // binaries share the literal group `"<TEAM>.*"`. We must preserve literal wildcard entries and NEVER
+        // fall back to the app's private `application-identifier` (`"<TEAM>.<hostID>"`), which the widget cannot read.
         var kcGroups: [String] = []
         func appendKCGroup(_ id: String) {
             let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !clean.isEmpty, !clean.contains("*"), !kcGroups.contains(clean) else { return }
+            guard !clean.isEmpty, !clean.contains("$"), !kcGroups.contains(clean) else { return }
             kcGroups.append(clean)
         }
 
-        let explicitProvisionedKC = (provisioning?.keychainAccessGroups ?? []).filter { !$0.contains("*") }
-        for group in explicitProvisionedKC where group.hasSuffix(".\(sharedAgendaSuffix)") {
+        let provisionedKC = provisioning?.keychainAccessGroups ?? []
+
+        // First: explicit shared `.agenda` groups from provisioning profile.
+        for group in provisionedKC where !group.contains("*") && group.hasSuffix(".\(sharedAgendaSuffix)") {
             appendKCGroup(group)
         }
 
         if let prefix = runtimePrefix {
-            // Identical on both app & widget; allowed by any `<TEAM>.*` wildcard provisioning profile.
+            // Explicit `.agenda` groups matching Xcode builds (`Agenda.entitlements`) or signers that rewrite prefixes.
             appendKCGroup("\(prefix)\(hostID).\(sharedAgendaSuffix)")
             appendKCGroup("\(prefix)\(legacyBaseBundleID).\(sharedAgendaSuffix)")
-            // Also try the host bundle ID itself if a signer granted `<TEAM>.<hostID>` to both targets.
-            appendKCGroup("\(prefix)\(hostID)")
+            // Literal wildcard group (`"<TEAM>.*"`) written into both Mach-O binaries by `zsign` / web IPA signers!
+            appendKCGroup("\(prefix)*")
         }
 
-        for group in explicitProvisionedKC {
-            // Avoid selecting the extension's own private bundle ID as a shared group.
-            if isExtension, let prefix = runtimePrefix, !ownBundleID.isEmpty, group == "\(prefix)\(ownBundleID)" {
+        // Preserve any wildcard or shared entry directly reported by `embedded.mobileprovision`.
+        for group in provisionedKC {
+            if let prefix = runtimePrefix, !ownBundleID.isEmpty, group == "\(prefix)\(ownBundleID)" {
+                continue
+            }
+            if let prefix = runtimePrefix, group == "\(prefix)\(hostID)" {
                 continue
             }
             appendKCGroup(group)
+        }
+
+        // If `securityd` itself reported a wildcard default access group (e.g. `"NEWTEAM.*"`), include it too.
+        if let probed = probedDefaultKeychainGroup?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !probed.isEmpty,
+           probed.contains("*") || probed.hasSuffix(".\(sharedAgendaSuffix)")
+        {
+            appendKCGroup(probed)
         }
 
         if let legacy = infoPlistAgendaGroup {
@@ -232,9 +251,8 @@ public actor WidgetAgendaStore {
             return WidgetSharedAccessResolver.parseMobileProvision(data)
         }()
 
-        let probedKCGroup: String? = (provisioning?.applicationIdentifierPrefix == nil)
-            ? probeDefaultKeychainAccessGroup()
-            : nil
+        // Always probe `securityd` for the actual runtime Mach-O default access group (e.g. `"NEWTEAM.*"` on web signers).
+        let probedKCGroup = probeDefaultKeychainAccessGroup()
 
         let plan = WidgetSharedAccessResolver.resolvePlan(
             bundleIdentifier: bundle.bundleIdentifier,
@@ -244,7 +262,7 @@ public actor WidgetAgendaStore {
             probedDefaultKeychainGroup: probedKCGroup
         )
         logger.notice(
-            "Widget access plan host=\(plan.hostBundleIdentifier, privacy: .public) team=\(plan.runtimeTeamPrefix ?? "nil", privacy: .public) appGroups=\(plan.appGroupIdentifiers.count, privacy: .public) kcGroups=\(plan.keychainAccessGroups.count, privacy: .public)"
+            "Widget access plan host=\(plan.hostBundleIdentifier, privacy: .public) team=\(plan.runtimeTeamPrefix ?? "nil", privacy: .public) probed=\(probedKCGroup ?? "nil", privacy: .public) appGroups=\(plan.appGroupIdentifiers.count, privacy: .public) kcGroups=\(plan.keychainAccessGroups, privacy: .public)"
         )
         return plan
     }()
@@ -361,7 +379,8 @@ public actor WidgetAgendaStore {
             }
         }
 
-        // Write to the highest-priority entitled Keychain Access Group.
+        // Write to EVERY entitled shared Keychain Access Group (do not break early, so both `.agenda`
+        // and literal `"<TEAM>.*"` are populated whenever entitled).
         let update: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -375,9 +394,9 @@ public actor WidgetAgendaStore {
             }
             if status == errSecSuccess {
                 wroteAny = true
-                break
+            } else {
+                lastKCError = status
             }
-            lastKCError = status
         }
 
         guard wroteAny else {

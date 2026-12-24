@@ -119,6 +119,9 @@ struct WidgetAgendaTests {
         #expect(appPlan.appGroupIdentifiers.first == "group.com.custom.vau")
         #expect(appPlan.keychainAccessGroups.first == "ABC9876543.com.custom.vau.agenda")
         #expect(appPlan.keychainAccessGroups.contains("ABC9876543.com.vinhkhang.vau.edu.agenda"))
+        // Must preserve literal `"<TEAM>.*"` (required by web `zsign` IPA signers) and exclude private app bundle ID!
+        #expect(appPlan.keychainAccessGroups.contains("ABC9876543.*"))
+        #expect(!appPlan.keychainAccessGroups.contains("ABC9876543.com.custom.vau"))
     }
 
     @Test func fallsBackToProbedKeychainTeamPrefixWhenMobileProvisionIsAbsent() {
