@@ -269,6 +269,8 @@ struct PersonalLinks: View {
     ]
     private static let academics = [
         Link("home.utility_lms", .webPortal(.lms(courseID: nil))),
+        Link("home.utility_course_registration", .courseRegistration),
+        Link("home.utility_semester_schedule", .semesterProgressSchedule),
         Link("home.utility_tuition", .tuition),
         Link("home.utility_surveys", .surveys),
         Link("home.utility_library", .library),

@@ -153,6 +153,8 @@ public enum EnglishStrings: Sendable {
         "lms.section_empty_hint": "No materials or assignments posted in this section yet.",
         "home.utility_surveys": "Surveys",
         "home.utility_tuition": "Tuition",
+        "home.utility_course_registration": "Course Registration",
+        "home.utility_semester_schedule": "Semester Schedule",
         "home.utility_campus_map": "Map",
         "home.utility_library": "Library",
         "home.utility_news": "News",

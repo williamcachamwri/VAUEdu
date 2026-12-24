@@ -32,6 +32,7 @@ public struct ScheduleRootView: View {
                     mode: scheduleStore.viewMode, reminders: sessionStore.preferences.studyRemindersEnabled,
                     leadMinutes: sessionStore.preferences.reminderLeadMinutes,
                     showReminders: { isRemindersSheetPresented = true },
+                    showFullSemester: { router.openRoute(.semesterProgressSchedule) },
                     showSemesters: { isSemesterSheetPresented = true },
                     changeMode: changeMode
                 )
@@ -450,6 +451,7 @@ struct ScheduleToolbar: View {
     let reminders: Bool
     let leadMinutes: Int
     let showReminders: () -> Void
+    let showFullSemester: () -> Void
     let showSemesters: () -> Void
     let changeMode: (ScheduleStore.ViewMode) -> Void
 
@@ -457,12 +459,25 @@ struct ScheduleToolbar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Text(text("tab.schedule"))
                     .vauTextStyle(.displayLarge)
                     .foregroundStyle(palette.primaryInk)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
+                Button(action: showFullSemester) {
+                    Label(
+                        language == .vi ? "Toàn kỳ" : "Full Term",
+                        systemImage: "calendar.badge.clock"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.accentBlue)
+                    .padding(.horizontal, 11)
+                    .frame(height: 36)
+                    .background(palette.surface, in: Capsule())
+                }
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(text("home.utility_semester_schedule"))
                 Button(action: showReminders) {
                     VAUIcon(reminders ? "bell.fill" : "bell.slash")
                         .font(.system(size: 19))

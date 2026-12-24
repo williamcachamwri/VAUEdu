@@ -105,6 +105,8 @@ public enum AppRoute: Codable, Hashable, Sendable {
     case disciplineResults
     case surveys
     case tuition
+    case courseRegistration
+    case semesterProgressSchedule
     case news
     case newsDetail(articleID: String)
     case notificationInbox

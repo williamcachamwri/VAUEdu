@@ -14,7 +14,7 @@ struct RouteSymbolTests {
         #expect(AppRoute.attendance.navigationSymbol == "checkmark.circle")
         #expect(AppRoute.disciplineResults.navigationSymbol == "medal")
         let items = UtilitiesGridView.defaultItems
-        #expect(items.count == 8)
+        #expect(items.count == 10)
         #expect(Set(items.map(\.systemImage)).count == items.count)
         for item in items {
             #expect(item.systemImage == item.route.navigationSymbol)
@@ -24,7 +24,8 @@ struct RouteSymbolTests {
 
     @Test func navigationSymbolsExistOnThePlatform() {
         let routes: [AppRoute] = [
-            .grades, .attendance, .disciplineResults, .surveys, .tuition, .library, .news,
+            .grades, .attendance, .disciplineResults, .surveys, .tuition,
+            .courseRegistration, .semesterProgressSchedule, .library, .news,
             .notificationInbox, .campusMap(focusRoom: nil), .admissionsDirectory, .fullProfile,
             .gpaWhatIf, .libraryReader(bookID: ""), .libraryBookDetail(bookID: ""),
             .settingsDetail(.reminders), .settingsDetail(.bellSchedule), .settingsDetail(.about),

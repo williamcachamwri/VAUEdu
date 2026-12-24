@@ -61,6 +61,16 @@ public struct UtilitiesGridView: View {
             route: .news
         ),
         UtilityItem(
+            id: "course-registration",
+            titleKey: "home.utility_course_registration",
+            route: .courseRegistration
+        ),
+        UtilityItem(
+            id: "semester-schedule",
+            titleKey: "home.utility_semester_schedule",
+            route: .semesterProgressSchedule
+        ),
+        UtilityItem(
             id: "training-days",
             titleKey: "home.utility_training_days",
             route: .webPortal(.trainingDays)

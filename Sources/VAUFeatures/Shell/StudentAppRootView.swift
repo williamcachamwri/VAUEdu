@@ -187,6 +187,47 @@ public struct StudentAppRootView<
             )
             .id(ObjectIdentifier(tuitionStore))
 
+        case .courseRegistration:
+            CourseRegistrationView(
+                environment: sessionStore.environment,
+                platformBridge: sessionStore.platformBridge,
+                studentCode: sessionStore.currentIdentity?.studentCode
+                    ?? profileStore.summary?.studentCode
+                    ?? sessionStore.rememberedUsername,
+                language: sessionStore.language,
+                onFocusRoom: { room in
+                    router.openCampusRoom(room)
+                },
+                onOpenSemesterProgress: {
+                    router.openRoute(.semesterProgressSchedule)
+                },
+                onOpenTuition: {
+                    router.openRoute(.tuition)
+                }
+            )
+
+        case .semesterProgressSchedule:
+            SemesterProgressScheduleView(
+                environment: sessionStore.environment,
+                platformBridge: sessionStore.platformBridge,
+                studentCode: sessionStore.currentIdentity?.studentCode
+                    ?? profileStore.summary?.studentCode
+                    ?? sessionStore.rememberedUsername,
+                language: sessionStore.language,
+                onFocusRoom: { room in
+                    router.openCampusRoom(room)
+                },
+                onOpenLMS: { courseID in
+                    router.openPortal(.lms(courseID: courseID))
+                },
+                onOpenTuition: {
+                    router.openRoute(.tuition)
+                },
+                onOpenCourseRegistration: {
+                    router.openRoute(.courseRegistration)
+                }
+            )
+
         case .news:
             NewsFeedView(
                 store: newsStore,

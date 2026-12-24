@@ -11,6 +11,8 @@ extension AppRoute {
         case .disciplineResults: "medal"
         case .surveys: "checklist"
         case .tuition: "creditcard"
+        case .courseRegistration: "checklist.unchecked"
+        case .semesterProgressSchedule: "calendar.badge.clock"
         case .news, .newsDetail: "newspaper"
         case .notificationInbox: "bell"
         case .library: "books.vertical"

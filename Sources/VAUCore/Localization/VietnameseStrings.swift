@@ -153,6 +153,8 @@ public enum VietnameseStrings: Sendable {
         "lms.section_empty_hint": "Giảng viên chưa cập nhật tài liệu hoặc bài tập cho mục này.",
         "home.utility_surveys": "Khảo sát",
         "home.utility_tuition": "Học phí",
+        "home.utility_course_registration": "Đăng ký học phần",
+        "home.utility_semester_schedule": "Lịch học toàn kỳ",
         "home.utility_campus_map": "Bản đồ",
         "home.utility_library": "Thư viện số",
         "home.utility_news": "Tin tức",
