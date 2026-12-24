@@ -142,6 +142,8 @@ private nonisolated enum DirectPortalSSOExecutor {
             environment.examPortalBaseURL
         case .portalWeb:
             environment.portalBaseURL
+        case .lms:
+            environment.lmsBaseURL
         }
         let targetHost = targetBaseURL.host?.lowercased() ?? ""
         let allowedHosts: Set<String> = [targetHost, ssoHost, "voice.vau.edu.vn", "support.vau.edu.vn"]
@@ -155,6 +157,13 @@ private nonisolated enum DirectPortalSSOExecutor {
         }
         if scope == .portalWeb {
             return try await signInPortalWebPKCE(
+                credentials: credentials,
+                environment: environment,
+                allowedHosts: allowedHosts
+            )
+        }
+        if scope == .lms {
+            return try await signInLMS(
                 credentials: credentials,
                 environment: environment,
                 allowedHosts: allowedHosts
@@ -204,8 +213,8 @@ private nonisolated enum DirectPortalSSOExecutor {
                 allowedHosts: allowedHosts,
                 session: session
             )
-        case .examPortal, .portalWeb:
-            throw AuthError.networkError("Luồng đăng nhập sử dụng PKCE trực tiếp")
+        case .examPortal, .portalWeb, .lms:
+            throw AuthError.networkError("Luồng đăng nhập sử dụng luồng trực tiếp")
         }
 
         // Step 2: Follow redirects to Keycloak HTML login form.
@@ -454,7 +463,7 @@ private nonisolated enum DirectPortalSSOExecutor {
                         && !lower.contains("antiforgery")
                         && !lower.contains("xsrf")
                         && !lower.contains("csrf"))
-            case .examPortal, .portalWeb:
+            case .examPortal, .portalWeb, .lms:
                 return false
             }
         }
@@ -695,6 +704,209 @@ private nonisolated enum DirectPortalSSOExecutor {
             throw AuthError.networkError("Không thể đổi mã SSO sang phiên hệ thống rèn luyện")
         }
         return "accessToken=\(token)"
+    }
+
+    /// Pure-HTTP Keycloak OAuth2 SSO for Moodle (`lms.vau.edu.vn`) followed by
+    /// `admin/tool/mobile/launch.php` to mint an official Moodle Mobile Web Service token
+    /// alongside the authenticated `MoodleSession` cookie.
+    private static func signInLMS(
+        credentials: ExternalWebCredentials,
+        environment: AppEnvironment,
+        allowedHosts: Set<String>
+    ) async throws -> String {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = true
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 16
+        config.timeoutIntervalForResource = 35
+        config.httpAdditionalHeaders = ["User-Agent": browserUA]
+
+        let delegate = NoRedirectDelegate()
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+
+        guard let cookieStorage = session.configuration.httpCookieStorage else {
+            throw AuthError.networkError("Không khởi tạo được kho cookie phiên LMS")
+        }
+
+        // 1. Touch /login/index.php to obtain MoodleSession and initial sesskey.
+        let loginEntryURL = environment.lmsLoginURL
+        var entryReq = URLRequest(url: loginEntryURL)
+        entryReq.httpMethod = "GET"
+        entryReq.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        let (entryData, entryRaw) = try await session.data(for: entryReq)
+        guard let entryResp = entryRaw as? HTTPURLResponse else {
+            throw AuthError.networkError("Không kết nối được VAU LMS")
+        }
+
+        var initialSesskey: String?
+        if let location = entryResp.value(forHTTPHeaderField: "Location"),
+           let locURL = URL(string: location, relativeTo: loginEntryURL)?.absoluteURL,
+           let comps = URLComponents(url: locURL, resolvingAgainstBaseURL: false)
+        {
+            initialSesskey = comps.queryItems?.first(where: { $0.name == "sesskey" })?.value
+        }
+        if initialSesskey == nil, let entryHTML = String(data: entryData, encoding: .utf8) {
+            initialSesskey = entryHTML.firstMatch(of: #/"sesskey"\s*:\s*"([^"]+)"/#).map { String($0.output.1) }
+        }
+        guard let sesskey = initialSesskey, !sesskey.isEmpty else {
+            throw AuthError.networkError("Không lấy được mã phiên SSO của LMS")
+        }
+
+        // 2. Start Moodle OAuth2 (VAU ID, id=2) redirect to Keycloak (`client_id=vau-lms`).
+        var oauthComps = URLComponents(
+            url: environment.lmsBaseURL.appending(path: "auth/oauth2/login.php"),
+            resolvingAgainstBaseURL: false
+        )!
+        oauthComps.queryItems = [
+            URLQueryItem(name: "id", value: "2"),
+            URLQueryItem(name: "wantsurl", value: "/my/"),
+            URLQueryItem(name: "sesskey", value: sesskey),
+        ]
+        guard var currentURL = oauthComps.url else {
+            throw AuthError.ssoConfigurationError("Liên kết SSO LMS không hợp lệ")
+        }
+
+        var loginHTML = ""
+        for _ in 0..<6 {
+            var req = URLRequest(url: currentURL)
+            req.httpMethod = "GET"
+            req.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+            let (data, rawResp) = try await session.data(for: req)
+            guard let http = rawResp as? HTTPURLResponse else {
+                throw AuthError.networkError("Phản hồi SSO LMS không hợp lệ")
+            }
+            if (300..<400).contains(http.statusCode),
+               let next = resolvedRedirectURL(from: http, baseURL: currentURL, allowedHosts: allowedHosts)
+            {
+                currentURL = next
+                continue
+            }
+            loginHTML = String(data: data, encoding: .utf8) ?? ""
+            break
+        }
+
+        guard let formAction = extractKeycloakFormAction(from: loginHTML, baseURL: currentURL),
+              let actionHost = formAction.host?.lowercased(),
+              allowedHosts.contains(actionHost)
+        else {
+            throw AuthError.networkError("Không tìm thấy biểu mẫu đăng nhập SSO LMS")
+        }
+
+        // 3. Submit credentials to Keycloak.
+        var submitReq = URLRequest(url: formAction)
+        submitReq.httpMethod = "POST"
+        submitReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        submitReq.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        submitReq.setValue(currentURL.absoluteString, forHTTPHeaderField: "Referer")
+        submitReq.httpBody = formEncoded([
+            ("username", credentials.username),
+            ("password", credentials.password),
+            ("credentialId", ""),
+        ])
+        let (submitData, submitRaw) = try await session.data(for: submitReq)
+        guard let submitResp = submitRaw as? HTTPURLResponse else {
+            throw AuthError.networkError("Phản hồi đăng nhập LMS không hợp lệ")
+        }
+        if (200..<300).contains(submitResp.statusCode) {
+            let bodyText = String(data: submitData, encoding: .utf8) ?? ""
+            if bodyText.contains("input-error") || bodyText.contains("kc-feedback-text") || bodyText.contains("alert-error") {
+                throw AuthError.invalidCredentials
+            }
+        }
+        guard (300..<400).contains(submitResp.statusCode),
+              var hopURL = resolvedRedirectURL(from: submitResp, baseURL: formAction, allowedHosts: allowedHosts)
+        else {
+            throw AuthError.networkError("Keycloak không chuyển hướng về LMS sau khi đăng nhập")
+        }
+
+        // 4. Follow callback hops through /admin/oauth2callback.php -> /my/courses.php.
+        var authedSesskey: String?
+        var authedUserID: Int?
+        for _ in 0..<10 {
+            var hopReq = URLRequest(url: hopURL)
+            hopReq.httpMethod = "GET"
+            hopReq.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+            let (hopData, hopRaw) = try await session.data(for: hopReq)
+            guard let hopResp = hopRaw as? HTTPURLResponse else { break }
+            if (300..<400).contains(hopResp.statusCode),
+               let next = resolvedRedirectURL(from: hopResp, baseURL: hopURL, allowedHosts: allowedHosts)
+            {
+                hopURL = next
+                continue
+            }
+            if let finalHTML = String(data: hopData, encoding: .utf8) {
+                authedSesskey = finalHTML.firstMatch(of: #/"sesskey"\s*:\s*"([^"]+)"/#).map { String($0.output.1) }
+                if let uidMatch = finalHTML.firstMatch(of: #/data-userid=["'](\d+)["']/#) {
+                    authedUserID = Int(uidMatch.output.1)
+                } else if let uidMatch = finalHTML.firstMatch(of: #/"userId"\s*:\s*(\d+)/#) {
+                    authedUserID = Int(uidMatch.output.1)
+                }
+            }
+            break
+        }
+
+        // 5. Mint official Moodle Mobile Web Service token via admin/tool/mobile/launch.php.
+        let passport = base64URLEncode(randomBytes(12))
+        var launchComps = URLComponents(
+            url: environment.lmsBaseURL.appending(path: "admin/tool/mobile/launch.php"),
+            resolvingAgainstBaseURL: false
+        )!
+        launchComps.queryItems = [
+            URLQueryItem(name: "service", value: "moodle_mobile_app"),
+            URLQueryItem(name: "passport", value: passport),
+        ]
+        guard let launchURL = launchComps.url else {
+            throw AuthError.ssoConfigurationError("Không tạo được liên kết cấp token LMS")
+        }
+
+        var launchReq = URLRequest(url: launchURL)
+        launchReq.httpMethod = "GET"
+        launchReq.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        let (launchData, launchRaw) = try await session.data(for: launchReq)
+        guard let launchResp = launchRaw as? HTTPURLResponse else {
+            throw AuthError.networkError("Không nhận được phản hồi cấp token LMS")
+        }
+
+        var schemeTokenString = launchResp.value(forHTTPHeaderField: "Location")
+        if schemeTokenString == nil || !(schemeTokenString?.contains("moodlemobile://token=") ?? false),
+           let launchHTML = String(data: launchData, encoding: .utf8),
+           let match = launchHTML.firstMatch(of: #/moodlemobile:\/\/token=([A-Za-z0-9+\/_=-]+)/#)
+        {
+            schemeTokenString = String(match.0)
+        }
+
+        guard let tokenLink = schemeTokenString,
+              let range = tokenLink.range(of: "moodlemobile://token=")
+        else {
+            throw AuthError.networkError("Không lấy được mã truy cập Moodle Mobile từ VAU LMS")
+        }
+        let encodedPayload = String(tokenLink[range.upperBound...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let decodedData = Data(base64Encoded: encodedPayload),
+              let decodedText = String(data: decodedData, encoding: .utf8)
+        else {
+            throw AuthError.networkError("Mã truy cập LMS không đúng định dạng")
+        }
+        let tokenParts = decodedText.components(separatedBy: ":::")
+        guard tokenParts.count >= 2, !tokenParts[1].isEmpty else {
+            throw AuthError.networkError("Không đọc được wstoken từ VAU LMS")
+        }
+        let wsToken = tokenParts[1]
+
+        let lmsCookies = (cookieStorage.cookies(for: environment.lmsBaseURL) ?? [])
+            .filter { !$0.value.isEmpty }
+            .map { "\($0.name)=\($0.value)" }
+            .joined(separator: "; ")
+
+        let payload = LMSSessionCredentials(
+            wsToken: wsToken,
+            cookieHeader: lmsCookies.isEmpty ? nil : lmsCookies,
+            sesskey: authedSesskey,
+            userID: authedUserID
+        )
+        return payload.encodedHeaderPayload()
     }
 
     private static func randomBytes(_ count: Int) -> Data {

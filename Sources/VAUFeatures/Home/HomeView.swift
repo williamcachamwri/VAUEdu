@@ -7,6 +7,7 @@ public struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(GradesStore.self) private var grades: GradesStore?
     @Environment(DisciplineResultsFeed.self) private var conduct: DisciplineResultsFeed?
+    @Environment(LMSFeed.self) private var lmsFeed: LMSFeed?
     private let scoreTransition: Namespace.ID?
     private enum PassFace: Identifiable {
         case front, qr
@@ -83,16 +84,30 @@ public struct HomeView: View {
                             .vauEntrance(visible: hasAppeared, index: 2)
                     }
 
+                    if let lmsFeed {
+                        HomeLMSProgressCard(
+                            feed: lmsFeed,
+                            language: sessionStore.language,
+                            visible: hasAppeared,
+                            transition: scoreTransition,
+                            onOpenHub: { router.openHomeLMS() },
+                            onOpenCourse: { courseCode in
+                                router.openHomeLMS(courseID: courseCode)
+                            }
+                        )
+                        .vauEntrance(visible: hasAppeared, index: 3)
+                    }
+
                     if homeStore.pendingSurveysCount > 0 {
                         pendingSurveyCallout
-                            .vauEntrance(visible: hasAppeared, index: 3)
+                            .vauEntrance(visible: hasAppeared, index: 4)
                     }
 
                     utilitiesSection
-                        .vauEntrance(visible: hasAppeared, index: 4)
+                        .vauEntrance(visible: hasAppeared, index: 5)
 
                     latestNoticesSection
-                        .vauEntrance(visible: hasAppeared, index: 5)
+                        .vauEntrance(visible: hasAppeared, index: 6)
                 }
             }
             .padding(.horizontal, VAUSpacing.screenHorizontal)
@@ -459,10 +474,23 @@ public struct HomeView: View {
     }
 
     private func refreshScores(ifRequested requested: Bool) async {
-        guard requested, let grades, let conduct else { return }
-        async let transcript: Void = grades.load(forceRefresh: true)
-        _ = try? await conduct.load(force: true)
-        await transcript
+        guard requested else { return }
+        async let transcript: Void = refreshGrades(grades)
+        async let discipline: Void = refreshConduct(conduct)
+        async let lms: Void = refreshLMS(lmsFeed)
+        _ = await (transcript, discipline, lms)
+    }
+
+    private func refreshGrades(_ store: GradesStore?) async {
+        await store?.load(forceRefresh: true)
+    }
+
+    private func refreshConduct(_ feed: DisciplineResultsFeed?) async {
+        _ = try? await feed?.load(force: true)
+    }
+
+    private func refreshLMS(_ feed: LMSFeed?) async {
+        _ = await feed?.load(force: true)
     }
 
     private func shortGreetingName(from fullName: String) -> String {

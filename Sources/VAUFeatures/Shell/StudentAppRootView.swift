@@ -2,6 +2,7 @@ import SwiftUI
 import VAUCore
 import VAUDesignSystem
 import VAUMapEngine
+import VAUNetworking
 import VAUStorage
 
 public struct StudentAppRootView<
@@ -18,6 +19,7 @@ public struct StudentAppRootView<
 
     @State private var gradesStore: GradesStore
     @State private var disciplineFeed: DisciplineResultsFeed
+    @State private var lmsFeed: LMSFeed
     @State private var attendanceStore: AttendanceStore
     @State private var surveysStore: SurveyStore
     @State private var tuitionStore: TuitionStore
@@ -50,6 +52,7 @@ public struct StudentAppRootView<
         self._disciplineFeed = State(initialValue: DisciplineResultsFeed(
             endpoints: .init(portal: sessionStore.portalWeb)
         ))
+        self._lmsFeed = State(initialValue: Self.makeLMSFeed(sessionStore: sessionStore))
         self._attendanceStore = State(initialValue: AttendanceStore(repository: repository))
         self._surveysStore = State(initialValue: SurveyStore(repository: repository))
         self._tuitionStore = State(
@@ -105,6 +108,7 @@ public struct StudentAppRootView<
         )
         .environment(gradesStore)
         .environment(disciplineFeed)
+        .environment(lmsFeed)
         .onChange(of: sessionIdentity) { _, _ in
             rebuildFeatureStores()
         }
@@ -278,6 +282,14 @@ public struct StudentAppRootView<
 
         case let .webPortal(destination):
             switch destination {
+            case let .lms(courseID):
+                LMSHubView(
+                    feed: lmsFeed,
+                    initialCourseIdentifier: courseID,
+                    language: sessionStore.language,
+                    onOpenURL: openExternalURL,
+                    pdfContent: pdfReaderContent
+                )
             case .trainingDays:
                 TrainingDaysView(
                     environment: sessionStore.environment,
@@ -377,6 +389,7 @@ public struct StudentAppRootView<
         disciplineFeed = DisciplineResultsFeed(
             endpoints: .init(portal: sessionStore.portalWeb)
         )
+        lmsFeed = Self.makeLMSFeed(sessionStore: sessionStore)
         attendanceStore = AttendanceStore(repository: repository)
         surveysStore = SurveyStore(repository: repository)
         tuitionStore = TuitionStore(repository: repository, studentCode: studentCode)
@@ -429,6 +442,17 @@ public struct StudentAppRootView<
             return accountID
         }
         return "vau-guest"
+    }
+
+    private static func makeLMSFeed(sessionStore: AppSessionStore) -> LMSFeed {
+        let bridge = sessionStore.platformBridge
+        let endpoints = LMSEndpoints(
+            environment: sessionStore.environment,
+            credentialProvider: { forceRefresh in
+                try await bridge.acquirePortalCookieHeader(for: .lms, forceRefresh: forceRefresh)
+            }
+        )
+        return LMSFeed(endpoints: endpoints, cacheStore: sessionStore.cacheStore)
     }
 
     private static func makeProfileStore(sessionStore: AppSessionStore) -> ProfileStore {

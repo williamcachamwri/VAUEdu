@@ -29,7 +29,7 @@ extension AppRoute {
             }
         case .webPortal(let destination):
             switch destination {
-            case .lms: "arrow.up.right"
+            case .lms: "graduationcap"
             case .trainingDays: "flag"
             case .examPortal: "checklist.checked"
             case .support: "lifepreserver"

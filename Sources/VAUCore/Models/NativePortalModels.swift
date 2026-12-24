@@ -7,6 +7,7 @@ public enum NativePortalScope: String, Codable, Hashable, Sendable, CaseIterable
     case studentServices = "dvsv"
     case examPortal = "exam"
     case portalWeb = "portal-web"
+    case lms = "lms"
 }
 
 // MARK: - 1. Ngày rèn luyện (nrl.vau.edu.vn)

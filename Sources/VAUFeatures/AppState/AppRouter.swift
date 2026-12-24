@@ -43,6 +43,14 @@ public final class AppRouter {
         openRoute(score.route, in: .home)
     }
 
+    func openHomeLMS(courseID: String? = nil) {
+        let route: AppRoute = .webPortal(.lms(courseID: courseID))
+        if courseID == nil {
+            homeScoreSource = route
+        }
+        openRoute(route, in: .home)
+    }
+
     public func openRoute(_ route: AppRoute, in tab: AppTab? = nil) {
         let targetTab = tab ?? selectedTab
         selectedTab = targetTab
