@@ -497,10 +497,6 @@ struct LMSEndpointsTests {
     @Test func parsesAttendanceHTMLAndSendsSessionCookie() async throws {
         let mock = MockHTTPTransport()
         let creds = LMSSessionCredentials(wsToken: "tok-123", cookieHeader: "MoodleSession=live-session-xyz", userID: 9001)
-        let endpoints = LMSEndpoints(
-            client: HTTPClient(transport: mock),
-            credentialProvider: { _ in creds.encodedHeaderPayload() }
-        )
 
         let html = """
         <html><body>
@@ -521,11 +517,27 @@ struct LMSEndpointsTests {
 
         await mock.setHandler { req in
             #expect(req.url.path == "/mod/attendance/view.php")
+            #expect(req.followRedirects == false)
+            if req.headers["Cookie"] == "MoodleSession=expired-cookie" {
+                return HTTPResponse(
+                    statusCode: 303,
+                    headers: ["Location": "https://lms.vau.edu.vn/login/index.php"],
+                    body: Data()
+                )
+            }
             #expect(req.headers["Cookie"] == "MoodleSession=live-session-xyz")
             return HTTPResponse(statusCode: 200, headers: ["Content-Type": "text/html"], body: Data(html.utf8))
         }
 
-        let report = try await endpoints.fetchAttendanceReport(cmid: 1003)
+        let staleCreds = LMSSessionCredentials(wsToken: "tok-123", cookieHeader: "MoodleSession=expired-cookie", userID: 9001)
+        let retryingEndpoints = LMSEndpoints(
+            client: HTTPClient(transport: mock),
+            credentialProvider: { forceRefresh in
+                forceRefresh ? creds.encodedHeaderPayload() : staleCreds.encodedHeaderPayload()
+            }
+        )
+
+        let report = try await retryingEndpoints.fetchAttendanceReport(cmid: 1003)
         #expect(report.cmid == 1003)
         #expect(report.takenSessions == "1")
         #expect(report.pointsSummary == "2 / 2")

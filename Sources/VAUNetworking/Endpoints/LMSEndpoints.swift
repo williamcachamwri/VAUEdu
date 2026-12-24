@@ -713,9 +713,23 @@ public struct LMSEndpoints: Sendable {
                 headers: [
                     "Cookie": cookie,
                     "Accept": "text/html,application/xhtml+xml",
-                ]
+                ],
+                followRedirects: false
             )
-            let response = try await client.execute(request)
+
+            let response: HTTPResponse
+            do {
+                response = try await client.execute(request)
+            } catch HTTPError.redirectBlocked where attempt == 0 {
+                // Expired MoodleSession returns 303 -> /login/index.php -> /auth/vaa_sso/sso_login.php (404).
+                // Intercept the redirect immediately and refresh the SSO cookie once.
+                forceRefresh = true
+                continue
+            } catch let HTTPError.httpStatus(code, _, _) where (code == 401 || code == 403 || code == 404) && attempt == 0 {
+                forceRefresh = true
+                continue
+            }
+
             let html = String(data: response.body, encoding: .utf8) ?? ""
             if html.contains("kc-form-login") || html.contains("auth/vaa_sso") || html.contains("login/index.php") {
                 if attempt == 0 {

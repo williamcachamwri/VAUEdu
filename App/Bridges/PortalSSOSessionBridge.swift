@@ -895,8 +895,8 @@ private nonisolated enum DirectPortalSSOExecutor {
         }
         let wsToken = tokenParts[1]
 
-        let lmsCookies = (cookieStorage.cookies(for: environment.lmsBaseURL) ?? [])
-            .filter { !$0.value.isEmpty }
+        let lmsCookies = (cookieStorage.cookies(for: environment.lmsBaseURL.appending(path: "my/")) ?? [])
+            .filter { !$0.value.isEmpty && $0.value != "deleted" && $0.name != "tool_mobile_launch" }
             .map { "\($0.name)=\($0.value)" }
             .joined(separator: "; ")
 
