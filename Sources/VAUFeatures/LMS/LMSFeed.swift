@@ -72,10 +72,18 @@ public final class LMSFeed {
     public func syncDeadlineNotifications(now: Date = Date()) async {
         await hydrateRemindersIfNeeded()
         guard let platformBridge else { return }
+        let snapshot: UserPreferencesSnapshot
+        if let preferencesStore {
+            snapshot = await preferencesStore.loadSnapshot()
+        } else {
+            snapshot = UserPreferencesSnapshot()
+        }
+
         let deadlines = overview?.allDeadlines(now: now) ?? []
-        let reminders = LocalLMSDeadlineReminder.buildReminders(
+        let reminders = LocalLMSDeadlineReminder.buildGlobalReminders(
             deadlines: deadlines,
-            configs: reminderConfigs,
+            enabled: snapshot.lmsDeadlineRemindersEnabled,
+            leadMinutesList: snapshot.lmsDeadlineLeadMinutes,
             now: now
         )
         try? await platformBridge.syncLMSDeadlineReminders(reminders)

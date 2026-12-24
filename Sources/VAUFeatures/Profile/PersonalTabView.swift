@@ -352,6 +352,33 @@ struct PersonalPreferences: View {
 
     private func text(_ key: String) -> String { L10n.string(key, language: store.language) }
 
+    private var reminderSummaryText: String {
+        let isVI = store.language == .vi
+        let studyOn = store.preferences.studyRemindersEnabled
+        let lmsOn = store.preferences.lmsDeadlineRemindersEnabled && !store.preferences.lmsDeadlineLeadMinutes.isEmpty
+
+        if !studyOn && !lmsOn {
+            return text("common.no")
+        }
+
+        var parts: [String] = []
+        if studyOn {
+            let lead = "\(store.preferences.reminderLeadMinutes)"
+            parts.append(isVI ? "Học \(lead)p" : "Class \(lead)m")
+        }
+        if lmsOn {
+            let leads = store.preferences.lmsDeadlineLeadMinutes
+            let label: String
+            if leads.count == 1, let first = leads.first {
+                label = LMSReminderFormatter.formatCompactLead(minutes: first, language: store.language)
+            } else {
+                label = isVI ? "\(leads.count) mốc" : "\(leads.count) alerts"
+            }
+            parts.append(isVI ? "Bài tập \(label)" : "LMS \(label)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         PersonalGroup(title: text("personal.section_preferences")) {
             appearance
@@ -378,11 +405,7 @@ struct PersonalPreferences: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             ObsidianDivider(inset: 52)
-            setting(.reminders, title: "personal.reminders",
-                    value: store.preferences.studyRemindersEnabled
-                        ? L10n.string("schedule.reminders_lead", language: store.language,
-                                      arguments: ["minutes": "\(store.preferences.reminderLeadMinutes)"])
-                        : text("common.no")) {
+            setting(.reminders, title: "personal.reminders", value: reminderSummaryText) {
                 ReminderSettingsView(store: store)
             }
             ObsidianDivider(inset: 52)

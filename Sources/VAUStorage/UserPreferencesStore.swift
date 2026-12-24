@@ -8,6 +8,8 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
     public var hasCompletedOnboarding: Bool
     public var studyRemindersEnabled: Bool
     public var reminderLeadMinutes: Int
+    public var lmsDeadlineRemindersEnabled: Bool
+    public var lmsDeadlineLeadMinutes: [Int]
     public var strictDeviceSecurityEnabled: Bool
     public var fallbackBellSchedule: PeriodClockSchedule
     public var readNewsIDs: Set<String>
@@ -19,6 +21,8 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
         hasCompletedOnboarding: Bool = false,
         studyRemindersEnabled: Bool = true,
         reminderLeadMinutes: Int = 30,
+        lmsDeadlineRemindersEnabled: Bool = true,
+        lmsDeadlineLeadMinutes: [Int] = [1440],
         strictDeviceSecurityEnabled: Bool = false,
         fallbackBellSchedule: PeriodClockSchedule = .defaultVAU,
         readNewsIDs: Set<String> = [],
@@ -29,6 +33,8 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.studyRemindersEnabled = studyRemindersEnabled
         self.reminderLeadMinutes = Self.normalizedLeadMinutes(reminderLeadMinutes)
+        self.lmsDeadlineRemindersEnabled = lmsDeadlineRemindersEnabled
+        self.lmsDeadlineLeadMinutes = LMSDeadlineReminderConfig.normalizedLeads(lmsDeadlineLeadMinutes)
         self.strictDeviceSecurityEnabled = strictDeviceSecurityEnabled
         self.fallbackBellSchedule = fallbackBellSchedule
         self.readNewsIDs = readNewsIDs
@@ -51,6 +57,8 @@ public actor UserPreferencesStore {
         static let onboardingCompleted = "vau.pref.onboarding_completed"
         static let remindersEnabled = "vau.pref.reminders_enabled"
         static let reminderLeadMinutes = "vau.pref.reminder_lead_minutes"
+        static let lmsRemindersEnabled = "vau.pref.lms_deadline_reminders_enabled"
+        static let lmsReminderLeadMinutes = "vau.pref.lms_deadline_lead_minutes"
         static let strictDeviceSecurity = "vau.pref.strict_device_security"
         static let fallbackBellSchedule = "vau.pref.fallback_bell_schedule"
         static let readNewsIDs = "vau.pref.read_news_ids"
@@ -90,6 +98,8 @@ public actor UserPreferencesStore {
         let onboardingDone = defaults.bool(forKey: Key.onboardingCompleted)
         let remindersEnabled = defaults.object(forKey: Key.remindersEnabled) as? Bool ?? true
         let rawLead = defaults.object(forKey: Key.reminderLeadMinutes) as? Int ?? 30
+        let lmsRemindersEnabled = defaults.object(forKey: Key.lmsRemindersEnabled) as? Bool ?? remindersEnabled
+        let rawLMSLeads = (defaults.array(forKey: Key.lmsReminderLeadMinutes) as? [Int]) ?? [1440]
         let strictSecurity = defaults.bool(forKey: Key.strictDeviceSecurity)
         let bellSchedule = loadFallbackBellSchedule()
         let readNewsIDs = Set(defaults.stringArray(forKey: Key.readNewsIDs) ?? [])
@@ -101,6 +111,8 @@ public actor UserPreferencesStore {
             hasCompletedOnboarding: onboardingDone,
             studyRemindersEnabled: remindersEnabled,
             reminderLeadMinutes: rawLead,
+            lmsDeadlineRemindersEnabled: lmsRemindersEnabled,
+            lmsDeadlineLeadMinutes: rawLMSLeads,
             strictDeviceSecurityEnabled: strictSecurity,
             fallbackBellSchedule: bellSchedule,
             readNewsIDs: readNewsIDs,
@@ -125,6 +137,14 @@ public actor UserPreferencesStore {
         if let leadMinutes {
             let normalized = UserPreferencesSnapshot.normalizedLeadMinutes(leadMinutes)
             defaults.set(normalized, forKey: Key.reminderLeadMinutes)
+        }
+    }
+
+    public func setLMSDeadlineReminders(enabled: Bool, leadMinutes: [Int]? = nil) {
+        defaults.set(enabled, forKey: Key.lmsRemindersEnabled)
+        if let leadMinutes {
+            let normalized = LMSDeadlineReminderConfig.normalizedLeads(leadMinutes)
+            defaults.set(normalized, forKey: Key.lmsReminderLeadMinutes)
         }
     }
 
@@ -231,6 +251,8 @@ public actor UserPreferencesStore {
             Key.onboardingCompleted,
             Key.remindersEnabled,
             Key.reminderLeadMinutes,
+            Key.lmsRemindersEnabled,
+            Key.lmsReminderLeadMinutes,
             Key.strictDeviceSecurity,
             Key.fallbackBellSchedule,
             Key.readNewsIDs,

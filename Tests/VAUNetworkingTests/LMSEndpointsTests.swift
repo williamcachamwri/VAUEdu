@@ -419,6 +419,24 @@ struct LMSEndpointsTests {
                             ],
                         ],
                     ],
+                    [
+                        "id": 11,
+                        "section": 1,
+                        "name": "Buổi 2 (31/12/2026): Chương 1 + Chương 2",
+                        "visible": 1,
+                        "uservisible": true,
+                        "hiddenbynumsections": 0,
+                        "modules": [],
+                    ],
+                    [
+                        "id": 12,
+                        "section": 2,
+                        "name": "Buổi 5 (21/01/2027): Chương 4 - Assembly",
+                        "visible": 0,
+                        "uservisible": true,
+                        "hiddenbynumsections": 0,
+                        "modules": [],
+                    ],
                 ])
             case "mod_assign_get_assignments":
                 return jsonResponse(["courses": []])
@@ -460,8 +478,12 @@ struct LMSEndpointsTests {
 
         let functions = await called.list
         #expect(!functions.contains("mod_msteams_get_msteams_by_courses"))
-        #expect(detail.sections.count == 1)
+        #expect(detail.sections.count == 3)
         #expect(detail.sections[0].modules.count == 3)
+        #expect(detail.sections[1].modules.isEmpty)
+        #expect(!detail.sections[1].isNotYetOpen)
+        #expect(detail.sections[2].modules.isEmpty)
+        #expect(detail.sections[2].isNotYetOpen)
         #expect(detail.sections[0].modules[0].files.first?.fileName == "syllabus.pdf")
         #expect(detail.sections[0].modules[0].isCompleted == true)
         #expect(detail.forums.count == 1)
@@ -734,5 +756,40 @@ struct LMSEndpointsTests {
         #expect(built.allSatisfy { $0.deadlineID == openAssign.deadlineID })
         #expect(built.allSatisfy { $0.triggerDate > now })
         #expect(built.first?.triggerDate == exactCustom)
+
+        // Global automatic reminder rule across multiple assignments (user scenario):
+        // BT1 due 20/07/2027 16:30, BT2 due 23/07/2027 14:30, global lead = 1 day (1440 min)
+        // -> fires at 19/07/2027 16:30 and 22/07/2027 14:30; attendance events are excluded!
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 7 * 3600)!
+        let refNow = try #require(cal.date(from: DateComponents(year: 2027, month: 7, day: 1, hour: 9, minute: 0)))
+        let due1 = try #require(cal.date(from: DateComponents(year: 2027, month: 7, day: 20, hour: 16, minute: 30)))
+        let due2 = try #require(cal.date(from: DateComponents(year: 2027, month: 7, day: 23, hour: 14, minute: 30)))
+        let expectFire1 = try #require(cal.date(from: DateComponents(year: 2027, month: 7, day: 19, hour: 16, minute: 30)))
+        let expectFire2 = try #require(cal.date(from: DateComponents(year: 2027, month: 7, day: 22, hour: 14, minute: 30)))
+
+        let bt1 = LMSDeadlineItem(id: "assign-10", kind: .assignment, courseName: "Kiến trúc máy tính", title: "Bài tập 1", dueDate: due1)
+        let bt2 = LMSDeadlineItem(id: "assign-11", kind: .assignment, courseName: "Lập trình cơ bản", title: "Bài tập 2", dueDate: due2)
+        let att = LMSDeadlineItem(id: "event-99", kind: .attendance, courseName: "Kiến trúc máy tính", title: "Điểm danh", dueDate: due1)
+
+        let globalAlerts = LocalLMSDeadlineReminder.buildGlobalReminders(
+            deadlines: [bt1, bt2, att],
+            enabled: true,
+            leadMinutesList: [1440],
+            now: refNow
+        )
+        #expect(globalAlerts.count == 2)
+        #expect(globalAlerts[0].deadlineID == "assign-10")
+        #expect(globalAlerts[0].triggerDate == expectFire1)
+        #expect(globalAlerts[1].deadlineID == "assign-11")
+        #expect(globalAlerts[1].triggerDate == expectFire2)
+
+        let disabledAlerts = LocalLMSDeadlineReminder.buildGlobalReminders(
+            deadlines: [bt1, bt2],
+            enabled: false,
+            leadMinutesList: [1440],
+            now: refNow
+        )
+        #expect(disabledAlerts.isEmpty)
     }
 }

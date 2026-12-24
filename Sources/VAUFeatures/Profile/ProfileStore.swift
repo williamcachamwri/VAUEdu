@@ -24,6 +24,7 @@ public final class ProfileStore {
     private let onToggleBiometric: ((Bool) async throws -> Bool)?
     private let onSignOut: (() async -> Void)?
     private let onRemindersChanged: ((Bool, Int) async -> Void)?
+    private let onLMSRemindersChanged: ((Bool, [Int]) async -> Void)?
 
     public private(set) var summaryEnvelope: CacheEnvelope<StudentSummaryProfile>?
     public private(set) var fullProfileEnvelope: CacheEnvelope<StudentFullProfile>?
@@ -54,7 +55,8 @@ public final class ProfileStore {
         onLanguageChanged: ((AppLanguage) -> Void)? = nil,
         onToggleBiometric: ((Bool) async throws -> Bool)? = nil,
         onSignOut: (() async -> Void)? = nil,
-        onRemindersChanged: ((Bool, Int) async -> Void)? = nil
+        onRemindersChanged: ((Bool, Int) async -> Void)? = nil,
+        onLMSRemindersChanged: ((Bool, [Int]) async -> Void)? = nil
     ) {
         self.repository = repository
         self.preferencesStore = preferencesStore
@@ -69,6 +71,7 @@ public final class ProfileStore {
         self.onToggleBiometric = onToggleBiometric
         self.onSignOut = onSignOut
         self.onRemindersChanged = onRemindersChanged
+        self.onLMSRemindersChanged = onLMSRemindersChanged
     }
 
     public var summary: StudentSummaryProfile? {
@@ -233,6 +236,19 @@ public final class ProfileStore {
             await platformBridge.cancelAllStudyReminders()
         }
         await onRemindersChanged?(enabled, resolvedLead)
+    }
+
+    public func setLMSDeadlineReminders(enabled: Bool, leadMinutes: [Int]? = nil) async {
+        let resolvedLeads = LMSDeadlineReminderConfig.normalizedLeads(
+            leadMinutes ?? preferences.lmsDeadlineLeadMinutes
+        )
+        preferences.lmsDeadlineRemindersEnabled = enabled
+        preferences.lmsDeadlineLeadMinutes = resolvedLeads
+        await preferencesStore.setLMSDeadlineReminders(enabled: enabled, leadMinutes: resolvedLeads)
+        if (!enabled || resolvedLeads.isEmpty), let platformBridge {
+            await platformBridge.cancelAllLMSDeadlineReminders()
+        }
+        await onLMSRemindersChanged?(enabled, resolvedLeads)
     }
 
     public func updateBellSlot(_ slot: PeriodClockSlot) async {

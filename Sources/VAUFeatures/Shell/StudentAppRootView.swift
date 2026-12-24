@@ -52,7 +52,8 @@ public struct StudentAppRootView<
         self._disciplineFeed = State(initialValue: DisciplineResultsFeed(
             endpoints: .init(portal: sessionStore.portalWeb)
         ))
-        self._lmsFeed = State(initialValue: Self.makeLMSFeed(sessionStore: sessionStore))
+        let lmsFeed = Self.makeLMSFeed(sessionStore: sessionStore)
+        self._lmsFeed = State(initialValue: lmsFeed)
         self._attendanceStore = State(initialValue: AttendanceStore(repository: repository))
         self._surveysStore = State(initialValue: SurveyStore(repository: repository))
         self._tuitionStore = State(
@@ -74,7 +75,7 @@ public struct StudentAppRootView<
         )
         self._campusMapController = State(initialValue: campusMapController)
         self._profileStore = State(
-            initialValue: Self.makeProfileStore(sessionStore: sessionStore)
+            initialValue: Self.makeProfileStore(sessionStore: sessionStore, lmsFeed: lmsFeed)
         )
     }
 
@@ -389,7 +390,8 @@ public struct StudentAppRootView<
         disciplineFeed = DisciplineResultsFeed(
             endpoints: .init(portal: sessionStore.portalWeb)
         )
-        lmsFeed = Self.makeLMSFeed(sessionStore: sessionStore)
+        let newLMSFeed = Self.makeLMSFeed(sessionStore: sessionStore)
+        lmsFeed = newLMSFeed
         attendanceStore = AttendanceStore(repository: repository)
         surveysStore = SurveyStore(repository: repository)
         tuitionStore = TuitionStore(repository: repository, studentCode: studentCode)
@@ -403,7 +405,7 @@ public struct StudentAppRootView<
             progressStore: readingProgressStore,
             accountID: accountID
         )
-        profileStore = Self.makeProfileStore(sessionStore: sessionStore)
+        profileStore = Self.makeProfileStore(sessionStore: sessionStore, lmsFeed: newLMSFeed)
     }
 
     private func openNewsArticle(_ articleID: String) {
@@ -460,7 +462,7 @@ public struct StudentAppRootView<
         )
     }
 
-    private static func makeProfileStore(sessionStore: AppSessionStore) -> ProfileStore {
+    private static func makeProfileStore(sessionStore: AppSessionStore, lmsFeed: LMSFeed) -> ProfileStore {
         ProfileStore(
             repository: sessionStore.activeRepository,
             preferencesStore: sessionStore.preferencesStore,
@@ -489,6 +491,10 @@ public struct StudentAppRootView<
             },
             onRemindersChanged: { enabled, leadMinutes in
                 await sessionStore.setStudyReminders(enabled: enabled, leadMinutes: leadMinutes)
+            },
+            onLMSRemindersChanged: { enabled, leadMinutes in
+                await sessionStore.setLMSDeadlineReminders(enabled: enabled, leadMinutes: leadMinutes)
+                await lmsFeed.syncDeadlineNotifications()
             }
         )
     }

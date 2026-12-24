@@ -1271,12 +1271,22 @@ public struct LMSEndpoints: Sendable {
                 files: files
             )
         }
+        let hiddenByNum = (JSONExtract.int(dict, keys: ["hiddenbynumsections"]) ?? 0) != 0
+        if hiddenByNum && modules.isEmpty {
+            return nil
+        }
+        let isVisible = (JSONExtract.int(dict, keys: ["visible"]) ?? 1) != 0
+        let isAvailable = JSONExtract.bool(dict, keys: ["uservisible"]) ?? true
+        let availabilityInfoHTML = JSONExtract.string(dict, keys: ["availabilityinfo"])
         return LMSCourseSection(
             id: id,
             sectionNumber: JSONExtract.int(dict, keys: ["section"]) ?? 0,
             name: JSONExtract.string(dict, keys: ["name"]) ?? "Chủ đề",
             summaryHTML: JSONExtract.string(dict, keys: ["summary"]),
-            modules: modules
+            modules: modules,
+            isVisible: isVisible,
+            isAvailable: isAvailable,
+            availabilityInfoHTML: availabilityInfoHTML
         )
     }
 

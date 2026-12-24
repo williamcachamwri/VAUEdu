@@ -38,7 +38,6 @@ public struct LMSHubView<PDFContent: View>: View {
     @State private var activeQuiz: LMSQuiz?
     @State private var activeConversation: LMSConversation?
     @State private var activeFilePreview: LMSFilePreviewTarget?
-    @State private var activeReminderDeadline: LMSDeadlineItem?
     @State private var downloadingFileID: String?
     @State private var expandedGradeCourseIDs: Set<Int> = []
     @State private var didAutoDeepLink = false
@@ -200,18 +199,6 @@ public struct LMSHubView<PDFContent: View>: View {
                     pdfContent: pdfContent
                 )
             }
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $activeReminderDeadline) { deadline in
-            NavigationStack {
-                LMSDeadlineReminderSheet(
-                    item: deadline,
-                    feed: feed,
-                    language: language,
-                    onSaved: { msg in toasts.show(msg, failure: false) }
-                )
-            }
-            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .toastStack(toasts)
@@ -819,28 +806,7 @@ public struct LMSHubView<PDFContent: View>: View {
                     }
                     .buttonStyle(.plain)
 
-                    VStack(alignment: .trailing, spacing: 6) {
-                        StatusPill(category.label(language: language), tone: tone, compact: true)
-                        if !assign.isSubmitted, let due = assign.dueDate {
-                            LMSReminderBellButton(
-                                config: feed.reminderConfig(for: assign.deadlineID),
-                                language: language
-                            ) {
-                                hapticTick += 1
-                                activeReminderDeadline = LMSDeadlineItem(
-                                    id: assign.deadlineID,
-                                    kind: .assignment,
-                                    courseID: assign.courseID,
-                                    courseName: assign.courseName,
-                                    title: assign.name,
-                                    dueDate: due,
-                                    cutoffDate: assign.cutoffDate,
-                                    assignmentID: assign.id,
-                                    cmid: assign.cmid
-                                )
-                            }
-                        }
-                    }
+                    StatusPill(category.label(language: language), tone: tone, compact: true)
                 }
 
                 HStack(spacing: VAUSpacing.sm) {
@@ -945,27 +911,7 @@ public struct LMSHubView<PDFContent: View>: View {
                     }
                     .buttonStyle(.plain)
 
-                    VStack(alignment: .trailing, spacing: 6) {
-                        StatusPill(badge, tone: tone, compact: true)
-                        if !quiz.isFinished, let close = quiz.timeClose {
-                            LMSReminderBellButton(
-                                config: feed.reminderConfig(for: "quiz-\(quiz.id)"),
-                                language: language
-                            ) {
-                                hapticTick += 1
-                                activeReminderDeadline = LMSDeadlineItem(
-                                    id: "quiz-\(quiz.id)",
-                                    kind: .quiz,
-                                    courseID: quiz.courseID,
-                                    courseName: quiz.courseName,
-                                    title: quiz.name,
-                                    dueDate: close,
-                                    quizID: quiz.id,
-                                    cmid: quiz.cmid
-                                )
-                            }
-                        }
-                    }
+                    StatusPill(badge, tone: tone, compact: true)
                 }
 
                 HStack(spacing: VAUSpacing.sm) {
@@ -992,68 +938,43 @@ public struct LMSHubView<PDFContent: View>: View {
 
     private func calendarEventCard(_ event: LMSCalendarEvent, overview: LMSDashboardOverview) -> some View {
         let cleanCourse = event.courseName.map { LMSCourse(id: 0, shortName: $0, fullName: $0).cleanTitle }
-        let deadlineID = "event-\(event.id)"
         return ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-            HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                Button {
-                    hapticTick += 1
-                    if let cid = event.courseID,
-                       let course = overview.courses.first(where: { $0.id == cid })
-                    {
-                        activeCourse = course
-                    }
-                } label: {
-                    HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                        Image(systemName: event.moduleName == "attendance" ? "checkmark.circle.fill" : "calendar.badge.clock")
-                            .font(.title3)
-                            .foregroundStyle(event.isOverdue ? palette.danger : palette.accentBlue)
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(event.name)
-                                .vauTextStyle(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(palette.primaryInk)
-                                .multilineTextAlignment(.leading)
-                            if let cleanCourse {
-                                Text(cleanCourse)
-                                    .vauTextStyle(.footnote)
-                                    .foregroundStyle(palette.secondaryInk)
-                                    .lineLimit(1)
-                            }
-                            Text(formatShortDate(event.startDate))
-                                .vauTextStyle(.code)
-                                .foregroundStyle(palette.accentCopper)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .contentShape(Rectangle())
+            Button {
+                hapticTick += 1
+                if let cid = event.courseID,
+                   let course = overview.courses.first(where: { $0.id == cid })
+                {
+                    activeCourse = course
                 }
-                .buttonStyle(.plain)
+            } label: {
+                HStack(alignment: .center, spacing: VAUSpacing.sm) {
+                    Image(systemName: event.moduleName == "attendance" ? "checkmark.circle.fill" : "calendar.badge.clock")
+                        .font(.title3)
+                        .foregroundStyle(event.isOverdue ? palette.danger : palette.accentBlue)
 
-                if event.startDate > Date() {
-                    LMSReminderBellButton(
-                        config: feed.reminderConfig(for: deadlineID),
-                        language: language
-                    ) {
-                        hapticTick += 1
-                        let kind: LMSDeadlineKind = switch (event.moduleName ?? "").lowercased() {
-                        case "assign": .assignment
-                        case "quiz": .quiz
-                        case "forum": .forum
-                        case "attendance": .attendance
-                        default: .other
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(event.name)
+                            .vauTextStyle(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(palette.primaryInk)
+                            .multilineTextAlignment(.leading)
+                        if let cleanCourse {
+                            Text(cleanCourse)
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(1)
                         }
-                        activeReminderDeadline = LMSDeadlineItem(
-                            id: deadlineID,
-                            kind: kind,
-                            courseID: event.courseID,
-                            courseName: cleanCourse ?? "",
-                            title: event.name,
-                            dueDate: event.startDate
-                        )
+                        Text(formatShortDate(event.startDate))
+                            .vauTextStyle(.code)
+                            .foregroundStyle(palette.accentCopper)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    VAUIcon.disclosure
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 

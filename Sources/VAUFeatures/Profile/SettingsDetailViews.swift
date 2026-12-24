@@ -122,11 +122,15 @@ public struct BellScheduleEditorView: View {
 
 public struct ReminderSettingsView: View {
     @Environment(\.vauPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Bindable private var store: ProfileStore
     private let languageOverride: AppLanguage?
 
     @State private var selectionHapticTick = 0
+    @State private var customDays = 0
+    @State private var customHours = 2
+    @State private var customMinutes = 0
 
     public init(store: ProfileStore, language: AppLanguage? = nil) {
         self.store = store
@@ -137,8 +141,14 @@ public struct ReminderSettingsView: View {
         languageOverride ?? store.language
     }
 
+    private var isVI: Bool { language == .vi }
+
+    private var customTotalMinutes: Int {
+        customDays * 1440 + customHours * 60 + customMinutes
+    }
+
     public var body: some View {
-        let enabledBinding = Binding<Bool>(
+        let studyEnabledBinding = Binding<Bool>(
             get: { store.preferences.studyRemindersEnabled },
             set: { next in
                 selectionHapticTick += 1
@@ -151,31 +161,43 @@ public struct ReminderSettingsView: View {
             }
         )
 
+        let lmsEnabledBinding = Binding<Bool>(
+            get: { store.preferences.lmsDeadlineRemindersEnabled },
+            set: { next in
+                selectionHapticTick += 1
+                Task {
+                    let leads = store.preferences.lmsDeadlineLeadMinutes.isEmpty ? [1440] : store.preferences.lmsDeadlineLeadMinutes
+                    await store.setLMSDeadlineReminders(enabled: next, leadMinutes: leads)
+                }
+            }
+        )
+
+        let activeLeads = store.preferences.lmsDeadlineLeadMinutes
+
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.lg) {
-                ObsidianCard {
-                    Toggle(isOn: enabledBinding) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(L10n.string("personal.reminders", language: language))
-                                .vauTextStyle(.headline)
-                                .foregroundStyle(palette.primaryInk)
+                // MARK: - Class & Exam Schedule Reminders
+                VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                    SectionHeader(isVI ? "Lịch học & Lịch thi" : "Classes & Exams")
 
-                            Text(
-                                language == .en
-                                    ? "Receive local iPhone alerts before each class or exam."
-                                    : "Nhận thông báo cục bộ trước mỗi buổi học và lịch thi."
-                            )
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(palette.secondaryInk)
+                    ObsidianCard {
+                        Toggle(isOn: studyEnabledBinding) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(isVI ? "Nhắc trước giờ học" : "Class & Exam Alerts")
+                                    .vauTextStyle(.headline)
+                                    .foregroundStyle(palette.primaryInk)
+
+                                Text(
+                                    isVI
+                                        ? "Thông báo cục bộ trước mỗi buổi học và lịch thi."
+                                        : "Receive local alerts before each class or exam."
+                                )
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.secondaryInk)
+                            }
                         }
+                        .tint(palette.accentBlue)
                     }
-                    .tint(palette.accentBlue)
-                }
-
-                VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                    SectionHeader(
-                        language == .en ? "Lead Time" : "Thời gian nhắc trước"
-                    )
 
                     HStack(spacing: VAUSpacing.xs) {
                         ForEach(LocalStudyReminder.supportedLeadMinutes, id: \.self) { minutes in
@@ -195,7 +217,7 @@ public struct ReminderSettingsView: View {
                                         .vauTextStyle(.metricLarge)
                                         .foregroundStyle(isSelected ? palette.accentBlue : palette.primaryInk)
                                         .lineLimit(1)
-                                    Text(language == .en ? "min" : "phút")
+                                    Text(isVI ? "phút" : "min")
                                         .vauTextStyle(.footnote)
                                         .foregroundStyle(palette.secondaryInk)
                                         .lineLimit(1)
@@ -213,9 +235,169 @@ public struct ReminderSettingsView: View {
                             }
                             .buttonStyle(.obsidianPressable)
                             .disabled(!store.preferences.studyRemindersEnabled)
-                            .opacity(store.preferences.studyRemindersEnabled ? 1.0 : 0.5)
+                            .opacity(store.preferences.studyRemindersEnabled ? 1.0 : 0.48)
                         }
                     }
+                }
+
+                // MARK: - LMS Assignment & Quiz Deadline Reminders
+                VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                    SectionHeader(isVI ? "Hạn nộp bài tập VAU LMS" : "LMS Assignment Deadlines")
+
+                    ObsidianCard {
+                        Toggle(isOn: lmsEnabledBinding) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(isVI ? "Tự động nhắc trước hạn nộp" : "Auto-Remind Before Due")
+                                    .vauTextStyle(.headline)
+                                    .foregroundStyle(palette.primaryInk)
+
+                                Text(
+                                    isVI
+                                        ? "Áp dụng tự động cho toàn bộ bài tập & trắc nghiệm chưa nộp theo đúng hạn nộp của từng bài."
+                                        : "Automatically alerts before every unsubmitted LMS assignment and quiz deadline."
+                                )
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(palette.secondaryInk)
+                            }
+                        }
+                        .tint(palette.accentBlue)
+                    }
+
+                    VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                        ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                            VStack(alignment: .leading, spacing: VAUSpacing.sm) {
+                                Text(isVI ? "Mốc nhắc nhanh trước hạn nộp" : "Quick Lead Presets")
+                                    .vauTextStyle(.subheadline)
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(palette.primaryInk)
+
+                                LazyVGrid(
+                                    columns: [GridItem(.adaptive(minimum: 96), spacing: 8)],
+                                    spacing: 8
+                                ) {
+                                    ForEach(LMSReminderPreset.allCases) { preset in
+                                        let selected = activeLeads.contains(preset.minutes)
+                                        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
+                                        Button {
+                                            toggleLMSLead(preset.minutes)
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: selected ? "checkmark.circle.fill" : "bell")
+                                                    .font(.caption.weight(.semibold))
+                                                Text(preset.label(language: language))
+                                                    .vauTextStyle(.footnoteMedium)
+                                                    .lineLimit(1)
+                                            }
+                                            .foregroundStyle(selected ? palette.accentBlue : palette.primaryInk)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 10)
+                                            .padding(.horizontal, 8)
+                                            .background(selected ? palette.subtleBlueFill : palette.elevatedSurface, in: shape)
+                                            .overlay {
+                                                if selected {
+                                                    shape.strokeBorder(palette.accentBlue.opacity(0.35), lineWidth: VAURadius.hairline)
+                                                }
+                                            }
+                                        }
+                                        .buttonStyle(.obsidianPressable)
+                                    }
+                                }
+
+                                ObsidianDivider()
+
+                                Text(isVI ? "Tùy chỉnh thời gian báo trước" : "Custom Lead Time")
+                                    .vauTextStyle(.subheadline)
+                                    .fontWeight(.semibold)
+                                    .foregroundStyle(palette.primaryInk)
+
+                                HStack(spacing: VAUSpacing.xs) {
+                                    leadStepper(title: isVI ? "Ngày" : "Days", value: $customDays, range: 0...14)
+                                    leadStepper(title: isVI ? "Giờ" : "Hours", value: $customHours, range: 0...23)
+                                    leadStepper(title: isVI ? "Phút" : "Min", value: $customMinutes, range: 0...55, step: 5)
+                                }
+
+                                let total = customTotalMinutes
+                                let alreadyAdded = activeLeads.contains(total)
+                                HStack {
+                                    Text(
+                                        total > 0
+                                            ? (isVI
+                                                ? "Báo trước \(LMSReminderFormatter.formatLead(minutes: total, language: language))"
+                                                : "\(LMSReminderFormatter.formatLead(minutes: total, language: language)) before due")
+                                            : (isVI ? "Chọn thời lượng lớn hơn 0" : "Choose a duration > 0")
+                                    )
+                                    .vauTextStyle(.footnoteMedium)
+                                    .foregroundStyle(total > 0 ? palette.secondaryInk : palette.tertiaryInk)
+
+                                    Spacer()
+
+                                    Button {
+                                        guard total > 0, !alreadyAdded else { return }
+                                        addLMSLead(total)
+                                    } label: {
+                                        Label(
+                                            alreadyAdded ? (isVI ? "Đã thêm" : "Added") : (isVI ? "Thêm mốc" : "Add"),
+                                            systemImage: alreadyAdded ? "checkmark" : "plus"
+                                        )
+                                        .vauTextStyle(.footnoteMedium)
+                                        .foregroundStyle(palette.accentBlue)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(palette.subtleBlueFill, in: Capsule())
+                                    }
+                                    .buttonStyle(.obsidianPressable)
+                                    .disabled(total <= 0 || alreadyAdded)
+                                }
+
+                                if !activeLeads.isEmpty {
+                                    ObsidianDivider()
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(
+                                            isVI
+                                                ? "Đang áp dụng cho mọi bài tập (\(activeLeads.count) mốc)"
+                                                : "Active for all assignments (\(activeLeads.count))"
+                                        )
+                                        .vauTextStyle(.timestamp)
+                                        .foregroundStyle(palette.secondaryInk)
+
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 6) {
+                                                ForEach(activeLeads, id: \.self) { lead in
+                                                    HStack(spacing: 5) {
+                                                        Text(LMSReminderFormatter.formatLead(minutes: lead, language: language))
+                                                            .vauTextStyle(.footnoteMedium)
+                                                            .foregroundStyle(palette.primaryInk)
+                                                        Button {
+                                                            removeLMSLead(lead)
+                                                        } label: {
+                                                            Image(systemName: "xmark.circle.fill")
+                                                                .font(.caption)
+                                                                .foregroundStyle(palette.tertiaryInk)
+                                                        }
+                                                        .buttonStyle(.plain)
+                                                    }
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(palette.elevatedSurface, in: Capsule())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            isVI
+                                ? "Ví dụ: chọn 1 ngày thì bài tập hạn 20/07 16:30 sẽ báo lúc 19/07 16:30, bài tập hạn 23/07 14:30 sẽ báo lúc 22/07 14:30."
+                                : "Example: with 1 day selected, a task due Jul 20 16:30 notifies Jul 19 16:30, and a task due Jul 23 14:30 notifies Jul 22 14:30."
+                        )
+                        .vauTextStyle(.timestamp)
+                        .foregroundStyle(palette.tertiaryInk)
+                        .padding(.horizontal, 4)
+                    }
+                    .disabled(!store.preferences.lmsDeadlineRemindersEnabled)
+                    .opacity(store.preferences.lmsDeadlineRemindersEnabled ? 1.0 : 0.48)
                 }
             }
             .padding(.horizontal, VAUSpacing.screenHorizontal)
@@ -227,6 +409,93 @@ public struct ReminderSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .vauSensoryFeedback(trigger: selectionHapticTick, style: .selection)
+    }
+
+    private func toggleLMSLead(_ minutes: Int) {
+        selectionHapticTick += 1
+        var updated = store.preferences.lmsDeadlineLeadMinutes
+        if let idx = updated.firstIndex(of: minutes) {
+            updated.remove(at: idx)
+        } else {
+            updated.append(minutes)
+        }
+        let nextLeads = LMSDeadlineReminderConfig.normalizedLeads(updated)
+        Task {
+            withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {}
+            await store.setLMSDeadlineReminders(
+                enabled: store.preferences.lmsDeadlineRemindersEnabled,
+                leadMinutes: nextLeads
+            )
+        }
+    }
+
+    private func addLMSLead(_ minutes: Int) {
+        selectionHapticTick += 1
+        var updated = store.preferences.lmsDeadlineLeadMinutes
+        updated.append(minutes)
+        let nextLeads = LMSDeadlineReminderConfig.normalizedLeads(updated)
+        Task {
+            await store.setLMSDeadlineReminders(
+                enabled: store.preferences.lmsDeadlineRemindersEnabled,
+                leadMinutes: nextLeads
+            )
+        }
+    }
+
+    private func removeLMSLead(_ minutes: Int) {
+        selectionHapticTick += 1
+        var updated = store.preferences.lmsDeadlineLeadMinutes
+        updated.removeAll { $0 == minutes }
+        Task {
+            await store.setLMSDeadlineReminders(
+                enabled: store.preferences.lmsDeadlineRemindersEnabled,
+                leadMinutes: updated
+            )
+        }
+    }
+
+    private func leadStepper(title: String, value: Binding<Int>, range: ClosedRange<Int>, step: Int = 1) -> some View {
+        VStack(spacing: 4) {
+            Text(title)
+                .vauTextStyle(.timestamp)
+                .foregroundStyle(palette.secondaryInk)
+            HStack(spacing: 6) {
+                Button {
+                    if value.wrappedValue - step >= range.lowerBound {
+                        selectionHapticTick += 1
+                        value.wrappedValue -= step
+                    }
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 24, height: 24)
+                        .background(palette.surface, in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Text("\(value.wrappedValue)")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(palette.primaryInk)
+                    .frame(minWidth: 22)
+
+                Button {
+                    if value.wrappedValue + step <= range.upperBound {
+                        selectionHapticTick += 1
+                        value.wrappedValue += step
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 24, height: 24)
+                        .background(palette.surface, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
+        .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
     }
 }
 

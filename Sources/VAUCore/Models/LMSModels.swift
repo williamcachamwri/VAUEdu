@@ -450,19 +450,33 @@ public struct LMSCourseSection: Identifiable, Codable, Hashable, Sendable {
     public let name: String
     public let summaryHTML: String?
     public let modules: [LMSCourseModule]
+    public let isVisible: Bool
+    public let isAvailable: Bool
+    public let availabilityInfoHTML: String?
 
     public init(
         id: Int,
         sectionNumber: Int,
         name: String,
         summaryHTML: String? = nil,
-        modules: [LMSCourseModule] = []
+        modules: [LMSCourseModule] = [],
+        isVisible: Bool = true,
+        isAvailable: Bool = true,
+        availabilityInfoHTML: String? = nil
     ) {
         self.id = id
         self.sectionNumber = sectionNumber
         self.name = name
         self.summaryHTML = summaryHTML
         self.modules = modules
+        self.isVisible = isVisible
+        self.isAvailable = isAvailable
+        self.availabilityInfoHTML = availabilityInfoHTML
+    }
+
+    /// True when Moodle marks the section hidden/unopened (`visible == 0`) or restricted (`uservisible == false`).
+    public var isNotYetOpen: Bool {
+        !isVisible || !isAvailable
     }
 }
 
@@ -1428,6 +1442,39 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         self.leadMinutes = leadMinutes
     }
 
+    public static func buildGlobalReminders(
+        deadlines: [LMSDeadlineItem],
+        enabled: Bool,
+        leadMinutesList: [Int],
+        now: Date = Date()
+    ) -> [LocalLMSDeadlineReminder] {
+        guard enabled else { return [] }
+        let normalizedLeads = LMSDeadlineReminderConfig.normalizedLeads(leadMinutesList)
+        guard !normalizedLeads.isEmpty else { return [] }
+
+        var results: [LocalLMSDeadlineReminder] = []
+        for item in deadlines {
+            guard !item.isCompleted, item.kind != .attendance else { continue }
+            for lead in normalizedLeads {
+                let fireDate = item.dueDate.addingTimeInterval(-TimeInterval(lead * 60))
+                guard fireDate > now else { continue }
+                results.append(
+                    LocalLMSDeadlineReminder(
+                        id: "\(item.id).m\(lead)",
+                        deadlineID: item.id,
+                        title: item.title,
+                        courseTitle: item.courseName,
+                        kind: item.kind,
+                        dueDate: item.dueDate,
+                        triggerDate: fireDate,
+                        leadMinutes: lead
+                    )
+                )
+            }
+        }
+        return results.sorted { $0.triggerDate < $1.triggerDate }
+    }
+
     public static func buildReminders(
         deadlines: [LMSDeadlineItem],
         configs: [String: LMSDeadlineReminderConfig],
@@ -1791,10 +1838,11 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         return items.sorted { $0.dueDate < $1.dueDate }
     }
 
-    /// Actionable deadlines prioritized for Home: future open deadlines soonest-first,
+    /// Actionable submission deadlines prioritized for Home (assignments, quizzes, forums, etc. —
+    /// excluding recurring attendance sessions): future open deadlines soonest-first,
     /// followed by recent overdue items that still accept late submissions.
     public func upcomingDeadlines(now: Date = Date()) -> [LMSDeadlineItem] {
-        let all = allDeadlines(now: now).filter { !$0.isCompleted }
+        let all = allDeadlines(now: now).filter { !$0.isCompleted && $0.kind != .attendance }
         let future = all
             .filter { $0.dueDate >= now.addingTimeInterval(-1800) }
             .sorted { $0.dueDate < $1.dueDate }

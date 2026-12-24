@@ -46,7 +46,6 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
     @State private var expandedSections: Set<Int> = []
     @State private var downloadingFileID: String?
     @State private var activeFilePreview: LMSFilePreviewTarget?
-    @State private var activeReminderDeadline: LMSDeadlineItem?
     @State private var activePage: LMSPageItem?
     @State private var activeAssignment: LMSAssignment?
     @State private var activeQuiz: LMSQuiz?
@@ -136,18 +135,6 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                     pdfContent: pdfContent
                 )
             }
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $activeReminderDeadline) { deadline in
-            NavigationStack {
-                LMSDeadlineReminderSheet(
-                    item: deadline,
-                    feed: feed,
-                    language: language,
-                    onSaved: { msg in toasts.show(msg, failure: false) }
-                )
-            }
-            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $activePage) { page in
@@ -295,10 +282,11 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
     // MARK: - Sections Tab
 
     private func sectionsTab(_ detail: LMSCourseDetail) -> some View {
-        let nonEmpty = detail.sections.filter { !$0.modules.isEmpty || !LMSHTMLFormatter.plainText(from: $0.summaryHTML).isEmpty }
-        return LazyVStack(spacing: VAUSpacing.sm) {
-            ForEach(nonEmpty) { section in
+        LazyVStack(spacing: VAUSpacing.sm) {
+            ForEach(detail.sections) { section in
                 let isExpanded = expandedSections.contains(section.id)
+                let summaryText = LMSHTMLFormatter.plainText(from: section.summaryHTML)
+                let availabilityText = LMSHTMLFormatter.plainText(from: section.availabilityInfoHTML)
                 ObsidianCard(padding: 0, cornerRadius: VAURadius.card) {
                     VStack(spacing: 0) {
                         Button {
@@ -312,15 +300,30 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                             }
                         } label: {
                             HStack(spacing: VAUSpacing.sm) {
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(section.name)
                                         .vauTextStyle(.subheadline)
                                         .fontWeight(.semibold)
-                                        .foregroundStyle(palette.primaryInk)
+                                        .foregroundStyle(section.isNotYetOpen ? palette.secondaryInk : palette.primaryInk)
                                         .multilineTextAlignment(.leading)
-                                    Text("\(section.modules.count) " + (isVI ? "mục" : "items"))
+
+                                    HStack(spacing: 6) {
+                                        Text(
+                                            section.modules.isEmpty
+                                                ? (isVI ? "Chưa có tài liệu" : "No items yet")
+                                                : "\(section.modules.count) " + (isVI ? "mục" : "items")
+                                        )
                                         .vauTextStyle(.timestamp)
                                         .foregroundStyle(palette.tertiaryInk)
+
+                                        if section.isNotYetOpen {
+                                            StatusPill(
+                                                L10n.string("lms.section_not_open", language: language),
+                                                tone: .neutral,
+                                                compact: true
+                                            )
+                                        }
+                                    }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -337,18 +340,42 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                         if isExpanded {
                             ObsidianDivider()
                             VStack(spacing: 0) {
-                                let summaryText = LMSHTMLFormatter.plainText(from: section.summaryHTML)
+                                if !availabilityText.isEmpty {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "lock")
+                                            .font(.caption)
+                                            .foregroundStyle(palette.tertiaryInk)
+                                        Text(availabilityText)
+                                            .vauTextStyle(.footnote)
+                                            .foregroundStyle(palette.secondaryInk)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(VAUSpacing.md)
+                                    if !summaryText.isEmpty || !section.modules.isEmpty {
+                                        ObsidianDivider(inset: VAUSpacing.md)
+                                    }
+                                }
                                 if !summaryText.isEmpty {
                                     Text(summaryText)
                                         .vauTextStyle(.footnote)
                                         .foregroundStyle(palette.secondaryInk)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(VAUSpacing.md)
-                                    ObsidianDivider(inset: VAUSpacing.md)
+                                    if !section.modules.isEmpty {
+                                        ObsidianDivider(inset: VAUSpacing.md)
+                                    }
                                 }
-                                ForEach(Array(section.modules.enumerated()), id: \.element.id) { idx, mod in
-                                    if idx > 0 { ObsidianDivider(inset: VAUSpacing.md) }
-                                    moduleRow(mod, detail: detail)
+                                if section.modules.isEmpty && summaryText.isEmpty && availabilityText.isEmpty {
+                                    Text(L10n.string("lms.section_empty_hint", language: language))
+                                        .vauTextStyle(.footnote)
+                                        .foregroundStyle(palette.tertiaryInk)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(VAUSpacing.md)
+                                } else {
+                                    ForEach(Array(section.modules.enumerated()), id: \.element.id) { idx, mod in
+                                        if idx > 0 { ObsidianDivider(inset: VAUSpacing.md) }
+                                        moduleRow(mod, detail: detail)
+                                    }
                                 }
                             }
                         }
@@ -515,28 +542,7 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                                         }
                                         .buttonStyle(.plain)
 
-                                        VStack(alignment: .trailing, spacing: 6) {
-                                            StatusPill(category.label(language: language), tone: tone, compact: true)
-                                            if !assign.isSubmitted, let due = assign.dueDate {
-                                                LMSReminderBellButton(
-                                                    config: feed.reminderConfig(for: assign.deadlineID),
-                                                    language: language
-                                                ) {
-                                                    hapticTick += 1
-                                                    activeReminderDeadline = LMSDeadlineItem(
-                                                        id: assign.deadlineID,
-                                                        kind: .assignment,
-                                                        courseID: assign.courseID,
-                                                        courseName: resolvedCourse.cleanTitle,
-                                                        title: assign.name,
-                                                        dueDate: due,
-                                                        cutoffDate: assign.cutoffDate,
-                                                        assignmentID: assign.id,
-                                                        cmid: assign.cmid
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        StatusPill(category.label(language: language), tone: tone, compact: true)
                                     }
 
                                     if !assign.submittedFiles.isEmpty {
@@ -606,31 +612,11 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                                     }
                                     .buttonStyle(.plain)
 
-                                    VStack(alignment: .trailing, spacing: 6) {
-                                        StatusPill(
-                                            quiz.isFinished ? (isVI ? "Đã làm" : "Done") : (isVI ? "Chưa làm" : "Pending"),
-                                            tone: quiz.isFinished ? .success : .copper,
-                                            compact: true
-                                        )
-                                        if !quiz.isFinished, let close = quiz.timeClose {
-                                            LMSReminderBellButton(
-                                                config: feed.reminderConfig(for: "quiz-\(quiz.id)"),
-                                                language: language
-                                            ) {
-                                                hapticTick += 1
-                                                activeReminderDeadline = LMSDeadlineItem(
-                                                    id: "quiz-\(quiz.id)",
-                                                    kind: .quiz,
-                                                    courseID: quiz.courseID,
-                                                    courseName: resolvedCourse.cleanTitle,
-                                                    title: quiz.name,
-                                                    dueDate: close,
-                                                    quizID: quiz.id,
-                                                    cmid: quiz.cmid
-                                                )
-                                            }
-                                        }
-                                    }
+                                    StatusPill(
+                                        quiz.isFinished ? (isVI ? "Đã làm" : "Done") : (isVI ? "Chưa làm" : "Pending"),
+                                        tone: quiz.isFinished ? .success : .copper,
+                                        compact: true
+                                    )
                                 }
                             }
                         }
@@ -854,7 +840,6 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
     @State private var isSubmitting = false
     @State private var showsConfirmSubmit = false
     @State private var activePreview: LMSFilePreviewTarget?
-    @State private var activeReminder: LMSDeadlineItem?
     @State private var downloadingID: String?
     #if canImport(PhotosUI) && os(iOS)
     @State private var photoItems: [PhotosPickerItem] = []
@@ -893,36 +878,12 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
                             .foregroundStyle(palette.primaryInk)
 
                         if let due = assignment.dueDate {
-                            HStack(spacing: 8) {
-                                Label(
-                                    (isVI ? "Hạn nộp: " : "Due: ") + due.formatted(date: .abbreviated, time: .shortened),
-                                    systemImage: "clock"
-                                )
-                                .vauTextStyle(.footnote)
-                                .foregroundStyle(assignment.isOverdue() ? palette.danger : palette.secondaryInk)
-
-                                Spacer(minLength: 4)
-
-                                if !assignment.isSubmitted {
-                                    LMSReminderBellButton(
-                                        config: feed.reminderConfig(for: assignment.deadlineID),
-                                        language: language,
-                                        compact: false
-                                    ) {
-                                        activeReminder = LMSDeadlineItem(
-                                            id: assignment.deadlineID,
-                                            kind: .assignment,
-                                            courseID: assignment.courseID,
-                                            courseName: course?.cleanTitle ?? assignment.courseName,
-                                            title: assignment.name,
-                                            dueDate: due,
-                                            cutoffDate: assignment.cutoffDate,
-                                            assignmentID: assignment.id,
-                                            cmid: assignment.cmid
-                                        )
-                                    }
-                                }
-                            }
+                            Label(
+                                (isVI ? "Hạn nộp: " : "Due: ") + due.formatted(date: .abbreviated, time: .shortened),
+                                systemImage: "clock"
+                            )
+                            .vauTextStyle(.footnote)
+                            .foregroundStyle(assignment.isOverdue() ? palette.danger : palette.secondaryInk)
                         }
 
                         if let timing = assignment.submissionTimingText(language: language) {
@@ -1046,18 +1007,6 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
                     pdfContent: pdfContent
                 )
             }
-        }
-        .sheet(item: $activeReminder) { deadline in
-            NavigationStack {
-                LMSDeadlineReminderSheet(
-                    item: deadline,
-                    feed: feed,
-                    language: language,
-                    onSaved: { msg in onToast(msg, false) }
-                )
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
             isVI ? "Xác nhận nộp bài?" : "Submit Assignment?",
@@ -1264,7 +1213,6 @@ struct LMSQuizDetailSheet: View {
     @State private var isStarting = false
     @State private var isSubmittingAttempt = false
     @State private var showsFinishConfirm = false
-    @State private var activeReminder: LMSDeadlineItem?
 
     private var isVI: Bool { language == .vi }
 
@@ -1346,44 +1294,11 @@ struct LMSQuizDetailSheet: View {
                             .foregroundStyle(palette.tertiaryInk)
                     }
                     if let close = detail.timeClose {
-                        HStack {
-                            Text((isVI ? "Đóng: " : "Closes: ") + close.formatted(date: .abbreviated, time: .shortened))
-                                .vauTextStyle(.timestamp)
-                                .foregroundStyle(palette.tertiaryInk)
-                            Spacer()
-                            if !detail.isFinished {
-                                LMSReminderBellButton(
-                                    config: feed.reminderConfig(for: "quiz-\(detail.id)"),
-                                    language: language,
-                                    compact: false
-                                ) {
-                                    activeReminder = LMSDeadlineItem(
-                                        id: "quiz-\(detail.id)",
-                                        kind: .quiz,
-                                        courseID: detail.courseID,
-                                        courseName: detail.courseName,
-                                        title: detail.name,
-                                        dueDate: close,
-                                        quizID: detail.id,
-                                        cmid: detail.cmid
-                                    )
-                                }
-                            }
-                        }
+                        Text((isVI ? "Đóng: " : "Closes: ") + close.formatted(date: .abbreviated, time: .shortened))
+                            .vauTextStyle(.timestamp)
+                            .foregroundStyle(palette.tertiaryInk)
                     }
                 }
-            }
-            .sheet(item: $activeReminder) { deadline in
-                NavigationStack {
-                    LMSDeadlineReminderSheet(
-                        item: deadline,
-                        feed: feed,
-                        language: language,
-                        onSaved: { msg in onToast(msg, false) }
-                    )
-                }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
             }
 
             if !detail.preventReasons.isEmpty {

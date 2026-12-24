@@ -369,6 +369,18 @@ public final class AppSessionStore {
         }
     }
 
+    public func setLMSDeadlineReminders(enabled: Bool, leadMinutes: [Int]? = nil) async {
+        let resolvedLeads = LMSDeadlineReminderConfig.normalizedLeads(
+            leadMinutes ?? preferences.lmsDeadlineLeadMinutes
+        )
+        await preferencesStore.setLMSDeadlineReminders(enabled: enabled, leadMinutes: resolvedLeads)
+        preferences.lmsDeadlineRemindersEnabled = enabled
+        preferences.lmsDeadlineLeadMinutes = resolvedLeads
+        if !enabled || resolvedLeads.isEmpty {
+            await platformBridge.cancelAllLMSDeadlineReminders()
+        }
+    }
+
     public func setStrictDeviceSecurity(_ enabled: Bool) async {
         await preferencesStore.setStrictDeviceSecurityEnabled(enabled)
         preferences.strictDeviceSecurityEnabled = enabled
