@@ -79,8 +79,9 @@ enum TrainingDaysPresentation {
     }
 
     static func extractRoomCode(from text: String) -> String? {
-        let pattern = #/\b([A-HJ]\d{3})\b/#
-        return text.firstMatch(of: pattern).map { String($0.output.1) }
+        let pattern = #/\b(?:CH|CS[12]|NVT)?[\s.\-_]?([A-HK]\d{2,3}[A-Z]?)\b/#
+        guard let match = text.firstMatch(of: pattern) else { return nil }
+        return RoomCodeNormalizer.displayCode(for: String(match.output.1))
     }
 }
 

@@ -27,7 +27,7 @@ public struct WidgetAgenda: Codable, Equatable, Sendable {
         classes = entries.compactMap { entry -> Class? in
             guard let slot = bells.resolveTimeInterval(for: entry, calendar: week),
                   slot.duration > 0, slot.start >= start, slot.start < cutoff else { return nil }
-            return Class(subject: entry.subjectName, room: entry.roomCode, start: slot.start,
+            return Class(subject: entry.subjectName, room: entry.displayRoomCode, start: slot.start,
                          end: slot.end, isExam: entry.kind.isExam)
         }.sorted { $0.start < $1.start }.prefix(48).map { $0 }
     }

@@ -113,7 +113,7 @@ public struct AttendanceComplaintSheet: View {
                         text: formattedSessionDate(item)
                     )
 
-                    if let room = item.roomCode, !room.isEmpty {
+                    if let room = RoomCodeNormalizer.displayCode(for: item.roomCode), !room.isEmpty {
                         metadataRow(
                             systemImage: "mappin.and.ellipse",
                             text: L10n.string(

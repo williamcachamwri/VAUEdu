@@ -118,6 +118,14 @@ public struct ScheduleEntry: Codable, Hashable, Sendable, Identifiable {
         self.note = note
     }
 
+    public var resolvedRoom: NormalizedRoomQuery? {
+        roomCode.flatMap(RoomCodeNormalizer.normalize) ?? normalizedRoom
+    }
+
+    public var displayRoomCode: String? {
+        RoomCodeNormalizer.displayCode(for: roomCode)
+    }
+
     public var effectiveLMSCourseID: String? {
         let candidate = (lmsCourseSectionID ?? courseCode)
             .trimmingCharacters(in: .whitespacesAndNewlines)

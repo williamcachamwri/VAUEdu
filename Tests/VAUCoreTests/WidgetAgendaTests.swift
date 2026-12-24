@@ -43,4 +43,22 @@ struct WidgetAgendaTests {
         #expect(!String(decoding: data, as: UTF8.self).contains("private-value"))
         #expect(try JSONDecoder().decode(WidgetAgenda.self, from: data) == agenda)
     }
+
+    @Test func normalizesCongHoaPrefixedRoomCodesForWidgetDisplay() {
+        let now = date(24, 8)
+        let chgEntry = ScheduleEntry(
+            id: "chg-1",
+            kind: .lesson,
+            courseCode: "0101",
+            subjectName: "Kiến trúc máy tính",
+            roomCode: "CHG505",
+            date: date(24, 0),
+            startPeriod: 6,
+            endPeriod: 9,
+            startTimeText: "12:00",
+            endTimeText: "15:35"
+        )
+        let agenda = WidgetAgenda(entries: [chgEntry], bells: .defaultVAU, language: .vi, date: now, calendar: calendar)
+        #expect(agenda.classes.first?.room == "G505")
+    }
 }

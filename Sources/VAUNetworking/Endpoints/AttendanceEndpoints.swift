@@ -173,7 +173,9 @@ public struct AttendanceEndpoints: Sendable {
             sessionDate: sessionDate,
             startPeriod: JSONExtract.int(dict, keys: ["startPeriod", "periodFrom"]),
             endPeriod: JSONExtract.int(dict, keys: ["endPeriod", "periodTo"]),
-            roomCode: JSONExtract.string(dict, keys: ["roomCode", "room", "phongHoc"]),
+            roomCode: RoomCodeNormalizer.displayCode(
+                for: JSONExtract.string(dict, keys: ["roomCode", "room", "phongHoc"])
+            ),
             lecturerName: JSONExtract.string(dict, keys: ["lecturerName", "giangVien"]),
             status: status,
             note: JSONExtract.string(dict, keys: ["note", "ghiChu"]),

@@ -182,7 +182,8 @@ public enum CampusSearchEngine: Sendable {
 
     private static func roomMatchScore(_ room: CampusRoom, foldedQuery: String) -> Int? {
         guard !foldedQuery.isEmpty else { return 10 }
-        let normalizedQueryCode = stripToAlphanumericsUpper(foldedQuery)
+        let normalizedQueryCode = RoomCodeNormalizer.normalize(foldedQuery)?.canonicalCode
+            ?? stripToAlphanumericsUpper(foldedQuery)
         if !normalizedQueryCode.isEmpty && roomMatchesCanonicalCode(room, canonicalCode: normalizedQueryCode) {
             return 100
         }

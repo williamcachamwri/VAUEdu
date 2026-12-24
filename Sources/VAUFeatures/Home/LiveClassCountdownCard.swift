@@ -114,7 +114,7 @@ public struct LiveClassCountdownCard: View {
 
     private func actions(_ entry: ScheduleEntry) -> some View {
         HStack(spacing: 12) {
-            if let room = entry.roomCode, !room.isEmpty {
+            if let room = entry.displayRoomCode, !room.isEmpty {
                 Button { onOpenRoom(room) } label: {
                     Label(room, systemImage: "mappin").font(VAUType.codeLarge)
                         .foregroundStyle(palette.canvas)

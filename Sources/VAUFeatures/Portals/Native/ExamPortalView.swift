@@ -566,7 +566,7 @@ public struct ExamPortalView: View {
                 if exam.roomName != nil || exam.computerName != nil {
                     ObsidianDivider()
                     HStack(spacing: VAUSpacing.sm) {
-                        if let room = exam.roomName, !room.isEmpty {
+                        if let room = RoomCodeNormalizer.displayCode(for: exam.roomName), !room.isEmpty {
                             Button {
                                 hapticTick += 1
                                 onFocusRoom?(room)

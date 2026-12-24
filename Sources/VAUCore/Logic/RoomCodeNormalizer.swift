@@ -38,14 +38,24 @@ public enum RoomCodeNormalizer: Sendable {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        let leadingPrefixPattern = #/^(?:PHONG\s+THI|PHONG\s+MAY|PHONG|HOI\s+TRUONG|ROOM|P[\.\-\s:])[\s\.\-:]*/#
+        let trailingCampusParenPattern = #/\s*\(\s*(?:CS\s*[12]|CO\s+SO\s*[12]|CONG\s+HOA|NGUYEN\s+VAN\s+TROI)\s*\)\s*$/#
+        let leadingPrefixPattern = #/^(?:PHONG\s+MAY\s+TINH|PHONG\s+THI|PHONG\s+MAY|PHONG|HOI\s+TRUONG|ROOM|PM[\s\.\-:]|P[\.\-\s:])[\s\.\-:]*/#
+        let cs2CampusPrefixPattern = #/^(?:CH|CS2)([FGHK]\d+[A-Z]?)$/#
+        let cs1CampusPrefixPattern = #/^(?:NVT|CS1)([ABCDE]\d+[A-Z]?)$/#
         let synthesizedRoomPattern = #/^([A-Z])(\d)\d*[A-Z]?$/#
 
         let upper = foldVietnameseDiacritics(trimmed).uppercased()
-        let withoutPrefix = upper.replacing(leadingPrefixPattern, with: "")
-        let canonical = stripSeparators(from: withoutPrefix)
+        let withoutTrailingParen = upper.replacing(trailingCampusParenPattern, with: "")
+        let withoutPrefix = withoutTrailingParen.replacing(leadingPrefixPattern, with: "")
+        var canonical = stripSeparators(from: withoutPrefix)
 
         guard !canonical.isEmpty else { return nil }
+
+        if let match = canonical.wholeMatch(of: cs2CampusPrefixPattern) {
+            canonical = String(match.output.1)
+        } else if let match = canonical.wholeMatch(of: cs1CampusPrefixPattern) {
+            canonical = String(match.output.1)
+        }
 
         if let overridden = explicitOverride(rawInput: raw, canonicalCode: canonical) {
             return overridden
@@ -68,6 +78,20 @@ public enum RoomCodeNormalizer: Sendable {
             rawInput: raw,
             canonicalCode: canonical
         )
+    }
+
+    /// Returns a clean user-facing room label (for example `"CHG505"` -> `"G505"`,
+    /// `"Phòng A.303"` -> `"A303"`), while preserving non-room labels like `"Online"`.
+    public static func displayCode(for raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty
+        else {
+            return nil
+        }
+        if let normalized = normalize(trimmed), normalized.buildingID != nil {
+            return normalized.canonicalCode
+        }
+        return trimmed
     }
 
     private static func stripSeparators(from value: String) -> String {

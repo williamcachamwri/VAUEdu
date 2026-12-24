@@ -143,12 +143,7 @@ struct AgendaFace: View {
     }
 
     private func roomLabel(_ item: WidgetAgenda.Class) -> String {
-        guard let room = item.room?.trimmingCharacters(in: .whitespacesAndNewlines), !room.isEmpty else { return "—" }
-        for prefix in ["phòng ", "room "] where room.lowercased().hasPrefix(prefix) {
-            let code = room.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-            if !code.isEmpty { return code }
-        }
-        return room
+        RoomCodeNormalizer.displayCode(for: item.room) ?? "—"
     }
 
     private func ticketInk(_ item: WidgetAgenda.Class) -> Color {

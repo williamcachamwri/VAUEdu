@@ -200,4 +200,35 @@ struct CampusMapControllerTests {
         #expect(controller.selection == nil)
         #expect(controller.activeRoute == nil)
     }
+
+    @Test func focusRoomResolvesCongHoaPrefixedBuildingGRoomsToCS2ToaG() throws {
+        let controller = CampusMapController(initialCampus: .cs1)
+        let result = controller.focusRoom("CHG505")
+
+        guard case let .focused(room, building, route) = result else {
+            Issue.record("Expected CHG505 to resolve to G505 in toaG")
+            return
+        }
+
+        #expect(room.id == "G505")
+        #expect(room.code == "G505")
+        #expect(room.floor == 5)
+        #expect(building.id == "toaG")
+        #expect(controller.selectedCampus == .cs2)
+        let unwrappedRoute = try #require(route)
+        #expect(unwrappedRoute.originGateID == "cong-ch")
+        #expect(unwrappedRoute.targetStairID == "12")
+
+        // Cataloged room G506 should also match when queried with CH prefix.
+        let catalogResult = controller.focusRoom("CHG506")
+        guard case let .focused(g506, _, _) = catalogResult else {
+            Issue.record("Expected CHG506 to resolve to cataloged G506")
+            return
+        }
+        #expect(g506.id == "G506")
+        #expect(!g506.isSynthesized)
+
+        let searchHits = CampusSearchEngine.search("CHG506", activeCampus: .cs1)
+        #expect(searchHits.first?.badgeCode == "G506")
+    }
 }

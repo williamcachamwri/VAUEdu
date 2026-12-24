@@ -2304,7 +2304,9 @@ public struct NativePortalEndpoints: Sendable {
                     endTime: JSONExtract.string(s, keys: ["endTime", "examEndTime"]) ?? "",
                     remainingCapacity: JSONExtract.int(s, keys: ["remainingCapacity", "availableSlots"]) ?? 0,
                     totalCapacity: JSONExtract.int(s, keys: ["capacity", "totalCapacity"]),
-                    roomName: JSONExtract.string(s, keys: ["roomName", "roomCode"])
+                    roomName: RoomCodeNormalizer.displayCode(
+                        for: JSONExtract.string(s, keys: ["roomName", "roomCode"])
+                    )
                 )
             }
             return ExamAvailableDateGroup(examDate: examDate, timeSlots: slots)
@@ -2459,7 +2461,9 @@ public struct NativePortalEndpoints: Sendable {
             examFormatTitle: JSONExtract.string(d, keys: ["examFormatTitle"]),
             examSessionName: JSONExtract.string(d, keys: ["examSessionName"]),
             examSessionStatus: JSONExtract.string(d, keys: ["examSessionStatus", "status"]),
-            roomName: JSONExtract.string(d, keys: ["roomName", "roomCode"]),
+            roomName: RoomCodeNormalizer.displayCode(
+                for: JSONExtract.string(d, keys: ["roomName", "roomCode"])
+            ),
             computerName: JSONExtract.string(d, keys: ["computerName", "computerCode"]),
             documentNote: JSONExtract.string(d, keys: ["documentNote", "note"]),
             canExam: canExamBool,
@@ -2522,7 +2526,9 @@ public struct NativePortalEndpoints: Sendable {
             endDate: JSONExtract.string(regInfo, keys: ["endDate"]),
             registrationStartDate: JSONExtract.date(regInfo, keys: ["registrationStartDate"]),
             registrationEndDate: JSONExtract.date(regInfo, keys: ["registrationEndDate"]),
-            bookedRoomName: myReg.flatMap { JSONExtract.string($0, keys: ["roomName", "roomCode"]) },
+            bookedRoomName: myReg.flatMap {
+                RoomCodeNormalizer.displayCode(for: JSONExtract.string($0, keys: ["roomName", "roomCode"]))
+            },
             bookedComputerName: myReg.flatMap { JSONExtract.string($0, keys: ["computerName", "computerCode"]) },
             bookedDate: myReg.flatMap { JSONExtract.string($0, keys: ["examDate"]) },
             bookedStartTime: myReg.flatMap { JSONExtract.string($0, keys: ["examSessionStartTime", "examStartTime"]) },

@@ -319,7 +319,7 @@ private struct AttendanceSessionRow: View {
                 }
 
                 HStack(spacing: VAUSpacing.xs) {
-                    if let room = record.roomCode, !room.isEmpty {
+                    if let room = RoomCodeNormalizer.displayCode(for: record.roomCode), !room.isEmpty {
                         StatusPill(
                             room,
                             tone: .neutral,

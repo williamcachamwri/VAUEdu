@@ -31,6 +31,7 @@ struct ScheduleEndpointsTests {
         let targetDate = try #require(FlexibleDateParser.parse("2026-12-22"))
         let weekly = try await endpoints.fetchWeeklySchedule(date: targetDate, isMonthly: false, language: .en)
         #expect(weekly.count == 1)
+        #expect(weekly[0].roomCode == "A303")
         #expect(weekly[0].normalizedRoom?.canonicalCode == "A303")
         #expect(weekly[0].startTimeText == "07:00")
 

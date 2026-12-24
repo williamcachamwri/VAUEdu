@@ -161,7 +161,7 @@ public struct ScheduleEntryCard: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: live)
     }
 
-    private var hasActions: Bool { entry.roomCode?.isEmpty == false || entry.effectiveLMSCourseID != nil }
+    private var hasActions: Bool { entry.displayRoomCode?.isEmpty == false || entry.effectiveLMSCourseID != nil }
 
     private var period: String {
         if entry.startPeriod == entry.endPeriod {
@@ -247,7 +247,7 @@ public struct ScheduleEntryCard: View {
 
     @ViewBuilder
     private var actions: some View {
-        if let room = entry.roomCode, !room.isEmpty {
+        if let room = entry.displayRoomCode, !room.isEmpty {
             Button { onOpenRoom(room) } label: {
                 Label(room, systemImage: "mappin.and.ellipse").frame(minHeight: 44)
             }

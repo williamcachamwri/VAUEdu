@@ -128,12 +128,13 @@ public struct ScheduleDetailSheet: View {
                     )
                 }
 
-                if let roomCode = entry.roomCode, !roomCode.isEmpty {
+                if let roomCode = entry.displayRoomCode, !roomCode.isEmpty {
                     ObsidianDivider(inset: VAUSpacing.md)
+                    let canonical = entry.resolvedRoom?.canonicalCode
                     detailRow(
                         icon: "mappin.and.ellipse",
                         label: L10n.string("schedule.room", language: language, arguments: ["room": roomCode]),
-                        value: entry.normalizedRoom?.canonicalCode
+                        value: canonical != roomCode ? canonical : nil
                     )
                 }
 
@@ -201,7 +202,7 @@ public struct ScheduleDetailSheet: View {
         VStack(spacing: VAUSpacing.sm) {
             let buttonShape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
 
-            if let roomCode = entry.roomCode, !roomCode.isEmpty {
+            if let roomCode = entry.displayRoomCode, !roomCode.isEmpty {
                 Button {
                     dismiss()
                     onOpenRoom(roomCode)

@@ -34,6 +34,14 @@ struct RoomCodeNormalizerTests {
         ("Room D13", "D13", "D", "toaD", 1),
         ("G_001", "G001", "G", "toaG", 0),
         ("B205A", "B205A", "B", "toaB", 2),
+        ("CHG505", "G505", "G", "toaG", 5),
+        ("CH-G506", "G506", "G", "toaG", 5),
+        ("CH_G405", "G405", "G", "toaG", 4),
+        ("Phòng CHG505 (CS2)", "G505", "G", "toaG", 5),
+        ("CS2-G306", "G306", "G", "toaG", 3),
+        ("CHK405", "K405", "K", "toaK", 4),
+        ("NVT-A303", "A303", "A", "toaA", 3),
+        ("CS1A201", "A201", "A", "toaA", 2),
     ])
     func normalizesStandardCampusRoomCodes(
         raw: String,
@@ -49,6 +57,15 @@ struct RoomCodeNormalizerTests {
         #expect(normalized.buildingID == expectedBuildingID)
         #expect(normalized.floorIndex == expectedFloor)
         #expect(!normalized.isExplicitOverride)
+    }
+
+    @Test func stripsCampusPrefixInDisplayCodeWhilePreservingNonCampusLabels() {
+        #expect(RoomCodeNormalizer.displayCode(for: "CHG505") == "G505")
+        #expect(RoomCodeNormalizer.displayCode(for: "CH-G506") == "G506")
+        #expect(RoomCodeNormalizer.displayCode(for: "Phòng CHG505 (Cơ sở 2)") == "G505")
+        #expect(RoomCodeNormalizer.displayCode(for: "CHF100") == "F100")
+        #expect(RoomCodeNormalizer.displayCode(for: "Online") == "Online")
+        #expect(RoomCodeNormalizer.displayCode(for: "   ") == nil)
     }
 
     @Test func rejectsBlankAndPunctuationOnlyInputs() {

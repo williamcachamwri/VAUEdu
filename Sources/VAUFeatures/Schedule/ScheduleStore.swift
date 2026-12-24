@@ -539,7 +539,7 @@ public final class ScheduleStore {
                 id: "vau-reminder-\(entry.id)-\(normalizedLead)",
                 scheduleEntryID: entry.id,
                 subjectName: entry.subjectName,
-                roomCode: entry.roomCode,
+                roomCode: entry.displayRoomCode,
                 classStartDate: interval.start,
                 triggerDate: triggerDate,
                 leadMinutes: normalizedLead,

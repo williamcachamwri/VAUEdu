@@ -162,7 +162,9 @@ public struct ScheduleEndpoints: Sendable {
         let courseCode = JSONExtract.string(dict, keys: ["courseSectionCode", "courseCode", "maLopHocPhan", "maMonHoc"]) ?? ""
         let lmsID = JSONExtract.string(dict, keys: ["courseSectionId", "lmsCourseSectionId", "idnumber"]) ?? (courseCode.isEmpty ? nil : courseCode)
         let subjectName = JSONExtract.string(dict, keys: ["subjectName", "tenMonHoc", "courseName", "title"]) ?? courseCode
-        let roomCode = JSONExtract.string(dict, keys: ["roomCode", "roomName", "phongHoc", "room", "location"])
+        let roomCode = RoomCodeNormalizer.displayCode(
+            for: JSONExtract.string(dict, keys: ["roomCode", "roomName", "phongHoc", "room", "location"])
+        )
         let periodRange = parseLessonPeriodRange(from: dict)
 
         let id = JSONExtract.string(dict, keys: ["id", "scheduleId"])
@@ -236,7 +238,9 @@ public struct ScheduleEndpoints: Sendable {
             courseCode: courseCode,
             lmsCourseSectionID: courseCode.isEmpty ? nil : courseCode,
             subjectName: title,
-            roomCode: JSONExtract.string(dict, keys: ["location", "roomCode", "room", "phongThi"]),
+            roomCode: RoomCodeNormalizer.displayCode(
+                for: JSONExtract.string(dict, keys: ["location", "roomCode", "room", "phongThi"])
+            ),
             date: date,
             startPeriod: periodRange.lowerBound,
             endPeriod: periodRange.upperBound,
