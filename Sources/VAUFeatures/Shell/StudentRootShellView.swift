@@ -1,6 +1,7 @@
 import SwiftUI
 import VAUCore
 import VAUDesignSystem
+import VAUNetworking
 #if os(iOS)
 import WidgetKit
 #endif
@@ -22,6 +23,7 @@ public struct StudentRootShellView<
     @State private var showingLaunch: Bool
     @State private var homeStore: HomeStore
     @State private var scheduleStore: ScheduleStore
+    @State private var lastExamNotificationSyncAt: Date?
 
     private let sessionStore: AppSessionStore
     private let router: AppRouter
@@ -102,8 +104,11 @@ public struct StudentRootShellView<
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     republishLatestWidgetAgenda(forceReload: true)
-                    if sessionStore.sessionState.isAuthenticated, let lmsFeed {
-                        Task { _ = await lmsFeed.load(force: false) }
+                    if sessionStore.sessionState.isAuthenticated {
+                        if let lmsFeed {
+                            Task { _ = await lmsFeed.load(force: false) }
+                        }
+                        Task { await syncExamPortalNotificationsIfDue() }
                     }
                 }
             }
@@ -111,11 +116,22 @@ public struct StudentRootShellView<
                 if !state.isAuthenticated && state != .launching { updateWidget(nil) }
             }
             #endif
+            .onChange(of: router.pendingNotificationTarget, initial: true) { _, _ in
+                deliverPendingNotificationIfReady()
+            }
+            .onChange(of: showingLaunch) { _, _ in
+                deliverPendingNotificationIfReady()
+            }
             .onChange(of: sessionStore.sessionState.isAuthenticated) { wasAuthenticated, isAuthenticated in
-                if wasAuthenticated && !isAuthenticated {
+                if isAuthenticated {
+                    deliverPendingNotificationIfReady()
+                    Task { await syncExamPortalNotificationsIfDue() }
+                } else if wasAuthenticated {
                     router.resetAll()
                     homeStore.reset()
                     scheduleStore.reset()
+                    lastExamNotificationSyncAt = nil
+                    Task { await sessionStore.platformBridge.cancelAllExamPortalReminders() }
                 }
             }
             .sheet(
@@ -218,6 +234,57 @@ public struct StudentRootShellView<
         }
     }
     #endif
+
+    private func deliverPendingNotificationIfReady() {
+        guard !showingLaunch,
+              sessionStore.sessionState.isAuthenticated,
+              router.pendingNotificationTarget != nil
+        else { return }
+        router.consumePendingNotification(lmsFeed: lmsFeed)
+    }
+
+    private func syncExamPortalNotificationsIfDue() async {
+        guard sessionStore.sessionState.isAuthenticated else { return }
+        let now = Date()
+        if let last = lastExamNotificationSyncAt, now.timeIntervalSince(last) < 1200 {
+            return
+        }
+        let snapshot = await sessionStore.preferencesStore.loadSnapshot()
+        let enabled = snapshot.studyRemindersEnabled || snapshot.lmsDeadlineRemindersEnabled
+        guard enabled else { return }
+        lastExamNotificationSyncAt = now
+
+        let bridge = sessionStore.platformBridge
+        let endpoints = NativePortalEndpoints(
+            environment: sessionStore.environment,
+            cookieProvider: { scope, force in
+                try await bridge.acquirePortalCookieHeader(for: scope, forceRefresh: force)
+            }
+        )
+        guard let overview = try? await endpoints.fetchExamPortalOverview() else { return }
+
+        let scheduled = overview.buildUpcomingExamAndRegistrationReminders(
+            enabled: enabled,
+            leadMinutes: snapshot.reminderLeadMinutes,
+            now: now
+        )
+        try? await bridge.syncExamPortalReminders(scheduled)
+
+        let account = (sessionStore.currentIdentity?.studentCode ?? sessionStore.rememberedUsername ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !account.isEmpty {
+            let previous = await sessionStore.preferencesStore.loadKnownExamOpenPeriodIDs(forAccount: account)
+            let (alerts, updated) = overview.detectNewOpenExamRegistrationAlerts(
+                previousKnownIDs: previous,
+                enabled: enabled,
+                now: now
+            )
+            await sessionStore.preferencesStore.saveKnownExamOpenPeriodIDs(updated, forAccount: account)
+            if !alerts.isEmpty {
+                try? await bridge.postImmediateExamPortalNotifications(alerts)
+            }
+        }
+    }
 
     @ViewBuilder
     private var rootContent: some View {

@@ -10,6 +10,9 @@ public final class AppRouter {
     public var schedulePath: [AppRoute] = []
     public var personalPath: [AppRoute] = []
     public var presentedSheet: AppRoute?
+    public var pendingNotificationTarget: NotificationNavigationTarget?
+    public var requestedExamPortalTab: ExamPortalInitialTab?
+    public var requestedScheduleDate: Date?
 
     public init(selectedTab: AppTab = .home) {
         self.selectedTab = selectedTab
@@ -93,12 +96,60 @@ public final class AppRouter {
         presentedSheet = nil
     }
 
+    public func enqueueNotificationTarget(_ target: NotificationNavigationTarget) {
+        pendingNotificationTarget = target
+    }
+
+    public func consumePendingNotification(lmsFeed: LMSFeed? = nil) {
+        guard let target = pendingNotificationTarget else { return }
+        pendingNotificationTarget = nil
+        presentedSheet = nil
+
+        switch target {
+        case let .schedule(date):
+            requestedScheduleDate = date
+            setPath([], for: .schedule)
+            selectedTab = .schedule
+
+        case let .lms(courseIdentifier, preferTasksTab):
+            if courseIdentifier == nil {
+                lmsFeed?.requestedHubTab = preferTasksTab ? .tasks : nil
+                lmsFeed?.requestedTaskFilterRaw = preferTasksTab ? "pending" : nil
+            } else {
+                lmsFeed?.requestedHubTab = nil
+                lmsFeed?.requestedTaskFilterRaw = nil
+            }
+            selectedTab = .home
+            setPath([.webPortal(.lms(courseID: courseIdentifier))], for: .home)
+
+        case let .examPortal(tab):
+            requestedExamPortalTab = tab
+            selectedTab = .personal
+            setPath([.webPortal(.examPortal)], for: .personal)
+
+        case let .news(articleID):
+            selectedTab = .home
+            if let articleID, !articleID.isEmpty {
+                setPath([.newsDetail(articleID: articleID)], for: .home)
+            } else {
+                setPath([.news], for: .home)
+            }
+
+        case .tuition:
+            selectedTab = .home
+            setPath([.tuition], for: .home)
+        }
+    }
+
     public func resetAll() {
         homePath = []
         homeScoreSource = nil
         schedulePath = []
         personalPath = []
         presentedSheet = nil
+        pendingNotificationTarget = nil
+        requestedExamPortalTab = nil
+        requestedScheduleDate = nil
         selectedTab = .home
     }
 }

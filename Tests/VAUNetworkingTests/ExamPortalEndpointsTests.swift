@@ -271,4 +271,86 @@ struct ExamPortalEndpointsTests {
         )
         try await endpoints.cancelExamReviewRequest(id: "rev-1")
     }
+
+    @Test func buildsUpcomingExamRemindersAndDetectsNewOpenRegistrations() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 7 * 3600) ?? .gmt
+        let now = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 8, minute: 0)))
+
+        let upcomingReg = ExamRegistrationItem(
+            id: "reg-upcoming",
+            examPeriodName: "Thi cuối kỳ",
+            courseSectionCode: "010151100307",
+            courseSectionName: "Kiến trúc máy tính",
+            examDate: "2026-12-27",
+            examStartTime: "09:00:00",
+            examEndTime: "10:00:00",
+            examSessionStatus: "scheduled",
+            roomName: "E01",
+            computerName: "PC18"
+        )
+        let completedReg = ExamRegistrationItem(
+            id: "reg-done",
+            examPeriodName: "Thi giữa kỳ",
+            courseSectionCode: "010110000103",
+            courseSectionName: "Triết học",
+            examDate: "2026-12-28",
+            examStartTime: "09:00:00",
+            examSessionStatus: "completed"
+        )
+        let futureRegWindow = ExamAvailablePeriodItem(
+            courseSectionID: "cs-2",
+            courseSectionCode: "010151100416",
+            courseSectionName: "Lập trình cơ bản",
+            examPeriodID: "ep-future",
+            examPeriodName: "Đợt thi cuối kỳ HK2",
+            canExam: true,
+            isRegistered: false,
+            canRegister: false,
+            isLocked: false,
+            registrationStartDate: now.addingTimeInterval(6 * 3600),
+            registrationEndDate: now.addingTimeInterval(72 * 3600)
+        )
+        let openNowPeriod = ExamAvailablePeriodItem(
+            courseSectionID: "cs-1",
+            courseSectionCode: "010151100307",
+            courseSectionName: "Kiến trúc máy tính",
+            examPeriodID: "ep-open",
+            examPeriodName: "Đợt thi giữa kỳ HK2",
+            canExam: true,
+            isRegistered: false,
+            canRegister: true,
+            isLocked: false,
+            registrationEndDate: now.addingTimeInterval(48 * 3600)
+        )
+
+        let overview = ExamPortalOverview(
+            registrations: [upcomingReg, completedReg],
+            availablePeriods: [futureRegWindow, openNowPeriod]
+        )
+
+        let scheduled = overview.buildUpcomingExamAndRegistrationReminders(enabled: true, leadMinutes: 60, now: now)
+        #expect(scheduled.count == 3) // 1 registrationOpened + 2 upcomingExam (24h + 60m)
+        #expect(scheduled[0].kind == .registrationOpened)
+        #expect(scheduled[0].triggerDate == now.addingTimeInterval(6 * 3600))
+        #expect(scheduled[1].kind == .upcomingExam && scheduled[1].leadMinutes == 1440)
+        #expect(scheduled[2].kind == .upcomingExam && scheduled[2].leadMinutes == 60)
+        #expect(scheduled[2].roomName == "E01" && scheduled[2].computerName == "PC18")
+
+        // First sync seeds open IDs silently without spamming.
+        let (firstAlerts, seeded) = overview.detectNewOpenExamRegistrationAlerts(previousKnownIDs: nil, enabled: true, now: now)
+        #expect(firstAlerts.isEmpty)
+        #expect(seeded == Set([openNowPeriod.id]))
+
+        // Previously empty known set -> newly opened period fires immediate alert.
+        let (openedAlerts, updated) = overview.detectNewOpenExamRegistrationAlerts(previousKnownIDs: [], enabled: true, now: now)
+        #expect(openedAlerts.count == 1)
+        #expect(openedAlerts[0].kind == .newRegistrationOpen)
+        #expect(openedAlerts[0].courseSectionName == "Kiến trúc máy tính")
+        #expect(updated.contains(openNowPeriod.id))
+
+        // Repeat sync does not re-notify.
+        let (dupAlerts, _) = overview.detectNewOpenExamRegistrationAlerts(previousKnownIDs: updated, enabled: true, now: now)
+        #expect(dupAlerts.isEmpty)
+    }
 }

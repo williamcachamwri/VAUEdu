@@ -64,6 +64,7 @@ public actor UserPreferencesStore {
         static let readNewsIDs = "vau.pref.read_news_ids"
         static let lmsDeadlineReminders = "vau.pref.lms_deadline_reminders"
         static let knownLMSActivityPrefix = "vau.pref.known_lms_activities."
+        static let knownExamOpenPrefix = "vau.pref.known_exam_open_periods."
     }
 
     private static let logger = Logger(
@@ -252,6 +253,21 @@ public actor UserPreferencesStore {
     public func saveKnownLMSActivityIDs(_ ids: Set<String>, forUserID userID: Int) {
         guard userID > 0 else { return }
         defaults.set(Array(ids).sorted(), forKey: "\(Key.knownLMSActivityPrefix)\(userID)")
+    }
+
+    public func loadKnownExamOpenPeriodIDs(forAccount account: String) -> Set<String>? {
+        let trimmed = account.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return nil }
+        guard let stored = defaults.stringArray(forKey: "\(Key.knownExamOpenPrefix)\(trimmed)") else {
+            return nil
+        }
+        return Set(stored)
+    }
+
+    public func saveKnownExamOpenPeriodIDs(_ ids: Set<String>, forAccount account: String) {
+        let trimmed = account.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return }
+        defaults.set(Array(ids).sorted(), forKey: "\(Key.knownExamOpenPrefix)\(trimmed)")
     }
 
     public func clearReadNewsHistory() {

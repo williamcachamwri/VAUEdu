@@ -111,6 +111,18 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         await reminderScheduler.cancelAllLMSDeadlineReminders()
     }
 
+    func syncExamPortalReminders(_ reminders: [LocalExamPortalReminder]) async throws {
+        try await reminderScheduler.syncExamPortalReminders(reminders)
+    }
+
+    func postImmediateExamPortalNotifications(_ alerts: [LocalExamPortalReminder]) async throws {
+        try await reminderScheduler.postImmediateExamPortalNotifications(alerts)
+    }
+
+    func cancelAllExamPortalReminders() async {
+        await reminderScheduler.cancelAllExamPortalReminders()
+    }
+
     func openExternalURL(_ url: URL) async -> Bool {
         await openURLOnMain(url)
     }

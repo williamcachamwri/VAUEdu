@@ -1268,6 +1268,27 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         return s == "completed" || s == "finished" || s == "ended"
     }
 
+    /// Resolves `examDate` (`YYYY-MM-DD`) and `examStartTime` (`HH:mm[:ss]`) in Vietnam time (+07:00).
+    public func resolvedStartDate() -> Date? {
+        guard let rawDate = examDate, rawDate.count >= 10 else { return nil }
+        let dateParts = rawDate.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard dateParts.count == 3 else { return nil }
+
+        let timeParts = (examStartTime ?? "07:00").split(separator: ":").compactMap { Int($0) }
+        let hour = timeParts.first ?? 7
+        let minute = timeParts.count >= 2 ? timeParts[1] : 0
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 7 * 3600) ?? .gmt
+        return calendar.date(from: DateComponents(
+            year: dateParts[0],
+            month: dateParts[1],
+            day: dateParts[2],
+            hour: hour,
+            minute: minute
+        ))
+    }
+
     public init(
         id: String,
         examPeriodID: String? = nil,
@@ -1671,5 +1692,107 @@ public struct ExamPortalOverview: Codable, Hashable, Sendable {
         self.reviewRequests = reviewRequests
         self.academicYears = academicYears
         self.semesters = semesters
+    }
+
+    /// Builds local scheduled reminders for:
+    /// 1) Upcoming registered exams (24 hours before + user's `leadMinutes` before exam start)
+    /// 2) Future exam registration windows (`registrationStartDate > now`) that are about to open
+    public func buildUpcomingExamAndRegistrationReminders(
+        enabled: Bool,
+        leadMinutes: Int = 60,
+        now: Date = Date()
+    ) -> [LocalExamPortalReminder] {
+        guard enabled else { return [] }
+        let clampedLead = max(15, min(leadMinutes, 180))
+        var results: [LocalExamPortalReminder] = []
+        var seenIDs = Set<String>()
+
+        for reg in registrations where !reg.isCompletedSession {
+            guard let startDate = reg.resolvedStartDate(), startDate > now else { continue }
+            let leadSchedule: [(suffix: String, mins: Int)] = [
+                ("24h", 1440),
+                ("m\(clampedLead)", clampedLead),
+            ]
+            for entry in leadSchedule {
+                let fireDate = startDate.addingTimeInterval(-TimeInterval(entry.mins * 60))
+                guard fireDate > now else { continue }
+                let rid = "exam-\(reg.id).\(entry.suffix)"
+                guard seenIDs.insert(rid).inserted else { continue }
+                results.append(
+                    LocalExamPortalReminder(
+                        id: rid,
+                        kind: .upcomingExam,
+                        courseSectionName: reg.courseSectionName,
+                        examPeriodName: reg.examPeriodName,
+                        roomName: reg.roomName,
+                        computerName: reg.computerName,
+                        eventDate: startDate,
+                        triggerDate: fireDate,
+                        leadMinutes: entry.mins
+                    )
+                )
+            }
+        }
+
+        for period in availablePeriods {
+            guard !period.isRegistered, period.canExam, !period.isLocked,
+                  let regOpen = period.registrationStartDate,
+                  regOpen > now
+            else { continue }
+            let rid = "reg-open-\(period.id)"
+            guard seenIDs.insert(rid).inserted else { continue }
+            results.append(
+                LocalExamPortalReminder(
+                    id: rid,
+                    kind: .registrationOpened,
+                    courseSectionName: period.courseSectionName,
+                    examPeriodName: period.examPeriodName,
+                    eventDate: period.registrationEndDate ?? regOpen,
+                    triggerDate: regOpen,
+                    leadMinutes: 0
+                )
+            )
+        }
+
+        return results.sorted { $0.triggerDate < $1.triggerDate }
+    }
+
+    /// Detects newly opened exam registration periods (`canBookSlotNow == true`) compared against
+    /// previously seen open period IDs. Seeds silently on first-ever check (`previousKnownIDs == nil`)
+    /// so initial sign-in never spams; on any subsequent sync, newly open periods trigger immediate alerts.
+    public func detectNewOpenExamRegistrationAlerts(
+        previousKnownIDs: Set<String>?,
+        enabled: Bool,
+        now: Date = Date(),
+        maxAlerts: Int = 6
+    ) -> (alerts: [LocalExamPortalReminder], updatedKnownIDs: Set<String>) {
+        let openPeriods = availablePeriods.filter(\.canBookSlotNow)
+        let currentOpenIDs = Set(openPeriods.map(\.id))
+
+        guard let previousKnownIDs else {
+            return ([], currentOpenIDs)
+        }
+        let updatedKnown = previousKnownIDs.union(currentOpenIDs)
+        guard enabled else {
+            return ([], updatedKnown)
+        }
+
+        let newlyOpened = openPeriods.filter { !previousKnownIDs.contains($0.id) }
+        guard !newlyOpened.isEmpty else {
+            return ([], updatedKnown)
+        }
+
+        let alerts = newlyOpened.prefix(maxAlerts).map { period in
+            LocalExamPortalReminder(
+                id: "exam-open-now-\(period.id)",
+                kind: .newRegistrationOpen,
+                courseSectionName: period.courseSectionName,
+                examPeriodName: period.examPeriodName,
+                eventDate: period.registrationEndDate ?? now,
+                triggerDate: now,
+                leadMinutes: 0
+            )
+        }
+        return (alerts, updatedKnown)
     }
 }

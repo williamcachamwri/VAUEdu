@@ -3,6 +3,7 @@ import SwiftUI
 import VAUCore
 import VAUDesignSystem
 import VAUNetworking
+import VAUStorage
 
 enum ExamPortalTab: String, CaseIterable, Hashable {
     case schedule
@@ -42,6 +43,9 @@ final class ExamPortalStore {
     }
 
     private let endpoints: NativePortalEndpoints
+    private let preferencesStore: UserPreferencesStore?
+    private let platformBridge: (any PlatformBridge)?
+    private let accountKey: String?
 
     private(set) var state: LoadState = .idle
     private(set) var overview = ExamPortalOverview()
@@ -53,8 +57,18 @@ final class ExamPortalStore {
     var scheduleStatusFilter: ExamScheduleStatusFilter = .all
     var searchQuery: String = ""
 
-    init(endpoints: NativePortalEndpoints) {
+    init(
+        endpoints: NativePortalEndpoints,
+        initialTab: ExamPortalTab = .schedule,
+        preferencesStore: UserPreferencesStore? = nil,
+        platformBridge: (any PlatformBridge)? = nil,
+        accountKey: String? = nil
+    ) {
         self.endpoints = endpoints
+        self.selectedTab = initialTab
+        self.preferencesStore = preferencesStore
+        self.platformBridge = platformBridge
+        self.accountKey = accountKey
     }
 
     var openBookablePeriods: [ExamAvailablePeriodItem] {
@@ -154,9 +168,35 @@ final class ExamPortalStore {
                 semesterID: selectedSemesterID
             )
             state = .loaded
+            await syncExamNotifications(for: overview)
         } catch {
             if state != .loaded {
                 state = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    private func syncExamNotifications(for data: ExamPortalOverview, now: Date = Date()) async {
+        guard let platformBridge else { return }
+        let snapshot = await preferencesStore?.loadSnapshot() ?? UserPreferencesSnapshot()
+        let enabled = snapshot.studyRemindersEnabled || snapshot.lmsDeadlineRemindersEnabled
+        let scheduled = data.buildUpcomingExamAndRegistrationReminders(
+            enabled: enabled,
+            leadMinutes: snapshot.reminderLeadMinutes,
+            now: now
+        )
+        try? await platformBridge.syncExamPortalReminders(scheduled)
+
+        if let preferencesStore, let accountKey, !accountKey.isEmpty {
+            let previous = await preferencesStore.loadKnownExamOpenPeriodIDs(forAccount: accountKey)
+            let (alerts, updated) = data.detectNewOpenExamRegistrationAlerts(
+                previousKnownIDs: previous,
+                enabled: enabled,
+                now: now
+            )
+            await preferencesStore.saveKnownExamOpenPeriodIDs(updated, forAccount: accountKey)
+            if !alerts.isEmpty {
+                try? await platformBridge.postImmediateExamPortalNotifications(alerts)
             }
         }
     }
@@ -225,6 +265,7 @@ public struct ExamPortalView: View {
     private let environment: AppEnvironment
     private let platformBridge: any PlatformBridge
     private let language: AppLanguage
+    private let router: AppRouter?
     private let onFocusRoom: ((String) -> Void)?
 
     @State private var hasAppeared = false
@@ -240,6 +281,10 @@ public struct ExamPortalView: View {
         environment: AppEnvironment,
         platformBridge: any PlatformBridge,
         language: AppLanguage = .vi,
+        initialTab: ExamPortalInitialTab? = nil,
+        router: AppRouter? = nil,
+        preferencesStore: UserPreferencesStore? = nil,
+        accountKey: String? = nil,
         onFocusRoom: ((String) -> Void)? = nil
     ) {
         let endpoints = NativePortalEndpoints(
@@ -248,10 +293,24 @@ public struct ExamPortalView: View {
                 try await platformBridge.acquirePortalCookieHeader(for: scope, forceRefresh: force)
             }
         )
-        self._store = State(initialValue: ExamPortalStore(endpoints: endpoints))
+        let startTab: ExamPortalTab = switch initialTab ?? router?.requestedExamPortalTab {
+        case .register: .register
+        case .results: .results
+        case .schedule, .none: .schedule
+        }
+        self._store = State(
+            initialValue: ExamPortalStore(
+                endpoints: endpoints,
+                initialTab: startTab,
+                preferencesStore: preferencesStore,
+                platformBridge: platformBridge,
+                accountKey: accountKey
+            )
+        )
         self.environment = environment
         self.platformBridge = platformBridge
         self.language = language
+        self.router = router
         self.onFocusRoom = onFocusRoom
     }
 
@@ -333,8 +392,17 @@ public struct ExamPortalView: View {
             await store.load(force: true)
         }
         .task {
+            if let requested = router?.requestedExamPortalTab {
+                applyRequestedTab(requested)
+                router?.requestedExamPortalTab = nil
+            }
             await store.load()
             hasAppeared = true
+        }
+        .onChange(of: router?.requestedExamPortalTab) { _, next in
+            guard let next else { return }
+            applyRequestedTab(next)
+            router?.requestedExamPortalTab = nil
         }
         .sheet(item: $selectedCourseGroup) { course in
             ExamCoursePeriodsSheet(
@@ -1043,6 +1111,14 @@ public struct ExamPortalView: View {
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
+    }
+
+    private func applyRequestedTab(_ tab: ExamPortalInitialTab) {
+        switch tab {
+        case .schedule: store.selectedTab = .schedule
+        case .register: store.selectedTab = .register
+        case .results: store.selectedTab = .results
+        }
     }
 
     private func dropdownCard(

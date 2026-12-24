@@ -306,6 +306,9 @@ public struct StudentAppRootView<
                     environment: sessionStore.environment,
                     platformBridge: sessionStore.platformBridge,
                     language: sessionStore.language,
+                    router: router,
+                    preferencesStore: sessionStore.preferencesStore,
+                    accountKey: sessionStore.currentIdentity?.studentCode ?? sessionStore.rememberedUsername,
                     onFocusRoom: { room in
                         router.openRoute(.campusMap(focusRoom: room))
                     }

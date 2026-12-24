@@ -189,8 +189,8 @@ public struct ReminderSettingsView: View {
 
                                 Text(
                                     isVI
-                                        ? "Thông báo cục bộ trước mỗi buổi học và lịch thi."
-                                        : "Receive local alerts before each class or exam."
+                                        ? "Thông báo trước buổi học, lịch thi sắp tới (kèm phòng & số máy) và khi Cổng thi mở đăng ký ca thi mới."
+                                        : "Alerts before classes, upcoming exams (with room & seat), and when new exam registration windows open."
                                 )
                                 .vauTextStyle(.footnote)
                                 .foregroundStyle(palette.secondaryInk)

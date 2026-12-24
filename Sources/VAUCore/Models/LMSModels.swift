@@ -1423,6 +1423,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
     public let deadlineID: String
     public let title: String
     public let courseTitle: String
+    public let courseIdentifier: String?
     public let kind: LMSDeadlineKind
     public let eventKind: LMSReminderEventKind
     public let dueDate: Date
@@ -1434,6 +1435,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         deadlineID: String,
         title: String,
         courseTitle: String,
+        courseIdentifier: String? = nil,
         kind: LMSDeadlineKind,
         eventKind: LMSReminderEventKind = .deadline,
         dueDate: Date,
@@ -1444,6 +1446,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         self.deadlineID = deadlineID
         self.title = title
         self.courseTitle = courseTitle
+        self.courseIdentifier = courseIdentifier
         self.kind = kind
         self.eventKind = eventKind
         self.dueDate = dueDate
@@ -1452,7 +1455,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, deadlineID, title, courseTitle, kind, eventKind, dueDate, triggerDate, leadMinutes
+        case id, deadlineID, title, courseTitle, courseIdentifier, kind, eventKind, dueDate, triggerDate, leadMinutes
     }
 
     public init(from decoder: Decoder) throws {
@@ -1461,6 +1464,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         self.deadlineID = try c.decode(String.self, forKey: .deadlineID)
         self.title = try c.decode(String.self, forKey: .title)
         self.courseTitle = try c.decode(String.self, forKey: .courseTitle)
+        self.courseIdentifier = try c.decodeIfPresent(String.self, forKey: .courseIdentifier)
         self.kind = try c.decode(LMSDeadlineKind.self, forKey: .kind)
         self.eventKind = try c.decodeIfPresent(LMSReminderEventKind.self, forKey: .eventKind) ?? .deadline
         self.dueDate = try c.decode(Date.self, forKey: .dueDate)
@@ -1481,6 +1485,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         var results: [LocalLMSDeadlineReminder] = []
         for item in deadlines {
             guard !item.isCompleted, item.kind != .attendance else { continue }
+            let courseRef = item.courseCode ?? item.courseID.map(String.init)
             for lead in normalizedLeads {
                 let fireDate = item.dueDate.addingTimeInterval(-TimeInterval(lead * 60))
                 guard fireDate > now else { continue }
@@ -1490,6 +1495,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
                         deadlineID: item.id,
                         title: item.title,
                         courseTitle: item.courseName,
+                        courseIdentifier: courseRef,
                         kind: item.kind,
                         dueDate: item.dueDate,
                         triggerDate: fireDate,
@@ -1509,6 +1515,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
         var results: [LocalLMSDeadlineReminder] = []
         for item in deadlines {
             guard !item.isCompleted, let cfg = configs[item.id], !cfg.isEmpty else { continue }
+            let courseRef = item.courseCode ?? item.courseID.map(String.init)
             for lead in cfg.leadMinutesList {
                 let fireDate = item.dueDate.addingTimeInterval(-TimeInterval(lead * 60))
                 guard fireDate > now else { continue }
@@ -1518,6 +1525,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
                         deadlineID: item.id,
                         title: item.title,
                         courseTitle: item.courseName,
+                        courseIdentifier: courseRef,
                         kind: item.kind,
                         dueDate: item.dueDate,
                         triggerDate: fireDate,
@@ -1535,6 +1543,7 @@ public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendabl
                         deadlineID: item.id,
                         title: item.title,
                         courseTitle: item.courseName,
+                        courseIdentifier: courseRef,
                         kind: item.kind,
                         dueDate: item.dueDate,
                         triggerDate: customDate,
@@ -1894,13 +1903,16 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
                   openDate > now
             else { continue }
             if let due = assign.dueDate, openDate >= due { continue }
-            let courseName = courseByID[assign.courseID]?.cleanTitle ?? assign.courseName
+            let course = courseByID[assign.courseID]
+            let courseName = course?.cleanTitle ?? assign.courseName
+            let courseRef = course?.courseCode ?? "\(assign.courseID)"
             results.append(
                 LocalLMSDeadlineReminder(
                     id: "\(assign.deadlineID).open",
                     deadlineID: assign.deadlineID,
                     title: assign.name,
                     courseTitle: courseName,
+                    courseIdentifier: courseRef,
                     kind: .assignment,
                     eventKind: .opened,
                     dueDate: assign.dueDate ?? openDate,
@@ -1916,13 +1928,16 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
                   openDate > now
             else { continue }
             if let close = quiz.timeClose, openDate >= close { continue }
-            let courseName = courseByID[quiz.courseID]?.cleanTitle ?? quiz.courseName
+            let course = courseByID[quiz.courseID]
+            let courseName = course?.cleanTitle ?? quiz.courseName
+            let courseRef = course?.courseCode ?? "\(quiz.courseID)"
             results.append(
                 LocalLMSDeadlineReminder(
                     id: "quiz-\(quiz.id).open",
                     deadlineID: "quiz-\(quiz.id)",
                     title: quiz.name,
                     courseTitle: courseName,
+                    courseIdentifier: courseRef,
                     kind: .quiz,
                     eventKind: .opened,
                     dueDate: quiz.timeClose ?? openDate,
@@ -1968,7 +1983,9 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         for assign in assignments where addedIDs.contains(assign.deadlineID) {
             guard !assign.isSubmitted else { continue }
             if let due = assign.dueDate, due < now, !assign.canStillSubmitLate(at: now) { continue }
-            let courseName = courseByID[assign.courseID]?.cleanTitle ?? assign.courseName
+            let course = courseByID[assign.courseID]
+            let courseName = course?.cleanTitle ?? assign.courseName
+            let courseRef = course?.courseCode ?? "\(assign.courseID)"
             let targetDate = assign.allowSubmissionsFromDate.flatMap { $0 > now ? $0 : nil }
                 ?? assign.dueDate
                 ?? now
@@ -1978,6 +1995,7 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
                     deadlineID: assign.deadlineID,
                     title: assign.name,
                     courseTitle: courseName,
+                    courseIdentifier: courseRef,
                     kind: .assignment,
                     eventKind: .newlyPosted,
                     dueDate: assign.dueDate ?? targetDate,
@@ -1990,7 +2008,9 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         for quiz in quizzes where addedIDs.contains("quiz-\(quiz.id)") {
             guard !quiz.isFinished else { continue }
             if let close = quiz.timeClose, close < now { continue }
-            let courseName = courseByID[quiz.courseID]?.cleanTitle ?? quiz.courseName
+            let course = courseByID[quiz.courseID]
+            let courseName = course?.cleanTitle ?? quiz.courseName
+            let courseRef = course?.courseCode ?? "\(quiz.courseID)"
             let targetDate = quiz.timeOpen.flatMap { $0 > now ? $0 : nil }
                 ?? quiz.timeClose
                 ?? now
@@ -2000,6 +2020,7 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
                     deadlineID: "quiz-\(quiz.id)",
                     title: quiz.name,
                     courseTitle: courseName,
+                    courseIdentifier: courseRef,
                     kind: .quiz,
                     eventKind: .newlyPosted,
                     dueDate: quiz.timeClose ?? targetDate,

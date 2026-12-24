@@ -97,4 +97,38 @@ struct StudentAppRootWiringTests {
         #expect(router.selectedTab == .personal)
         #expect(router.personalPath.count == 3)
     }
+
+    @Test func routerRoutesEveryNotificationTargetToExactDestination() {
+        let router = AppRouter()
+        let classDate = Date(timeIntervalSince1970: 1_800_000_000)
+
+        router.enqueueNotificationTarget(.schedule(date: classDate))
+        router.consumePendingNotification()
+        #expect(router.selectedTab == .schedule)
+        #expect(router.schedulePath.isEmpty)
+        #expect(router.requestedScheduleDate == classDate)
+        #expect(router.pendingNotificationTarget == nil)
+
+        router.enqueueNotificationTarget(.lms(courseIdentifier: "010151100307", preferTasksTab: false))
+        router.consumePendingNotification()
+        #expect(router.selectedTab == .home)
+        #expect(router.homePath == [.webPortal(.lms(courseID: "010151100307"))])
+
+        router.enqueueNotificationTarget(.examPortal(tab: .register))
+        router.consumePendingNotification()
+        #expect(router.selectedTab == .personal)
+        #expect(router.personalPath == [.webPortal(.examPortal)])
+        #expect(router.requestedExamPortalTab == .register)
+
+        router.enqueueNotificationTarget(.examPortal(tab: .schedule))
+        router.consumePendingNotification()
+        #expect(router.selectedTab == .personal)
+        #expect(router.personalPath == [.webPortal(.examPortal)])
+        #expect(router.requestedExamPortalTab == .schedule)
+
+        router.enqueueNotificationTarget(.news(articleID: "n-12"))
+        router.consumePendingNotification()
+        #expect(router.selectedTab == .home)
+        #expect(router.homePath == [.newsDetail(articleID: "n-12")])
+    }
 }

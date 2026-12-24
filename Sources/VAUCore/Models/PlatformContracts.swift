@@ -300,6 +300,152 @@ public extension StudentDataRepository {
     }
 }
 
+public enum ExamPortalInitialTab: String, Codable, Hashable, Sendable {
+    case schedule
+    case register
+    case results
+}
+
+public enum ExamPortalReminderKind: String, Codable, Hashable, Sendable {
+    case upcomingExam
+    case registrationOpened
+    case newRegistrationOpen
+}
+
+public struct LocalExamPortalReminder: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
+    public let kind: ExamPortalReminderKind
+    public let courseSectionName: String
+    public let examPeriodName: String
+    public let roomName: String?
+    public let computerName: String?
+    public let eventDate: Date
+    public let triggerDate: Date
+    public let leadMinutes: Int
+
+    public init(
+        id: String,
+        kind: ExamPortalReminderKind,
+        courseSectionName: String,
+        examPeriodName: String,
+        roomName: String? = nil,
+        computerName: String? = nil,
+        eventDate: Date,
+        triggerDate: Date,
+        leadMinutes: Int = 0
+    ) {
+        self.id = id
+        self.kind = kind
+        self.courseSectionName = courseSectionName
+        self.examPeriodName = examPeriodName
+        self.roomName = roomName
+        self.computerName = computerName
+        self.eventDate = eventDate
+        self.triggerDate = triggerDate
+        self.leadMinutes = leadMinutes
+    }
+}
+
+/// Typed deep-link target stored in `UNNotificationContent.userInfo` so tapping ANY local
+/// notification routes directly to its matching screen, tab, date, or course.
+public enum NotificationNavigationTarget: Codable, Hashable, Sendable {
+    case schedule(date: Date?)
+    case lms(courseIdentifier: String?, preferTasksTab: Bool)
+    case examPortal(tab: ExamPortalInitialTab)
+    case news(articleID: String?)
+    case tuition
+
+    public enum Key {
+        public static let kind = "vau_nav_kind"
+        public static let dateTimestamp = "vau_nav_date_ts"
+        public static let courseIdentifier = "vau_nav_course_id"
+        public static let lmsTasksTab = "vau_nav_lms_tasks"
+        public static let examTab = "vau_nav_exam_tab"
+        public static let articleID = "vau_nav_article_id"
+    }
+
+    public func userInfoDictionary() -> [String: Any] {
+        switch self {
+        case let .schedule(date):
+            var dict: [String: Any] = [Key.kind: "schedule"]
+            if let date {
+                dict[Key.dateTimestamp] = date.timeIntervalSince1970
+            }
+            return dict
+        case let .lms(courseIdentifier, preferTasksTab):
+            var dict: [String: Any] = [
+                Key.kind: "lms",
+                Key.lmsTasksTab: preferTasksTab,
+            ]
+            if let courseIdentifier, !courseIdentifier.isEmpty {
+                dict[Key.courseIdentifier] = courseIdentifier
+            }
+            return dict
+        case let .examPortal(tab):
+            return [
+                Key.kind: "exam_portal",
+                Key.examTab: tab.rawValue,
+            ]
+        case let .news(articleID):
+            var dict: [String: Any] = [Key.kind: "news"]
+            if let articleID, !articleID.isEmpty {
+                dict[Key.articleID] = articleID
+            }
+            return dict
+        case .tuition:
+            return [Key.kind: "tuition"]
+        }
+    }
+
+    public init?(userInfo: [AnyHashable: Any]) {
+        if let kind = userInfo[Key.kind] as? String {
+            switch kind {
+            case "schedule":
+                let date = (userInfo[Key.dateTimestamp] as? Double).map(Date.init(timeIntervalSince1970:))
+                self = .schedule(date: date)
+                return
+            case "lms":
+                let courseID = (userInfo[Key.courseIdentifier] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let preferTasks = userInfo[Key.lmsTasksTab] as? Bool ?? true
+                self = .lms(courseIdentifier: (courseID?.isEmpty == false) ? courseID : nil, preferTasksTab: preferTasks)
+                return
+            case "exam_portal":
+                let tab = (userInfo[Key.examTab] as? String).flatMap(ExamPortalInitialTab.init(rawValue:)) ?? .schedule
+                self = .examPortal(tab: tab)
+                return
+            case "news":
+                let articleID = (userInfo[Key.articleID] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                self = .news(articleID: (articleID?.isEmpty == false) ? articleID : nil)
+                return
+            case "tuition":
+                self = .tuition
+                return
+            default:
+                break
+            }
+        }
+
+        // Backward-compatible fallback for notifications scheduled before vau_nav_kind existed.
+        if userInfo["lms_deadline_id"] != nil {
+            let courseID = (userInfo[Key.courseIdentifier] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            self = .lms(courseIdentifier: (courseID?.isEmpty == false) ? courseID : nil, preferTasksTab: true)
+            return
+        }
+        if let classTS = userInfo["class_start_timestamp"] as? Double {
+            self = .schedule(date: Date(timeIntervalSince1970: classTS))
+            return
+        }
+        if userInfo["schedule_entry_id"] != nil {
+            self = .schedule(date: nil)
+            return
+        }
+        return nil
+    }
+}
+
 public protocol PlatformBridge: Sendable {
     func performSilentOIDCLogin(
         transaction: OIDCAuthorizationTransaction,
@@ -321,6 +467,10 @@ public protocol PlatformBridge: Sendable {
     func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws
     func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder]
     func cancelAllLMSDeadlineReminders() async
+
+    func syncExamPortalReminders(_ reminders: [LocalExamPortalReminder]) async throws
+    func postImmediateExamPortalNotifications(_ alerts: [LocalExamPortalReminder]) async throws
+    func cancelAllExamPortalReminders() async
 
     func openExternalURL(_ url: URL) async -> Bool
     func openAppleMapsDirections(
@@ -356,6 +506,9 @@ public extension PlatformBridge {
     func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws {}
     func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder] { [] }
     func cancelAllLMSDeadlineReminders() async {}
+    func syncExamPortalReminders(_ reminders: [LocalExamPortalReminder]) async throws {}
+    func postImmediateExamPortalNotifications(_ alerts: [LocalExamPortalReminder]) async throws {}
+    func cancelAllExamPortalReminders() async {}
     func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String? { nil }
     func warmLibraryWebSession() async {}
     func clearLibraryWebSession() async {}

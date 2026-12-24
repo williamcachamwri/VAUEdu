@@ -11,8 +11,13 @@ nonisolated struct StudyReminderScheduler: Sendable {
     private static let identifierPrefix = "vau.study.reminder."
     private static let lmsIdentifierPrefix = "vau.lms.deadline."
     private static let lmsImmediateIdentifierPrefix = "vau.lms.new."
-    private static let maxScheduledCount = 44
-    private static let maxLMSScheduledCount = 20
+    private static let examIdentifierPrefix = "vau.exam.upcoming."
+    private static let examImmediateIdentifierPrefix = "vau.exam.open_reg."
+
+    // Strictly stay within iOS's 64 pending local notification limit: 34 + 18 + 12 = 64.
+    private static let maxScheduledCount = 34
+    private static let maxLMSScheduledCount = 18
+    private static let maxExamScheduledCount = 12
 
     private enum PayloadKey {
         static let reminderID = "reminder_id"
@@ -30,22 +35,11 @@ nonisolated struct StudyReminderScheduler: Sendable {
         static let lmsDueTimestamp = "lms_due_timestamp"
     }
 
+    // MARK: - Study & Schedule Exam Reminders
+
     func syncReminders(_ reminders: [LocalStudyReminder]) async throws {
         let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-
-        let authorized: Bool
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
-            authorized = true
-        case .notDetermined:
-            authorized = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        case .denied:
-            authorized = false
-        @unknown default:
-            authorized = false
-        }
-
+        let authorized = try await requestAuthorizationIfNeeded(center: center)
         await cancelAllReminders()
         guard authorized else {
             Self.logger.notice("Skipping study reminder scheduling because notification permission was not granted")
@@ -109,31 +103,14 @@ nonisolated struct StudyReminderScheduler: Sendable {
     }
 
     func cancelAllReminders() async {
-        let center = UNUserNotificationCenter.current()
-        let requests = await center.pendingNotificationRequests()
-        let ownedIDs = requests
-            .map(\.identifier)
-            .filter { $0.hasPrefix(Self.identifierPrefix) }
-        guard !ownedIDs.isEmpty else { return }
-        center.removePendingNotificationRequests(withIdentifiers: ownedIDs)
+        await removePending(withPrefix: Self.identifierPrefix)
     }
+
+    // MARK: - LMS Deadline, Open-Time & Newly-Posted Notifications
 
     func syncLMSDeadlineReminders(_ reminders: [LocalLMSDeadlineReminder]) async throws {
         let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-
-        let authorized: Bool
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
-            authorized = true
-        case .notDetermined:
-            authorized = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        case .denied:
-            authorized = false
-        @unknown default:
-            authorized = false
-        }
-
+        let authorized = try await requestAuthorizationIfNeeded(center: center)
         await cancelAllLMSDeadlineReminders()
         guard authorized else {
             Self.logger.notice("Skipping LMS deadline reminder scheduling because notification permission was not granted")
@@ -185,17 +162,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
             }
 
             content.sound = .default
-            content.userInfo = [
-                PayloadKey.reminderID: reminder.id,
-                PayloadKey.lmsDeadlineID: reminder.deadlineID,
-                PayloadKey.subjectName: reminder.title,
-                PayloadKey.lmsCourseTitle: reminder.courseTitle,
-                PayloadKey.lmsKind: reminder.kind.rawValue,
-                PayloadKey.lmsEventKind: reminder.eventKind.rawValue,
-                PayloadKey.lmsDueTimestamp: reminder.dueDate.timeIntervalSince1970,
-                PayloadKey.triggerTimestamp: reminder.triggerDate.timeIntervalSince1970,
-                PayloadKey.leadMinutes: reminder.leadMinutes,
-            ]
+            content.userInfo = makeLMSUserInfo(for: reminder)
 
             let triggerComponents = calendar.dateComponents(
                 [.year, .month, .day, .hour, .minute, .second],
@@ -219,20 +186,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
     func postImmediateLMSNotifications(_ alerts: [LocalLMSDeadlineReminder]) async throws {
         guard !alerts.isEmpty else { return }
         let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-
-        let authorized: Bool
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
-            authorized = true
-        case .notDetermined:
-            authorized = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        case .denied:
-            authorized = false
-        @unknown default:
-            authorized = false
-        }
-        guard authorized else { return }
+        guard try await requestAuthorizationIfNeeded(center: center) else { return }
 
         let dateFormatter = DateFormatter()
         dateFormatter.locale = Locale(identifier: "vi_VN")
@@ -246,7 +200,6 @@ nonisolated struct StudyReminderScheduler: Sendable {
             content.subtitle = alert.courseTitle
 
             if alert.leadMinutes > 0 {
-                // Newly posted but opens in the future (`triggerDate` holds open time)
                 content.body = "\(alert.title) · Mở lúc \(dateFormatter.string(from: alert.triggerDate))"
             } else if alert.dueDate > Date() {
                 content.body = "\(alert.title) · Hạn \(dateFormatter.string(from: alert.dueDate))"
@@ -255,17 +208,7 @@ nonisolated struct StudyReminderScheduler: Sendable {
             }
 
             content.sound = .default
-            content.userInfo = [
-                PayloadKey.reminderID: alert.id,
-                PayloadKey.lmsDeadlineID: alert.deadlineID,
-                PayloadKey.subjectName: alert.title,
-                PayloadKey.lmsCourseTitle: alert.courseTitle,
-                PayloadKey.lmsKind: alert.kind.rawValue,
-                PayloadKey.lmsEventKind: alert.eventKind.rawValue,
-                PayloadKey.lmsDueTimestamp: alert.dueDate.timeIntervalSince1970,
-                PayloadKey.triggerTimestamp: alert.triggerDate.timeIntervalSince1970,
-                PayloadKey.leadMinutes: alert.leadMinutes,
-            ]
+            content.userInfo = makeLMSUserInfo(for: alert)
 
             let trigger = UNTimeIntervalNotificationTrigger(
                 timeInterval: TimeInterval(max(1, 1 + index)),
@@ -297,12 +240,14 @@ nonisolated struct StudyReminderScheduler: Sendable {
             else { return nil }
             let kind = (info[PayloadKey.lmsKind] as? String).flatMap(LMSDeadlineKind.init(rawValue:)) ?? .assignment
             let eventKind = (info[PayloadKey.lmsEventKind] as? String).flatMap(LMSReminderEventKind.init(rawValue:)) ?? .deadline
+            let courseIdentifier = info[NotificationNavigationTarget.Key.courseIdentifier] as? String
             let lead = info[PayloadKey.leadMinutes] as? Int ?? 30
             return LocalLMSDeadlineReminder(
                 id: id,
                 deadlineID: deadlineID,
                 title: title,
                 courseTitle: courseTitle,
+                courseIdentifier: courseIdentifier,
                 kind: kind,
                 eventKind: eventKind,
                 dueDate: Date(timeIntervalSince1970: dueTS),
@@ -313,28 +258,179 @@ nonisolated struct StudyReminderScheduler: Sendable {
     }
 
     func cancelAllLMSDeadlineReminders() async {
+        await removePending(withPrefix: Self.lmsIdentifierPrefix)
+    }
+
+    // MARK: - Exam Portal (Upcoming Exams & Open Registration Alerts)
+
+    func syncExamPortalReminders(_ reminders: [LocalExamPortalReminder]) async throws {
+        let center = UNUserNotificationCenter.current()
+        let authorized = try await requestAuthorizationIfNeeded(center: center)
+        await cancelAllExamPortalReminders()
+        guard authorized else { return }
+
+        let now = Date()
+        let calendar = Calendar.current
+        let clockFormatter = DateFormatter()
+        clockFormatter.locale = Locale(identifier: "vi_VN")
+        clockFormatter.dateFormat = "HH:mm dd/MM"
+
+        let upcoming = reminders
+            .filter { $0.triggerDate > now }
+            .sorted { $0.triggerDate < $1.triggerDate }
+            .prefix(Self.maxExamScheduledCount)
+
+        for reminder in upcoming {
+            let content = UNMutableNotificationContent()
+            let navTab: ExamPortalInitialTab
+
+            switch reminder.kind {
+            case .upcomingExam:
+                navTab = .schedule
+                content.title = reminder.leadMinutes >= 1440
+                    ? "Ngày mai có lịch thi VAU"
+                    : "Sắp đến giờ thi VAU"
+                content.subtitle = reminder.courseSectionName
+                var parts: [String] = []
+                if let room = reminder.roomName, !room.isEmpty {
+                    parts.append("Phòng \(room)")
+                }
+                if let pc = reminder.computerName, !pc.isEmpty {
+                    parts.append("Máy \(pc)")
+                }
+                parts.append(clockFormatter.string(from: reminder.eventDate))
+                content.body = parts.joined(separator: " · ")
+
+            case .registrationOpened, .newRegistrationOpen:
+                navTab = .register
+                content.title = "Cổng đăng ký ca thi đã mở"
+                content.subtitle = reminder.courseSectionName
+                let closeNote = reminder.eventDate > reminder.triggerDate
+                    ? " · Hạn ĐK \(clockFormatter.string(from: reminder.eventDate))"
+                    : ""
+                content.body = "\(reminder.examPeriodName) đã mở chọn khung giờ\(closeNote)"
+            }
+
+            content.sound = .default
+            content.userInfo = NotificationNavigationTarget.examPortal(tab: navTab).userInfoDictionary()
+
+            let triggerComponents = calendar.dateComponents(
+                [.year, .month, .day, .hour, .minute, .second],
+                from: reminder.triggerDate
+            )
+            let trigger = UNCalendarNotificationTrigger(
+                dateMatching: triggerComponents,
+                repeats: false
+            )
+            let request = UNNotificationRequest(
+                identifier: "\(Self.examIdentifierPrefix)\(reminder.id)",
+                content: content,
+                trigger: trigger
+            )
+            try await center.add(request)
+        }
+
+        Self.logger.info("Scheduled \(upcoming.count, privacy: .public) Exam Portal reminders")
+    }
+
+    func postImmediateExamPortalNotifications(_ alerts: [LocalExamPortalReminder]) async throws {
+        guard !alerts.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        guard try await requestAuthorizationIfNeeded(center: center) else { return }
+
+        let clockFormatter = DateFormatter()
+        clockFormatter.locale = Locale(identifier: "vi_VN")
+        clockFormatter.dateFormat = "HH:mm dd/MM"
+
+        for (index, alert) in alerts.prefix(6).enumerated() {
+            let content = UNMutableNotificationContent()
+            content.title = "Mở đăng ký ca thi mới"
+            content.subtitle = alert.courseSectionName
+            let closeSuffix = alert.eventDate > Date()
+                ? " · Hạn ĐK \(clockFormatter.string(from: alert.eventDate))"
+                : ""
+            content.body = "\(alert.examPeriodName) · Chạm để chọn ngày & khung giờ thi\(closeSuffix)"
+            content.sound = .default
+            content.userInfo = NotificationNavigationTarget.examPortal(tab: .register).userInfoDictionary()
+
+            let trigger = UNTimeIntervalNotificationTrigger(
+                timeInterval: TimeInterval(max(1, 1 + index)),
+                repeats: false
+            )
+            let request = UNNotificationRequest(
+                identifier: "\(Self.examImmediateIdentifierPrefix)\(alert.id)",
+                content: content,
+                trigger: trigger
+            )
+            try await center.add(request)
+        }
+
+        Self.logger.info("Posted \(min(alerts.count, 6), privacy: .public) immediate Exam Portal open-registration notifications")
+    }
+
+    func cancelAllExamPortalReminders() async {
+        await removePending(withPrefix: Self.examIdentifierPrefix)
+    }
+
+    // MARK: - Helpers
+
+    private func requestAuthorizationIfNeeded(center: UNUserNotificationCenter) async throws -> Bool {
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .notDetermined:
+            return try await center.requestAuthorization(options: [.alert, .sound, .badge])
+        case .denied:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    private func removePending(withPrefix prefix: String) async {
         let center = UNUserNotificationCenter.current()
         let requests = await center.pendingNotificationRequests()
         let ownedIDs = requests
             .map(\.identifier)
-            .filter { $0.hasPrefix(Self.lmsIdentifierPrefix) }
+            .filter { $0.hasPrefix(prefix) }
         guard !ownedIDs.isEmpty else { return }
         center.removePendingNotificationRequests(withIdentifiers: ownedIDs)
     }
 
     private func makeUserInfo(for reminder: LocalStudyReminder) -> [AnyHashable: Any] {
-        var info: [AnyHashable: Any] = [
-            PayloadKey.reminderID: reminder.id,
-            PayloadKey.scheduleEntryID: reminder.scheduleEntryID,
-            PayloadKey.subjectName: reminder.subjectName,
-            PayloadKey.classStartTimestamp: reminder.classStartDate.timeIntervalSince1970,
-            PayloadKey.triggerTimestamp: reminder.triggerDate.timeIntervalSince1970,
-            PayloadKey.leadMinutes: reminder.leadMinutes,
-            PayloadKey.isExam: reminder.isExam,
-        ]
+        var info: [AnyHashable: Any] = NotificationNavigationTarget
+            .schedule(date: reminder.classStartDate)
+            .userInfoDictionary()
+        info[PayloadKey.reminderID] = reminder.id
+        info[PayloadKey.scheduleEntryID] = reminder.scheduleEntryID
+        info[PayloadKey.subjectName] = reminder.subjectName
+        info[PayloadKey.classStartTimestamp] = reminder.classStartDate.timeIntervalSince1970
+        info[PayloadKey.triggerTimestamp] = reminder.triggerDate.timeIntervalSince1970
+        info[PayloadKey.leadMinutes] = reminder.leadMinutes
+        info[PayloadKey.isExam] = reminder.isExam
         if let roomCode = reminder.roomCode, !roomCode.isEmpty {
             info[PayloadKey.roomCode] = roomCode
         }
+        return info
+    }
+
+    private func makeLMSUserInfo(for reminder: LocalLMSDeadlineReminder) -> [AnyHashable: Any] {
+        var info: [AnyHashable: Any] = NotificationNavigationTarget
+            .lms(
+                courseIdentifier: reminder.courseIdentifier,
+                preferTasksTab: reminder.courseIdentifier == nil
+            )
+            .userInfoDictionary()
+        info[PayloadKey.reminderID] = reminder.id
+        info[PayloadKey.lmsDeadlineID] = reminder.deadlineID
+        info[PayloadKey.subjectName] = reminder.title
+        info[PayloadKey.lmsCourseTitle] = reminder.courseTitle
+        info[PayloadKey.lmsKind] = reminder.kind.rawValue
+        info[PayloadKey.lmsEventKind] = reminder.eventKind.rawValue
+        info[PayloadKey.lmsDueTimestamp] = reminder.dueDate.timeIntervalSince1970
+        info[PayloadKey.triggerTimestamp] = reminder.triggerDate.timeIntervalSince1970
+        info[PayloadKey.leadMinutes] = reminder.leadMinutes
         return info
     }
 

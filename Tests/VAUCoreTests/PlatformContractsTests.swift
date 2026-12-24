@@ -59,4 +59,30 @@ struct PlatformContractsTests {
         #expect(!DeviceSecurityReport(findings: [advisoryFinding], isStrictBlockingEnabled: true).shouldBlock)
         #expect(DeviceSecurityReport(findings: [blockingFinding], isStrictBlockingEnabled: true).shouldBlock)
     }
+
+    @Test func notificationNavigationTargetRoundTripsAllRoutesAndLegacyPayloads() {
+        let targetDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let cases: [NotificationNavigationTarget] = [
+            .schedule(date: targetDate),
+            .schedule(date: nil),
+            .lms(courseIdentifier: "010151100307", preferTasksTab: false),
+            .lms(courseIdentifier: nil, preferTasksTab: true),
+            .examPortal(tab: .schedule),
+            .examPortal(tab: .register),
+            .news(articleID: "news-42"),
+            .tuition,
+        ]
+        for expected in cases {
+            let encoded = expected.userInfoDictionary()
+            let decoded = NotificationNavigationTarget(userInfo: encoded)
+            #expect(decoded == expected)
+        }
+
+        // Legacy fallback payloads without `vau_nav_kind`
+        let legacySchedule = NotificationNavigationTarget(userInfo: ["class_start_timestamp": targetDate.timeIntervalSince1970])
+        #expect(legacySchedule == .schedule(date: targetDate))
+
+        let legacyLMS = NotificationNavigationTarget(userInfo: ["lms_deadline_id": "assign-10"])
+        #expect(legacyLMS == .lms(courseIdentifier: nil, preferTasksTab: true))
+    }
 }
