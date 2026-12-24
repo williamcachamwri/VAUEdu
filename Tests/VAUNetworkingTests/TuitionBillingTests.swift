@@ -227,4 +227,54 @@ extension TuitionBillingTests {
             #expect(await mobile.requests().isEmpty)
         }
     }
+
+    @Test func portalCallbackCookieJarUnwrapsLiveTuitionExtensionEnvelope() async throws {
+        let mobile = MockHTTPTransport()
+        let web = MockHTTPTransport()
+        let portal = PortalWebClient(environment: .production, client: .init(transport: web)) { _ in
+            "accessToken=jwt-val; auth=session-val; portalUserType=student"
+        }
+        let api = try TuitionEndpoints(client: setup(mobile).client, portalWeb: portal)
+        await web.enqueueJSON("""
+        {
+          "statusCode": 200,
+          "metadata": null,
+          "message": "Lấy thông tin gia hạn học phí thành công!",
+          "data": {
+            "studentCode": "S12345",
+            "externalTermId": 50,
+            "semesterId": "sem-uuid-50",
+            "semesterName": "HK 2",
+            "hasTuitionExtension": false,
+            "totalCourseSections": 1,
+            "extendedCourseSectionCount": 0,
+            "hasPaidAllTuition": true,
+            "paidCourseSectionCount": 1,
+            "courseSections": [
+              {
+                "courseSectionId": "cs-1",
+                "courseSectionCode": "010151100307",
+                "subjectCode": "511003",
+                "subjectName": "Kiến trúc máy tính",
+                "hasTuitionExtension": false,
+                "tuitionExtensionDate": null,
+                "tuitionExtensionDeadline": null,
+                "tuitionPaymentDeadline": null,
+                "isPaid": true
+              }
+            ]
+          }
+        }
+        """)
+        let overview = try await api.fetchOverview(studentCode: "S12345", semesterID: 50)
+        #expect(overview.studentCode == "S12345")
+        #expect(overview.externalTermID == 50)
+        #expect(overview.semesterName == "HK 2")
+        #expect(overview.paidCourseSectionCount == 1)
+        #expect(overview.courseSections.first?.subjectName == "Kiến trúc máy tính")
+        let req = try #require(await web.requests().first)
+        #expect(req.headers["Cookie"]?.contains("auth=session-val") == true)
+        #expect(req.headers["Cookie"]?.contains("accessToken=jwt-val") == true)
+        #expect(await mobile.requests().isEmpty)
+    }
 }

@@ -47,12 +47,15 @@ actor PortalSSOSessionBridge {
         let accountKey = "\(effectiveScope.rawValue)::\(userKey)"
 
         if !forceRefresh {
-            if let hit = cachedCookies[effectiveScope], hit.username == userKey, !hit.header.isEmpty {
+            if let hit = cachedCookies[effectiveScope],
+               hit.username == userKey,
+               Self.isReusableCachedHeader(hit.header, for: effectiveScope)
+            {
                 return hit.header
             }
             if let data = try? keychainBackend.read(service: Self.cookieKeychainService, account: accountKey),
                let persisted = String(data: data, encoding: .utf8),
-               !persisted.isEmpty
+               Self.isReusableCachedHeader(persisted, for: effectiveScope)
             {
                 cachedCookies[effectiveScope] = (userKey, persisted)
                 return persisted
@@ -91,6 +94,27 @@ actor PortalSSOSessionBridge {
             Self.logger.notice("Established pure-HTTP SSO session for portal scope \(effectiveScope.rawValue, privacy: .public)")
         }
         return header
+    }
+
+    private static func isReusableCachedHeader(_ header: String, for scope: NativePortalScope) -> Bool {
+        guard !header.isEmpty else { return false }
+        if scope == .portalWeb {
+            // portal.vau.edu.vn /bff/v1/integrations/.../tuition-extension requires both
+            // `accessToken` and the BFF `auth` cookie minted by POST /bff/auth/callback.
+            let names = Set(
+                header
+                    .split(separator: ";")
+                    .compactMap { segment -> String? in
+                        let pair = segment.split(separator: "=", maxSplits: 1)
+                        guard pair.count == 2 else { return nil }
+                        let value = pair[1].trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !value.isEmpty, value != "deleted" else { return nil }
+                        return pair[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+            )
+            return names.contains("accessToken") && names.contains("auth")
+        }
+        return true
     }
 
     func clearAllSessions() {
@@ -594,8 +618,10 @@ private nonisolated enum DirectPortalSSOExecutor {
         return "Bearer \(token)"
     }
 
-    /// Direct PKCE OIDC flow for `portal.vau.edu.vn` (`client_id=vaa-portal-web`) required by
-    /// SAMS Conduct (`/bff/sams/v1/...`), returning `accessToken=<jwt>` cookie header.
+    /// Direct PKCE OIDC flow for `portal.vau.edu.vn` (`client_id=vaa-portal-web`) exchanged
+    /// through `POST /bff/auth/callback` so the full portal BFF cookie jar (`accessToken`, `auth`,
+    /// `portalUserType`, etc.) is established for SAMS Conduct (`/bff/sams/v1/...`), Tuition
+    /// Billing (`/bff/v1/student/...`), and Tuition Extension (`/bff/v1/integrations/...`).
     private static func signInPortalWebPKCE(
         credentials: ExternalWebCredentials,
         environment: AppEnvironment,
@@ -612,6 +638,10 @@ private nonisolated enum DirectPortalSSOExecutor {
         let delegate = NoRedirectDelegate()
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+
+        guard let cookieStorage = session.configuration.httpCookieStorage else {
+            throw AuthError.networkError("Không khởi tạo được kho cookie phiên cổng sinh viên")
+        }
 
         let codeVerifier = base64URLEncode(randomBytes(32))
         let codeChallenge = base64URLEncode(Data(SHA256.hash(data: Data(codeVerifier.utf8))))
@@ -634,7 +664,7 @@ private nonisolated enum DirectPortalSSOExecutor {
             URLQueryItem(name: "state", value: state),
         ]
         guard let authURL = authComps.url else {
-            throw AuthError.ssoConfigurationError("Liên kết SSO Kết quả rèn luyện không hợp lệ")
+            throw AuthError.ssoConfigurationError("Liên kết SSO Cổng sinh viên VAU không hợp lệ")
         }
 
         var loginReq = URLRequest(url: authURL)
@@ -648,7 +678,7 @@ private nonisolated enum DirectPortalSSOExecutor {
               let actionHost = formAction.host?.lowercased(),
               allowedHosts.contains(actionHost)
         else {
-            throw AuthError.networkError("Không tìm thấy biểu mẫu đăng nhập SSO Kết quả rèn luyện")
+            throw AuthError.networkError("Không tìm thấy biểu mẫu đăng nhập SSO Cổng sinh viên VAU")
         }
 
         var submitReq = URLRequest(url: formAction)
@@ -682,28 +712,62 @@ private nonisolated enum DirectPortalSSOExecutor {
             throw AuthError.networkError("Không nhận được mã xác thực PKCE từ SSO")
         }
 
-        let tokenURL = environment.ssoIssuer.appending(path: "protocol/openid-connect/token")
-        var tokenReq = URLRequest(url: tokenURL)
-        tokenReq.httpMethod = "POST"
-        tokenReq.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        tokenReq.setValue("application/json", forHTTPHeaderField: "Accept")
-        tokenReq.httpBody = formEncoded([
-            ("grant_type", "authorization_code"),
-            ("client_id", "vaa-portal-web"),
-            ("redirect_uri", redirectURI),
-            ("code", code),
-            ("code_verifier", codeVerifier),
-        ])
-        let (tokenData, tokenRaw) = try await session.data(for: tokenReq)
-        guard let tokenResp = tokenRaw as? HTTPURLResponse,
-              (200..<300).contains(tokenResp.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: tokenData) as? [String: Any],
-              let token = json["access_token"] as? String,
-              !token.isEmpty
-        else {
-            throw AuthError.networkError("Không thể đổi mã SSO sang phiên hệ thống rèn luyện")
+        let sessionState = cbComps.queryItems?.first(where: { $0.name == "session_state" })?.value
+        let portalOrigin = environment.portalBaseURL.absoluteString
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let callbackEndpoint = environment.portalBaseURL.appending(path: "bff/auth/callback")
+        var payload: [String: Any] = [
+            "code": code,
+            "state": returnedState,
+            "expectedState": state,
+            "codeVerifier": codeVerifier,
+            "redirectUri": redirectURI,
+        ]
+        if let sessionState, !sessionState.isEmpty {
+            payload["sessionState"] = sessionState
         }
-        return "accessToken=\(token)"
+
+        var bffReq = URLRequest(url: callbackEndpoint)
+        bffReq.httpMethod = "POST"
+        bffReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        bffReq.setValue("application/json", forHTTPHeaderField: "Accept")
+        bffReq.setValue(portalOrigin, forHTTPHeaderField: "Origin")
+        bffReq.setValue(redirectURI, forHTTPHeaderField: "Referer")
+        bffReq.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (_, bffRaw) = try await session.data(for: bffReq)
+        guard let bffResp = bffRaw as? HTTPURLResponse,
+              (200..<300).contains(bffResp.statusCode)
+        else {
+            throw AuthError.networkError("Không thể đổi mã SSO sang phiên Cổng sinh viên VAU")
+        }
+
+        var mergedCookies: [String: String] = [:]
+        for cookie in cookieStorage.cookies(for: environment.portalBaseURL.appending(path: "bff/v1/")) ?? [] {
+            let value = cookie.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty && value != "deleted" {
+                mergedCookies[cookie.name] = value
+            }
+        }
+        if let headerFields = bffResp.allHeaderFields as? [String: String] {
+            for cookie in HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: callbackEndpoint) {
+                let value = cookie.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !value.isEmpty && value != "deleted" {
+                    mergedCookies[cookie.name] = value
+                }
+            }
+        }
+
+        guard let accessToken = mergedCookies["accessToken"], !accessToken.isEmpty,
+              let authCookie = mergedCookies["auth"], !authCookie.isEmpty
+        else {
+            throw AuthError.networkError("Phiên Cổng sinh viên VAU thiếu cookie xác thực")
+        }
+
+        return mergedCookies
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: "; ")
     }
 
     /// Pure-HTTP Keycloak OAuth2 SSO for Moodle (`lms.vau.edu.vn`) followed by
