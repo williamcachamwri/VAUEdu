@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import UserNotifications
 import VAUCore
@@ -6,8 +7,29 @@ import VAUFeatures
 import VAUMapEngine
 import VAUStorage
 
-private final class ForegroundNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
-    static let shared = ForegroundNotificationDelegate()
+private final class AppNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = AppNotificationDelegate()
+
+    private struct State {
+        var handler: (@MainActor @Sendable (NotificationNavigationTarget) -> Void)?
+        var pendingTarget: NotificationNavigationTarget?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func attachHandler(_ handler: @escaping @MainActor @Sendable (NotificationNavigationTarget) -> Void) {
+        let queued = state.withLock { current -> NotificationNavigationTarget? in
+            current.handler = handler
+            let target = current.pendingTarget
+            current.pendingTarget = nil
+            return target
+        }
+        if let queued {
+            Task { @MainActor in
+                handler(queued)
+            }
+        }
+    }
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
@@ -15,17 +37,41 @@ private final class ForegroundNotificationDelegate: NSObject, UNUserNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .sound, .list]
     }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let target = NotificationNavigationTarget(userInfo: response.notification.request.content.userInfo)
+        else { return }
+
+        let activeHandler = state.withLock { current -> (@MainActor @Sendable (NotificationNavigationTarget) -> Void)? in
+            if let handler = current.handler {
+                return handler
+            }
+            current.pendingTarget = target
+            return nil
+        }
+        if let activeHandler {
+            await MainActor.run {
+                activeHandler(target)
+            }
+        }
+    }
 }
 
 @main
 struct VAUEduApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var sessionStore: AppSessionStore
     @State private var router: AppRouter
     @State private var readingProgressStore: ReadingProgressStore
     @State private var campusMapController: CampusMapController
 
     init() {
-        UNUserNotificationCenter.current().delegate = ForegroundNotificationDelegate.shared
+        UNUserNotificationCenter.current().delegate = AppNotificationDelegate.shared
 
         let sessionVault = SessionVault()
         let cacheStore = LocalCacheStore()
@@ -35,6 +81,22 @@ struct VAUEduApp: App {
             environment: .production,
             sessionVault: sessionVault
         )
+        let router = AppRouter()
+
+        BackgroundNotificationRefreshManager.shared.register(
+            dependencies: .init(
+                environment: .production,
+                sessionVault: sessionVault,
+                preferencesStore: preferencesStore,
+                cacheStore: cacheStore,
+                platformBridge: platformBridge
+            )
+        )
+        BackgroundNotificationRefreshManager.shared.scheduleNextRefresh()
+
+        AppNotificationDelegate.shared.attachHandler { target in
+            router.enqueueNotificationTarget(target)
+        }
 
         self._sessionStore = State(
             initialValue: AppSessionStore(
@@ -45,7 +107,7 @@ struct VAUEduApp: App {
                 cacheStore: cacheStore
             )
         )
-        self._router = State(initialValue: AppRouter())
+        self._router = State(initialValue: router)
         self._readingProgressStore = State(initialValue: progressStore)
         self._campusMapController = State(initialValue: CampusMapController())
     }
@@ -86,13 +148,18 @@ struct VAUEduApp: App {
                 guard url.scheme == "vauedu" else { return }
                 switch url.host {
                 case "schedule":
-                    router.setPath([], for: .schedule)
-                    router.selectedTab = .schedule
+                    router.enqueueNotificationTarget(.schedule(date: nil))
                 case "lms":
-                    router.selectedTab = .home
-                    router.setPath([.webPortal(.lms(courseID: nil))], for: .home)
+                    router.enqueueNotificationTarget(.lms(courseIdentifier: nil, preferTasksTab: false))
+                case "exam":
+                    router.enqueueNotificationTarget(.examPortal(tab: .schedule))
                 default:
                     break
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    BackgroundNotificationRefreshManager.shared.scheduleNextRefresh()
                 }
             }
         }

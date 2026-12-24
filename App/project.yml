@@ -61,6 +61,7 @@ targets:
       - sdk: WebKit.framework
       - sdk: LocalAuthentication.framework
       - sdk: UserNotifications.framework
+      - sdk: BackgroundTasks.framework
       - sdk: CoreImage.framework
       - sdk: Security.framework
 
