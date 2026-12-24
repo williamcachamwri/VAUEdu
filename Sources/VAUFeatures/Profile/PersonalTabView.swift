@@ -365,7 +365,11 @@ struct PersonalPreferences: View {
                     Task { await store.setBiometricEnabled(enabled) }
                 }
             )) {
-                controlLabel("personal.face_id", symbol: "faceid")
+                HStack(spacing: 12) {
+                    VAUIcon(store.biometricKind == .none ? "faceid" : store.biometricKind.symbolName, role: .row)
+                    Text(store.biometricKind.toggleTitle(language: store.language)).foregroundStyle(palette.primaryInk)
+                }
+                .font(.body)
             }
             .toggleStyle(.switch)
             .tint(palette.accentBlue)

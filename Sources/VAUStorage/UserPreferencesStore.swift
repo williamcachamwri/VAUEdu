@@ -11,6 +11,7 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
     public var strictDeviceSecurityEnabled: Bool
     public var fallbackBellSchedule: PeriodClockSchedule
     public var readNewsIDs: Set<String>
+    public var lmsDeadlineReminders: [String: LMSDeadlineReminderConfig]
 
     public init(
         themePreference: AppThemePreference = .obsidian,
@@ -20,7 +21,8 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
         reminderLeadMinutes: Int = 30,
         strictDeviceSecurityEnabled: Bool = false,
         fallbackBellSchedule: PeriodClockSchedule = .defaultVAU,
-        readNewsIDs: Set<String> = []
+        readNewsIDs: Set<String> = [],
+        lmsDeadlineReminders: [String: LMSDeadlineReminderConfig] = [:]
     ) {
         self.themePreference = themePreference
         self.language = language
@@ -30,6 +32,7 @@ public struct UserPreferencesSnapshot: Codable, Equatable, Sendable {
         self.strictDeviceSecurityEnabled = strictDeviceSecurityEnabled
         self.fallbackBellSchedule = fallbackBellSchedule
         self.readNewsIDs = readNewsIDs
+        self.lmsDeadlineReminders = lmsDeadlineReminders
     }
 
     public static func normalizedLeadMinutes(_ raw: Int) -> Int {
@@ -51,6 +54,7 @@ public actor UserPreferencesStore {
         static let strictDeviceSecurity = "vau.pref.strict_device_security"
         static let fallbackBellSchedule = "vau.pref.fallback_bell_schedule"
         static let readNewsIDs = "vau.pref.read_news_ids"
+        static let lmsDeadlineReminders = "vau.pref.lms_deadline_reminders"
     }
 
     private static let logger = Logger(
@@ -89,6 +93,7 @@ public actor UserPreferencesStore {
         let strictSecurity = defaults.bool(forKey: Key.strictDeviceSecurity)
         let bellSchedule = loadFallbackBellSchedule()
         let readNewsIDs = Set(defaults.stringArray(forKey: Key.readNewsIDs) ?? [])
+        let lmsReminders = loadLMSDeadlineReminders()
 
         return UserPreferencesSnapshot(
             themePreference: theme,
@@ -98,7 +103,8 @@ public actor UserPreferencesStore {
             reminderLeadMinutes: rawLead,
             strictDeviceSecurityEnabled: strictSecurity,
             fallbackBellSchedule: bellSchedule,
-            readNewsIDs: readNewsIDs
+            readNewsIDs: readNewsIDs,
+            lmsDeadlineReminders: lmsReminders
         )
     }
 
@@ -184,6 +190,35 @@ public actor UserPreferencesStore {
         }
     }
 
+    public func loadLMSDeadlineReminders() -> [String: LMSDeadlineReminderConfig] {
+        guard let data = defaults.data(forKey: Key.lmsDeadlineReminders) else {
+            return [:]
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([String: LMSDeadlineReminderConfig].self, from: data)) ?? [:]
+    }
+
+    public func saveLMSDeadlineReminderConfig(_ config: LMSDeadlineReminderConfig?, for deadlineID: String) {
+        let trimmed = deadlineID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var map = loadLMSDeadlineReminders()
+        if let config, !config.isEmpty {
+            map[trimmed] = config
+        } else {
+            map.removeValue(forKey: trimmed)
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(map) {
+            defaults.set(data, forKey: Key.lmsDeadlineReminders)
+        }
+    }
+
+    public func clearLMSDeadlineReminders() {
+        defaults.removeObject(forKey: Key.lmsDeadlineReminders)
+    }
+
     public func clearReadNewsHistory() {
         defaults.removeObject(forKey: Key.readNewsIDs)
     }
@@ -199,6 +234,7 @@ public actor UserPreferencesStore {
             Key.strictDeviceSecurity,
             Key.fallbackBellSchedule,
             Key.readNewsIDs,
+            Key.lmsDeadlineReminders,
         ]
         for key in keys {
             defaults.removeObject(forKey: key)

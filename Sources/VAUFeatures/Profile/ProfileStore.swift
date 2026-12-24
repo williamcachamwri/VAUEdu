@@ -30,6 +30,7 @@ public final class ProfileStore {
     public private(set) var avatarData: Data?
     public private(set) var preferences: UserPreferencesSnapshot = UserPreferencesSnapshot()
     public private(set) var biometricAvailable: Bool = false
+    public private(set) var biometricKind: BiometricKind = .none
     public private(set) var biometricEnabled: Bool = false
     public private(set) var cacheSizeBytes: Int64 = 0
     public private(set) var isLoading: Bool = false
@@ -158,6 +159,7 @@ public final class ProfileStore {
 
             if includeBiometricCheck, let platformBridge = self.platformBridge {
                 self.biometricAvailable = await platformBridge.isBiometricAuthenticationAvailable()
+                self.biometricKind = await platformBridge.biometricKind()
             }
             await self.fetchProfiles()
             self.hasLoadedOnce = true

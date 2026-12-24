@@ -492,11 +492,28 @@ struct HomeScheduleTests {
         #expect(store.biometricEnabled)
         #expect(vault.isBiometricTokenLocked())
 
+        // Sign out while biometrics is enabled: clears active session but keeps biometric unlock ready.
+        await store.signOut()
+        #expect(store.sessionState == .unauthenticated(lastUsername: "2254810128", biometricAvailable: true))
+        #expect(try vault.loadTokens() == nil)
+        #expect(try vault.loadExternalWebCredentials() == nil)
+        #expect(store.biometricEnabled)
+        #expect(store.canUseBiometricSignIn)
+        #expect(await bridge.cancelRemindersCallCount == 1)
+
+        // Re-sign in using Face ID / Touch ID restores both OIDC session and portal SSO credentials.
+        await store.signInWithBiometrics()
+        #expect(store.sessionState.isAuthenticated)
+        #expect(try vault.loadExternalWebCredentials()?.username == "2254810128")
+
+        // Turning biometrics off and signing out revokes the Keycloak refresh token and wipes the vault.
+        await store.toggleBiometrics(false)
+        #expect(!store.biometricEnabled)
+
         await store.signOut()
         #expect(store.sessionState == .unauthenticated(lastUsername: "2254810128", biometricAvailable: false))
         #expect(try vault.loadTokens() == nil)
-        #expect(!store.biometricEnabled)
-        #expect(await bridge.cancelRemindersCallCount == 1)
+        #expect(!store.canUseBiometricSignIn)
 
         let recordedPaths = await transport.requests().map(\.url.path)
         #expect(recordedPaths.contains { $0.hasSuffix("/revoke") })

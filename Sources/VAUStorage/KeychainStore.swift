@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(LocalAuthentication)
+import LocalAuthentication
+#endif
 import os
 import Security
 import Synchronization
@@ -41,14 +44,51 @@ public final class SecurityKeychainBackend: KeychainBackend, Sendable {
 
     public init() {}
 
+    #if canImport(LocalAuthentication)
+    private struct CachedAuthContext: @unchecked Sendable {
+        let context: LAContext
+        let expiresAt: Date
+    }
+
+    private static let cachedAuth = Mutex<CachedAuthContext?>(nil)
+
+    /// Caches a recently evaluated `LAContext` briefly so immediately following Keychain
+    /// reads on `.biometryCurrentSet` items reuse the same unlock without double-prompting.
+    public static func storeAuthenticatedContext(_ context: LAContext, ttl: TimeInterval = 10) {
+        cachedAuth.withLock { box in
+            box = CachedAuthContext(context: context, expiresAt: Date().addingTimeInterval(ttl))
+        }
+    }
+
+    public static func clearAuthenticatedContext() {
+        cachedAuth.withLock { $0 = nil }
+    }
+
+    private static func currentAuthenticatedContext() -> LAContext? {
+        cachedAuth.withLock { box in
+            guard let entry = box else { return nil }
+            if entry.expiresAt > Date() {
+                return entry.context
+            }
+            box = nil
+            return nil
+        }
+    }
+    #endif
+
     public func read(service: String, account: String) throws -> Data? {
-        let query: [CFString: Any] = [
+        var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: account,
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne,
         ]
+        #if canImport(LocalAuthentication)
+        if let authContext = Self.currentAuthenticatedContext() {
+            query[kSecUseAuthenticationContext] = authContext
+        }
+        #endif
 
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)

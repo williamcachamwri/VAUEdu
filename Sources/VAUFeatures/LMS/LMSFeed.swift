@@ -10,6 +10,8 @@ public final class LMSFeed {
 
     public let endpoints: LMSEndpoints
     private let cacheStore: LocalCacheStore?
+    private let preferencesStore: UserPreferencesStore?
+    private let platformBridge: (any PlatformBridge)?
 
     public private(set) var overview: LMSDashboardOverview?
     public private(set) var isLoading = false
@@ -18,15 +20,25 @@ public final class LMSFeed {
     public private(set) var errorMessage: String?
     public private(set) var courseDetails: [Int: LMSCourseDetail] = [:]
     public private(set) var attendanceReports: [Int: LMSAttendanceReport] = [:]
+    public private(set) var reminderConfigs: [String: LMSDeadlineReminderConfig] = [:]
+
+    /// Optional deep-link jump state set by Home utilities before opening `LMSHubView`.
+    public var requestedHubTab: LMSHubTab?
+    public var requestedTaskFilterRaw: String?
 
     private var inFlightOverviewTask: Task<LMSDashboardOverview?, Error>?
+    private var hasHydratedReminders = false
 
     public init(
         endpoints: LMSEndpoints,
-        cacheStore: LocalCacheStore? = nil
+        cacheStore: LocalCacheStore? = nil,
+        preferencesStore: UserPreferencesStore? = nil,
+        platformBridge: (any PlatformBridge)? = nil
     ) {
         self.endpoints = endpoints
         self.cacheStore = cacheStore
+        self.preferencesStore = preferencesStore
+        self.platformBridge = platformBridge
     }
 
     public var progressSummary: LMSProgressSummary? {
@@ -37,8 +49,41 @@ public final class LMSFeed {
         overview?.siteInfo.userID ?? 0
     }
 
+    public func reminderConfig(for deadlineID: String) -> LMSDeadlineReminderConfig {
+        reminderConfigs[deadlineID] ?? LMSDeadlineReminderConfig()
+    }
+
+    public func hydrateRemindersIfNeeded() async {
+        guard !hasHydratedReminders, let preferencesStore else { return }
+        hasHydratedReminders = true
+        reminderConfigs = await preferencesStore.loadLMSDeadlineReminders()
+    }
+
+    public func updateReminderConfig(_ config: LMSDeadlineReminderConfig?, for deadlineID: String) async {
+        if let config, !config.isEmpty {
+            reminderConfigs[deadlineID] = config
+        } else {
+            reminderConfigs.removeValue(forKey: deadlineID)
+        }
+        await preferencesStore?.saveLMSDeadlineReminderConfig(config, for: deadlineID)
+        await syncDeadlineNotifications()
+    }
+
+    public func syncDeadlineNotifications(now: Date = Date()) async {
+        await hydrateRemindersIfNeeded()
+        guard let platformBridge else { return }
+        let deadlines = overview?.allDeadlines(now: now) ?? []
+        let reminders = LocalLMSDeadlineReminder.buildReminders(
+            deadlines: deadlines,
+            configs: reminderConfigs,
+            now: now
+        )
+        try? await platformBridge.syncLMSDeadlineReminders(reminders)
+    }
+
     @discardableResult
     public func load(force: Bool = false) async -> LMSDashboardOverview? {
+        await hydrateRemindersIfNeeded()
         if let existing = inFlightOverviewTask {
             return try? await existing.value
         }
@@ -50,6 +95,7 @@ public final class LMSFeed {
         }
 
         if !force, let overview, Date().timeIntervalSince(overview.fetchedAt) < 180 {
+            await syncDeadlineNotifications()
             return overview
         }
 
@@ -80,6 +126,7 @@ public final class LMSFeed {
                 overview = fresh
                 failed = false
                 errorMessage = nil
+                await syncDeadlineNotifications()
                 return fresh
             }
         } catch {
@@ -119,6 +166,7 @@ public final class LMSFeed {
                 courses: updatedCourses,
                 assignments: current.assignments,
                 quizzes: current.quizzes,
+                forums: current.forums,
                 upcomingEvents: current.upcomingEvents,
                 courseGrades: current.courseGrades,
                 recentItems: current.recentItems,

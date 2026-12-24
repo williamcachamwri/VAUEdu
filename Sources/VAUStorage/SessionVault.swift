@@ -15,6 +15,7 @@ public struct ExternalWebCredentials: Codable, Equatable, Sendable {
 public struct BiometricTokenVault: Sendable {
     public static let defaultService = "vn.vau.edu.biometric_vault"
     public static let offlineTokenKey = "offline_token"
+    public static let webCredentialsKey = "biometric_web_credentials"
 
     private let store: KeychainStore
 
@@ -44,6 +45,18 @@ public struct BiometricTokenVault: Sendable {
         }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public func saveWebCredentials(_ credentials: ExternalWebCredentials) throws {
+        try store.writeCodable(credentials, forKey: Self.webCredentialsKey)
+    }
+
+    public func loadWebCredentials() throws -> ExternalWebCredentials? {
+        try store.readCodable(ExternalWebCredentials.self, forKey: Self.webCredentialsKey)
+    }
+
+    public func deleteWebCredentials() throws {
+        try store.delete(forKey: Self.webCredentialsKey)
     }
 
     public func hasOfflineToken() -> Bool {
@@ -149,7 +162,7 @@ public struct SessionVault: Sendable {
         try store.writeString(enabled ? "true" : "false", forKey: Key.biometricEnabled)
         if !enabled {
             try store.writeString("false", forKey: Key.biometricTokenLocked)
-            try biometricVault.deleteOfflineToken()
+            try biometricVault.clear()
         }
     }
 
@@ -161,7 +174,7 @@ public struct SessionVault: Sendable {
         (try? store.readString(forKey: Key.biometricTokenLocked)) == "true"
     }
 
-    /// Moves the active offline refresh token into the isolated biometric Keychain vault.
+    /// Moves the active offline refresh token (and optional SSO credentials) into the isolated biometric Keychain vault.
     public func lockActiveRefreshTokenForBiometrics() throws {
         guard
             let bundle = try loadTokens(),
@@ -172,6 +185,9 @@ public struct SessionVault: Sendable {
         }
 
         try biometricVault.saveOfflineToken(refreshToken)
+        if let webCreds = try? loadExternalWebCredentials() {
+            try? biometricVault.saveWebCredentials(webCreds)
+        }
         try store.writeString("true", forKey: Key.biometricEnabled)
         try store.writeString("true", forKey: Key.biometricTokenLocked)
         Self.logger.notice("Locked offline refresh token into biometric vault")
@@ -182,6 +198,13 @@ public struct SessionVault: Sendable {
             return nil
         }
         return try biometricVault.loadOfflineToken()
+    }
+
+    public func unlockBiometricWebCredentials() throws -> ExternalWebCredentials? {
+        guard isBiometricEnabled(), isBiometricTokenLocked() else {
+            return nil
+        }
+        return try biometricVault.loadWebCredentials()
     }
 
     public func saveExternalWebCredentials(_ credentials: ExternalWebCredentials) throws {

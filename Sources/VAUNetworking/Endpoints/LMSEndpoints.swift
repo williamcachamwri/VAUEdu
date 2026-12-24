@@ -164,8 +164,9 @@ public struct LMSEndpoints: Sendable {
             userID: userID,
             courseNameByID: courseNameByID
         )
+        async let forumsTask = fetchForumsForCoursesBestEffort(courseIDs: courseIDs)
 
-        let (assignments, quizzes) = await (assignmentsTask, quizzesTask)
+        let (assignments, quizzes, forums) = await (assignmentsTask, quizzesTask, forumsTask)
 
         let gradeByCourse = Dictionary(
             uniqueKeysWithValues: courseGrades.compactMap { g -> (Int, String)? in
@@ -180,6 +181,7 @@ public struct LMSEndpoints: Sendable {
             return course.withMetrics(
                 assignmentTotal: courseAssigns.count,
                 assignmentSubmitted: courseAssigns.filter(\.isSubmitted).count,
+                assignmentSubmittedLate: courseAssigns.filter(\.isSubmittedLate).count,
                 assignmentGraded: courseAssigns.filter(\.isGraded).count,
                 quizTotal: courseQuizzes.count,
                 quizFinished: courseQuizzes.filter(\.isFinished).count,
@@ -207,6 +209,7 @@ public struct LMSEndpoints: Sendable {
             courses: enrichedCourses,
             assignments: assignments,
             quizzes: quizzes,
+            forums: forums,
             upcomingEvents: mergedEvents,
             courseGrades: courseGrades,
             recentItems: recentItems,
@@ -317,6 +320,7 @@ public struct LMSEndpoints: Sendable {
         let updatedCourse = course.withMetrics(
             assignmentTotal: assignments.count,
             assignmentSubmitted: assignments.filter(\.isSubmitted).count,
+            assignmentSubmittedLate: assignments.filter(\.isSubmittedLate).count,
             assignmentGraded: assignments.filter(\.isGraded).count,
             quizTotal: quizzes.count,
             quizFinished: quizzes.filter(\.isFinished).count,
@@ -804,6 +808,7 @@ public struct LMSEndpoints: Sendable {
 
     public struct AssignmentStatusPatch: Sendable {
         public var status: LMSAssignmentSubmissionState = .notSubmitted
+        public var submittedAt: Date?
         public var gradingStatus: String?
         public var gradeDisplay: String?
         public var feedbackHTML: String?
@@ -811,6 +816,8 @@ public struct LMSEndpoints: Sendable {
         public var submittedOnlineText: String?
         public var canEdit: Bool = false
         public var canSubmit: Bool = false
+        public var isLocked: Bool = false
+        public var submissionsEnabled: Bool = true
     }
 
     private func fetchAssignmentsWithStatus(
@@ -871,6 +878,7 @@ public struct LMSEndpoints: Sendable {
                 allowOnlineText: item.allowOnlineText,
                 maxFiles: item.maxFiles,
                 submissionStatus: p.status,
+                submittedAt: p.submittedAt,
                 gradingStatus: p.gradingStatus,
                 gradeDisplay: p.gradeDisplay,
                 feedbackHTML: p.feedbackHTML,
@@ -878,7 +886,9 @@ public struct LMSEndpoints: Sendable {
                 submittedOnlineText: p.submittedOnlineText,
                 introAttachments: item.introAttachments,
                 canEdit: p.canEdit,
-                canSubmit: p.canSubmit
+                canSubmit: p.canSubmit,
+                isLocked: p.isLocked,
+                submissionsEnabled: p.submissionsEnabled
             )
         }
     }
@@ -1086,10 +1096,12 @@ public struct LMSEndpoints: Sendable {
         return (items, unread)
     }
 
-    private func fetchForumsBestEffort(courseID: Int) async -> [LMSForum] {
+    private func fetchForumsForCoursesBestEffort(courseIDs: [Int]) async -> [LMSForum] {
+        guard !courseIDs.isEmpty else { return [] }
+        let params = courseIDs.enumerated().map { ("courseids[\($0.offset)]", "\($0.element)") }
         guard let raw = try? await callWS(
             function: "mod_forum_get_forums_by_courses",
-            params: [("courseids[0]", "\(courseID)")]
+            params: params
         ),
             let list = raw as? [[String: Any]]
         else { return [] }
@@ -1098,13 +1110,19 @@ public struct LMSEndpoints: Sendable {
             return LMSForum(
                 id: id,
                 cmid: JSONExtract.int(item, keys: ["cmid"]) ?? 0,
-                courseID: courseID,
+                courseID: JSONExtract.int(item, keys: ["course"]) ?? 0,
                 name: JSONExtract.string(item, keys: ["name"]) ?? "Diễn đàn",
                 type: JSONExtract.string(item, keys: ["type"]) ?? "general",
                 introHTML: JSONExtract.string(item, keys: ["intro"]),
-                discussionCount: JSONExtract.int(item, keys: ["numdiscussions"]) ?? 0
+                discussionCount: JSONExtract.int(item, keys: ["numdiscussions"]) ?? 0,
+                dueDate: Self.unixDate(JSONExtract.int(item, keys: ["duedate"])),
+                cutoffDate: Self.unixDate(JSONExtract.int(item, keys: ["cutoffdate"]))
             )
         }
+    }
+
+    private func fetchForumsBestEffort(courseID: Int) async -> [LMSForum] {
+        await fetchForumsForCoursesBestEffort(courseIDs: [courseID])
     }
 
     private func fetchPagesBestEffort(courseID: Int) async -> [LMSPageItem] {
@@ -1320,6 +1338,8 @@ public struct LMSEndpoints: Sendable {
         if let last = dict["lastattempt"] as? [String: Any] {
             patch.canEdit = JSONExtract.bool(last, keys: ["canedit"]) ?? false
             patch.canSubmit = JSONExtract.bool(last, keys: ["cansubmit"]) ?? false
+            patch.isLocked = JSONExtract.bool(last, keys: ["locked"]) ?? false
+            patch.submissionsEnabled = JSONExtract.bool(last, keys: ["submissionsenabled"]) ?? true
             patch.gradingStatus = JSONExtract.string(last, keys: ["gradingstatus"])
 
             let sub = (last["submission"] as? [String: Any])
@@ -1330,6 +1350,10 @@ public struct LMSEndpoints: Sendable {
                 case "submitted": patch.status = .submitted
                 case "draft": patch.status = .draft
                 default: patch.status = .notSubmitted
+                }
+                if patch.status == .submitted || patch.status == .draft {
+                    patch.submittedAt = Self.unixDate(JSONExtract.int(sub, keys: ["timemodified"]))
+                        ?? Self.unixDate(JSONExtract.int(sub, keys: ["timecreated"]))
                 }
                 for plugin in (sub["plugins"] as? [[String: Any]] ?? []) {
                     let pType = JSONExtract.string(plugin, keys: ["type"]) ?? ""

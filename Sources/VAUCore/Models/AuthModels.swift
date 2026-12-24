@@ -1,5 +1,39 @@
 import Foundation
 
+public enum BiometricKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case faceID
+    case touchID
+    case opticID
+    case none
+
+    public var symbolName: String {
+        switch self {
+        case .faceID: "faceid"
+        case .touchID: "touchid"
+        case .opticID: "opticid"
+        case .none: "lock"
+        }
+    }
+
+    public func signInTitle(language: AppLanguage) -> String {
+        switch self {
+        case .faceID: L10n.string("auth.login.face_id", language: language)
+        case .touchID: L10n.string("auth.login.touch_id", language: language)
+        case .opticID: language == .en ? "Sign In with Optic ID" : "Đăng nhập bằng Optic ID"
+        case .none: L10n.string("auth.login.face_id", language: language)
+        }
+    }
+
+    public func toggleTitle(language: AppLanguage) -> String {
+        switch self {
+        case .faceID: L10n.string("personal.face_id", language: language)
+        case .touchID: L10n.string("personal.touch_id", language: language)
+        case .opticID: language == .en ? "Sign In with Optic ID" : "Đăng nhập bằng Optic ID"
+        case .none: L10n.string("personal.face_id", language: language)
+        }
+    }
+}
+
 public enum UserRole: String, Codable, Hashable, Sendable, CaseIterable {
     case student
     case staff

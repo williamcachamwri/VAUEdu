@@ -22,7 +22,7 @@ private enum LMSCourseTab: String, CaseIterable, Hashable {
     }
 }
 
-private struct LMSFilePreviewTarget: Identifiable {
+struct LMSFilePreviewTarget: Identifiable {
     let id: String
     let title: String
     let fileURL: URL
@@ -46,6 +46,7 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
     @State private var expandedSections: Set<Int> = []
     @State private var downloadingFileID: String?
     @State private var activeFilePreview: LMSFilePreviewTarget?
+    @State private var activeReminderDeadline: LMSDeadlineItem?
     @State private var activePage: LMSPageItem?
     @State private var activeAssignment: LMSAssignment?
     @State private var activeQuiz: LMSQuiz?
@@ -135,6 +136,18 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                     pdfContent: pdfContent
                 )
             }
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $activeReminderDeadline) { deadline in
+            NavigationStack {
+                LMSDeadlineReminderSheet(
+                    item: deadline,
+                    feed: feed,
+                    language: language,
+                    onSaved: { msg in toasts.show(msg, failure: false) }
+                )
+            }
+            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $activePage) { page in
@@ -465,34 +478,99 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                     SectionHeader(isVI ? "Bài tập (\(detail.assignments.count))" : "Assignments (\(detail.assignments.count))")
                     LazyVStack(spacing: VAUSpacing.xs) {
                         ForEach(detail.assignments) { assign in
-                            Button {
-                                hapticTick += 1
-                                activeAssignment = assign
-                            } label: {
-                                ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                                    HStack(spacing: VAUSpacing.sm) {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(assign.name)
-                                                .vauTextStyle(.subheadline)
-                                                .fontWeight(.semibold)
-                                                .foregroundStyle(palette.primaryInk)
-                                                .multilineTextAlignment(.leading)
-                                            if let due = assign.dueDate {
-                                                Text((isVI ? "Hạn: " : "Due: ") + due.formatted(date: .abbreviated, time: .shortened))
-                                                    .vauTextStyle(.timestamp)
-                                                    .foregroundStyle(assign.isOverdue() ? palette.danger : palette.secondaryInk)
+                            let category = assign.category()
+                            let tone: StatusPillTone = switch category {
+                            case .submittedOnTime: .success
+                            case .submittedLate: .warning
+                            case .draft: .blue
+                            case .overdue: .danger
+                            case .pending: .copper
+                            }
+                            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                                VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                                    HStack(alignment: .top, spacing: VAUSpacing.sm) {
+                                        Button {
+                                            hapticTick += 1
+                                            activeAssignment = assign
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(assign.name)
+                                                    .vauTextStyle(.subheadline)
+                                                    .fontWeight(.semibold)
+                                                    .foregroundStyle(palette.primaryInk)
+                                                    .multilineTextAlignment(.leading)
+                                                if let due = assign.dueDate {
+                                                    Text((isVI ? "Hạn: " : "Due: ") + due.formatted(date: .abbreviated, time: .shortened))
+                                                        .vauTextStyle(.timestamp)
+                                                        .foregroundStyle(assign.isOverdue() ? palette.danger : palette.secondaryInk)
+                                                }
+                                                if let timing = assign.submissionTimingText(language: language) {
+                                                    Text(timing)
+                                                        .vauTextStyle(.timestamp)
+                                                        .foregroundStyle(assign.isSubmittedLate ? palette.warning : palette.success)
+                                                }
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        VStack(alignment: .trailing, spacing: 6) {
+                                            StatusPill(category.label(language: language), tone: tone, compact: true)
+                                            if !assign.isSubmitted, let due = assign.dueDate {
+                                                LMSReminderBellButton(
+                                                    config: feed.reminderConfig(for: assign.deadlineID),
+                                                    language: language
+                                                ) {
+                                                    hapticTick += 1
+                                                    activeReminderDeadline = LMSDeadlineItem(
+                                                        id: assign.deadlineID,
+                                                        kind: .assignment,
+                                                        courseID: assign.courseID,
+                                                        courseName: resolvedCourse.cleanTitle,
+                                                        title: assign.name,
+                                                        dueDate: due,
+                                                        cutoffDate: assign.cutoffDate,
+                                                        assignmentID: assign.id,
+                                                        cmid: assign.cmid
+                                                    )
+                                                }
                                             }
                                         }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        StatusPill(
-                                            assign.submissionStatus.label(language: language),
-                                            tone: assign.isSubmitted ? .success : (assign.isOverdue() ? .danger : .copper),
-                                            compact: true
-                                        )
+                                    }
+
+                                    if !assign.submittedFiles.isEmpty {
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 6) {
+                                                ForEach(assign.submittedFiles) { file in
+                                                    Button {
+                                                        hapticTick += 1
+                                                        Task { await openFile(file) }
+                                                    } label: {
+                                                        HStack(spacing: 5) {
+                                                            if downloadingFileID == file.id {
+                                                                ProgressView().controlSize(.mini)
+                                                            } else {
+                                                                Image(systemName: file.symbolName)
+                                                                    .font(.caption.weight(.semibold))
+                                                                    .foregroundStyle(palette.accentBlue)
+                                                            }
+                                                            Text(file.fileName)
+                                                                .vauTextStyle(.timestamp)
+                                                                .foregroundStyle(palette.primaryInk)
+                                                                .lineLimit(1)
+                                                        }
+                                                        .padding(.horizontal, 9)
+                                                        .padding(.vertical, 6)
+                                                        .background(palette.elevatedSurface, in: Capsule())
+                                                    }
+                                                    .buttonStyle(.obsidianPressable)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            .buttonStyle(.obsidianPressable)
                         }
                     }
                 }
@@ -501,34 +579,60 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                     SectionHeader(isVI ? "Trắc nghiệm (\(detail.quizzes.count))" : "Quizzes (\(detail.quizzes.count))")
                     LazyVStack(spacing: VAUSpacing.xs) {
                         ForEach(detail.quizzes) { quiz in
-                            Button {
-                                hapticTick += 1
-                                activeQuiz = quiz
-                            } label: {
-                                ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                                    HStack(spacing: VAUSpacing.sm) {
+                            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
+                                HStack(spacing: VAUSpacing.sm) {
+                                    Button {
+                                        hapticTick += 1
+                                        activeQuiz = quiz
+                                    } label: {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(quiz.name)
                                                 .vauTextStyle(.subheadline)
                                                 .fontWeight(.semibold)
                                                 .foregroundStyle(palette.primaryInk)
                                                 .multilineTextAlignment(.leading)
-                                            if quiz.timeLimitSeconds > 0 {
+                                            if let close = quiz.timeClose {
+                                                Text((isVI ? "Đóng: " : "Closes: ") + close.formatted(date: .abbreviated, time: .shortened))
+                                                    .vauTextStyle(.timestamp)
+                                                    .foregroundStyle(palette.secondaryInk)
+                                            } else if quiz.timeLimitSeconds > 0 {
                                                 Text("\(quiz.timeLimitSeconds / 60) " + (isVI ? "phút" : "min"))
                                                     .vauTextStyle(.timestamp)
                                                     .foregroundStyle(palette.secondaryInk)
                                             }
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    VStack(alignment: .trailing, spacing: 6) {
                                         StatusPill(
                                             quiz.isFinished ? (isVI ? "Đã làm" : "Done") : (isVI ? "Chưa làm" : "Pending"),
                                             tone: quiz.isFinished ? .success : .copper,
                                             compact: true
                                         )
+                                        if !quiz.isFinished, let close = quiz.timeClose {
+                                            LMSReminderBellButton(
+                                                config: feed.reminderConfig(for: "quiz-\(quiz.id)"),
+                                                language: language
+                                            ) {
+                                                hapticTick += 1
+                                                activeReminderDeadline = LMSDeadlineItem(
+                                                    id: "quiz-\(quiz.id)",
+                                                    kind: .quiz,
+                                                    courseID: quiz.courseID,
+                                                    courseName: resolvedCourse.cleanTitle,
+                                                    title: quiz.name,
+                                                    dueDate: close,
+                                                    quizID: quiz.id,
+                                                    cmid: quiz.cmid
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            .buttonStyle(.obsidianPressable)
                         }
                     }
                 }
@@ -750,6 +854,7 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
     @State private var isSubmitting = false
     @State private var showsConfirmSubmit = false
     @State private var activePreview: LMSFilePreviewTarget?
+    @State private var activeReminder: LMSDeadlineItem?
     @State private var downloadingID: String?
     #if canImport(PhotosUI) && os(iOS)
     @State private var photoItems: [PhotosPickerItem] = []
@@ -762,14 +867,23 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
                     VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                        let category = assignment.category()
+                        let tone: StatusPillTone = switch category {
+                        case .submittedOnTime: .success
+                        case .submittedLate: .warning
+                        case .draft: .blue
+                        case .overdue: .danger
+                        case .pending: .copper
+                        }
+
                         HStack {
                             Text(assignment.courseName)
                                 .vauTextStyle(.footnoteMedium)
                                 .foregroundStyle(palette.accentBlue)
                             Spacer()
                             StatusPill(
-                                assignment.submissionStatus.label(language: language),
-                                tone: assignment.isSubmitted ? .success : (assignment.isOverdue() ? .danger : .copper),
+                                category.label(language: language),
+                                tone: tone,
                                 compact: true
                             )
                         }
@@ -779,12 +893,45 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
                             .foregroundStyle(palette.primaryInk)
 
                         if let due = assignment.dueDate {
+                            HStack(spacing: 8) {
+                                Label(
+                                    (isVI ? "Hạn nộp: " : "Due: ") + due.formatted(date: .abbreviated, time: .shortened),
+                                    systemImage: "clock"
+                                )
+                                .vauTextStyle(.footnote)
+                                .foregroundStyle(assignment.isOverdue() ? palette.danger : palette.secondaryInk)
+
+                                Spacer(minLength: 4)
+
+                                if !assignment.isSubmitted {
+                                    LMSReminderBellButton(
+                                        config: feed.reminderConfig(for: assignment.deadlineID),
+                                        language: language,
+                                        compact: false
+                                    ) {
+                                        activeReminder = LMSDeadlineItem(
+                                            id: assignment.deadlineID,
+                                            kind: .assignment,
+                                            courseID: assignment.courseID,
+                                            courseName: course?.cleanTitle ?? assignment.courseName,
+                                            title: assignment.name,
+                                            dueDate: due,
+                                            cutoffDate: assignment.cutoffDate,
+                                            assignmentID: assignment.id,
+                                            cmid: assignment.cmid
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if let timing = assignment.submissionTimingText(language: language) {
                             Label(
-                                (isVI ? "Hạn nộp: " : "Due: ") + due.formatted(date: .abbreviated, time: .shortened),
-                                systemImage: "clock"
+                                timing,
+                                systemImage: assignment.isSubmittedLate ? "exclamationmark.triangle" : "checkmark.circle"
                             )
-                            .vauTextStyle(.footnote)
-                            .foregroundStyle(assignment.isOverdue() ? palette.danger : palette.secondaryInk)
+                            .vauTextStyle(.footnoteMedium)
+                            .foregroundStyle(assignment.isSubmittedLate ? palette.warning : palette.success)
                         }
 
                         if let grade = assignment.gradeDisplay, !grade.isEmpty {
@@ -899,6 +1046,18 @@ struct LMSAssignmentDetailSheet<PDFContent: View>: View {
                     pdfContent: pdfContent
                 )
             }
+        }
+        .sheet(item: $activeReminder) { deadline in
+            NavigationStack {
+                LMSDeadlineReminderSheet(
+                    item: deadline,
+                    feed: feed,
+                    language: language,
+                    onSaved: { msg in onToast(msg, false) }
+                )
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
             isVI ? "Xác nhận nộp bài?" : "Submit Assignment?",
@@ -1105,6 +1264,7 @@ struct LMSQuizDetailSheet: View {
     @State private var isStarting = false
     @State private var isSubmittingAttempt = false
     @State private var showsFinishConfirm = false
+    @State private var activeReminder: LMSDeadlineItem?
 
     private var isVI: Bool { language == .vi }
 
@@ -1186,11 +1346,44 @@ struct LMSQuizDetailSheet: View {
                             .foregroundStyle(palette.tertiaryInk)
                     }
                     if let close = detail.timeClose {
-                        Text((isVI ? "Đóng: " : "Closes: ") + close.formatted(date: .abbreviated, time: .shortened))
-                            .vauTextStyle(.timestamp)
-                            .foregroundStyle(palette.tertiaryInk)
+                        HStack {
+                            Text((isVI ? "Đóng: " : "Closes: ") + close.formatted(date: .abbreviated, time: .shortened))
+                                .vauTextStyle(.timestamp)
+                                .foregroundStyle(palette.tertiaryInk)
+                            Spacer()
+                            if !detail.isFinished {
+                                LMSReminderBellButton(
+                                    config: feed.reminderConfig(for: "quiz-\(detail.id)"),
+                                    language: language,
+                                    compact: false
+                                ) {
+                                    activeReminder = LMSDeadlineItem(
+                                        id: "quiz-\(detail.id)",
+                                        kind: .quiz,
+                                        courseID: detail.courseID,
+                                        courseName: detail.courseName,
+                                        title: detail.name,
+                                        dueDate: close,
+                                        quizID: detail.id,
+                                        cmid: detail.cmid
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+            }
+            .sheet(item: $activeReminder) { deadline in
+                NavigationStack {
+                    LMSDeadlineReminderSheet(
+                        item: deadline,
+                        feed: feed,
+                        language: language,
+                        onSaved: { msg in onToast(msg, false) }
+                    )
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
 
             if !detail.preventReasons.isEmpty {
@@ -1788,7 +1981,7 @@ private struct LMSPageReaderSheet: View {
     }
 }
 
-private struct LMSFileViewerSheet<PDFContent: View>: View {
+struct LMSFileViewerSheet<PDFContent: View>: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.dismiss) private var dismiss
 
@@ -1818,25 +2011,8 @@ private struct LMSFileViewerSheet<PDFContent: View>: View {
                 pdfContent(context, $currentPage, theme)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: VAUSpacing.md) {
-                    Image(systemName: "doc.fill")
-                        .font(.system(size: 46))
-                        .foregroundStyle(palette.accentBlue)
-                    Text(title)
-                        .vauTextStyle(.headline)
-                        .foregroundStyle(palette.primaryInk)
-                        .multilineTextAlignment(.center)
-                    ShareLink(item: fileURL) {
-                        Label(language == .en ? "Open / Share File" : "Mở hoặc chia sẻ tệp", systemImage: "square.and.arrow.up")
-                            .vauTextStyle(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(palette.onAccent)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 12)
-                            .background(palette.accentBlue, in: Capsule())
-                    }
-                }
-                .padding(VAUSpacing.xl)
+                LMSQuickLookPreview(fileURL: fileURL)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .overlay(alignment: .bottom) {

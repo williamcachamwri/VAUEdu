@@ -71,6 +71,10 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
         biometricBridge.isAvailable()
     }
 
+    func biometricKind() async -> BiometricKind {
+        biometricBridge.kind()
+    }
+
     func authenticateBiometrically(reason: String) async throws -> Bool {
         try await biometricBridge.authenticate(reason: reason)
     }
@@ -89,6 +93,18 @@ nonisolated struct IOSPlatformBridge: PlatformBridge {
 
     func cancelAllStudyReminders() async {
         await reminderScheduler.cancelAllReminders()
+    }
+
+    func syncLMSDeadlineReminders(_ reminders: [LocalLMSDeadlineReminder]) async throws {
+        try await reminderScheduler.syncLMSDeadlineReminders(reminders)
+    }
+
+    func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder] {
+        await reminderScheduler.listScheduledLMSDeadlineReminders()
+    }
+
+    func cancelAllLMSDeadlineReminders() async {
+        await reminderScheduler.cancelAllLMSDeadlineReminders()
     }
 
     func openExternalURL(_ url: URL) async -> Bool {

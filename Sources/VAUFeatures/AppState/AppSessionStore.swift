@@ -33,6 +33,7 @@ public final class AppSessionStore {
     public private(set) var isAuthenticating: Bool = false
     public private(set) var authErrorMessage: String?
     public private(set) var biometricAvailable: Bool = false
+    public private(set) var biometricKind: BiometricKind = .none
     public private(set) var biometricEnabled: Bool = false
     public private(set) var rememberMe: Bool = false
     public private(set) var rememberedUsername: String?
@@ -105,6 +106,7 @@ public final class AppSessionStore {
 
         preferences = await preferencesStore.loadSnapshot()
         biometricAvailable = await platformBridge.isBiometricAuthenticationAvailable()
+        biometricKind = await platformBridge.biometricKind()
         biometricEnabled = sessionVault.isBiometricEnabled()
         rememberMe = sessionVault.isRememberMeEnabled()
         rememberedUsername = sessionVault.loadRememberedUsername()
@@ -231,18 +233,42 @@ public final class AppSessionStore {
 
         do {
             let approved = try await platformBridge.authenticateBiometrically(
-                reason: localized("auth.login.face_id")
+                reason: biometricKind.signInTitle(language: language)
             )
             guard approved else {
                 authErrorMessage = localized("auth.errors.biometric_failed")
                 return
             }
 
-            guard let offlineToken = try sessionVault.unlockBiometricOfflineToken() else {
-                throw AuthError.noRefreshToken
+            let unlockedToken = try sessionVault.unlockBiometricOfflineToken()
+            let unlockedWebCreds = try? sessionVault.unlockBiometricWebCredentials()
+
+            let refreshed: TokenBundle
+            do {
+                guard let offlineToken = unlockedToken else {
+                    throw AuthError.noRefreshToken
+                }
+                refreshed = try await oidcEndpoints.refreshAccessToken(refreshToken: offlineToken)
+            } catch {
+                guard let creds = unlockedWebCreds else {
+                    throw error
+                }
+                let transaction = try PKCEGenerator.makeTransaction(environment: environment)
+                let callback = try await platformBridge.performSilentOIDCLogin(
+                    transaction: transaction,
+                    username: creds.username,
+                    password: creds.password
+                )
+                guard callback.state == transaction.state else {
+                    throw AuthError.invalidState
+                }
+                let exchange = try await oidcEndpoints.exchangeAuthorizationCode(
+                    code: callback.authorizationCode,
+                    transaction: transaction
+                )
+                refreshed = exchange.tokens
             }
 
-            let refreshed = try await oidcEndpoints.refreshAccessToken(refreshToken: offlineToken)
             let claims = try JWTDecoder.decode(refreshed.accessToken)
             let savedRole = try? sessionVault.loadUserRole()
             let role = try JWTDecoder.resolveRole(
@@ -268,6 +294,9 @@ public final class AppSessionStore {
 
             try sessionVault.saveTokens(refreshed)
             try sessionVault.saveUserRole(.student)
+            if let creds = unlockedWebCreds {
+                try? sessionVault.saveExternalWebCredentials(creds)
+            }
             if let rotatedRefresh = refreshed.refreshToken, !rotatedRefresh.isEmpty {
                 try? sessionVault.biometricVault.saveOfflineToken(rotatedRefresh)
             }
@@ -304,7 +333,7 @@ public final class AppSessionStore {
 
         do {
             let approved = try await platformBridge.authenticateBiometrically(
-                reason: localized("personal.face_id")
+                reason: biometricKind.toggleTitle(language: language)
             )
             guard approved else {
                 biometricEnabled = false
@@ -445,7 +474,23 @@ public final class AppSessionStore {
         isProfileConfirmationPresented = false
         profileConfirmationURL = nil
 
-        if case let .live(tokens) = sessionState.context?.mode {
+        let activeStudentCode = currentIdentity?.studentCode
+        let preserveBiometric = biometricEnabled && (
+            sessionVault.isBiometricTokenLocked()
+                || sessionState.context?.mode.tokens?.hasRefreshToken == true
+        )
+
+        if preserveBiometric {
+            // Sync latest rotated refresh token & portal SSO credentials into biometric vault before clearing active session.
+            if case let .live(tokens) = sessionState.context?.mode, tokens.hasRefreshToken {
+                try? sessionVault.saveTokens(tokens)
+                try? sessionVault.lockActiveRefreshTokenForBiometrics()
+            }
+            if rememberedUsername == nil, let code = activeStudentCode, !code.isEmpty {
+                rememberedUsername = code
+                try? sessionVault.saveRememberedUsername(code)
+            }
+        } else if case let .live(tokens) = sessionState.context?.mode {
             if let refreshToken = tokens.refreshToken, !refreshToken.isEmpty {
                 do {
                     try await oidcEndpoints.revokeRefreshToken(refreshToken)
@@ -464,20 +509,21 @@ public final class AppSessionStore {
         }
 
         try? sessionVault.clearActiveSession(
-            preserveRememberedUsername: rememberMe,
-            preserveBiometricVault: false
+            preserveRememberedUsername: rememberMe || preserveBiometric,
+            preserveBiometricVault: preserveBiometric
         )
         try? await cacheStore.clearAll()
         await platformBridge.clearLibraryWebSession()
         await platformBridge.clearAllPortalWebSessions()
         await platformBridge.cancelAllStudyReminders()
+        await platformBridge.cancelAllLMSDeadlineReminders()
 
-        biometricEnabled = false
+        biometricEnabled = preserveBiometric && sessionVault.isBiometricEnabled()
         unreadNoticeCount = 0
         refreshCoordinator = nil
         activeRepository = UnauthenticatedStudentRepository()
         sessionGeneration += 1
-        if !rememberMe {
+        if !(rememberMe || preserveBiometric) {
             rememberedUsername = nil
         }
 

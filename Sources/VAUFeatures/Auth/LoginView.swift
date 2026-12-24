@@ -353,9 +353,9 @@ public struct LoginView: View {
                     signIn(biometric: true)
                 } label: {
                     HStack(spacing: VAUSpacing.xs) {
-                        VAUIcon("faceid")
+                        VAUIcon(sessionStore.biometricKind.symbolName)
                             .font(VAUType.headline)
-                        Text(sessionStore.localized("auth.login.face_id"))
+                        Text(sessionStore.biometricKind.signInTitle(language: sessionStore.language))
                             .vauTextStyle(.bodyMedium)
                             .lineLimit(1)
                             .minimumScaleFactor(0.84)

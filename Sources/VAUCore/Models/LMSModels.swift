@@ -87,6 +87,7 @@ public struct LMSCourse: Identifiable, Codable, Hashable, Sendable {
     public let isHidden: Bool
     public let assignmentTotal: Int
     public let assignmentSubmitted: Int
+    public let assignmentSubmittedLate: Int
     public let assignmentGraded: Int
     public let quizTotal: Int
     public let quizFinished: Int
@@ -109,6 +110,7 @@ public struct LMSCourse: Identifiable, Codable, Hashable, Sendable {
         isHidden: Bool = false,
         assignmentTotal: Int = 0,
         assignmentSubmitted: Int = 0,
+        assignmentSubmittedLate: Int = 0,
         assignmentGraded: Int = 0,
         quizTotal: Int = 0,
         quizFinished: Int = 0,
@@ -130,6 +132,7 @@ public struct LMSCourse: Identifiable, Codable, Hashable, Sendable {
         self.isHidden = isHidden
         self.assignmentTotal = assignmentTotal
         self.assignmentSubmitted = assignmentSubmitted
+        self.assignmentSubmittedLate = assignmentSubmittedLate
         self.assignmentGraded = assignmentGraded
         self.quizTotal = quizTotal
         self.quizFinished = quizFinished
@@ -139,6 +142,7 @@ public struct LMSCourse: Identifiable, Codable, Hashable, Sendable {
     public func withMetrics(
         assignmentTotal: Int,
         assignmentSubmitted: Int,
+        assignmentSubmittedLate: Int = 0,
         assignmentGraded: Int,
         quizTotal: Int,
         quizFinished: Int,
@@ -161,6 +165,7 @@ public struct LMSCourse: Identifiable, Codable, Hashable, Sendable {
             isHidden: isHidden,
             assignmentTotal: assignmentTotal,
             assignmentSubmitted: assignmentSubmitted,
+            assignmentSubmittedLate: assignmentSubmittedLate,
             assignmentGraded: assignmentGraded,
             quizTotal: quizTotal,
             quizFinished: quizFinished,
@@ -186,11 +191,16 @@ public struct LMSCourse: Identifiable, Codable, Hashable, Sendable {
             isHidden: isHidden,
             assignmentTotal: assignmentTotal,
             assignmentSubmitted: assignmentSubmitted,
+            assignmentSubmittedLate: assignmentSubmittedLate,
             assignmentGraded: assignmentGraded,
             quizTotal: quizTotal,
             quizFinished: quizFinished,
             gradeText: gradeText
         )
+    }
+
+    public var assignmentSubmittedOnTime: Int {
+        max(0, assignmentSubmitted - assignmentSubmittedLate)
     }
 
     /// Extracts the 12-digit VAU course section code such as `"010151100416"`.
@@ -474,6 +484,24 @@ public enum LMSAssignmentSubmissionState: String, Codable, Hashable, Sendable {
     }
 }
 
+public enum LMSAssignmentCategory: String, Codable, Hashable, Sendable, CaseIterable {
+    case submittedOnTime
+    case submittedLate
+    case draft
+    case overdue
+    case pending
+
+    public func label(language: AppLanguage) -> String {
+        switch self {
+        case .submittedOnTime: language == .en ? "Submitted" : "Đã nộp"
+        case .submittedLate: language == .en ? "Submitted Late" : "Nộp trễ"
+        case .draft: language == .en ? "Draft" : "Bản nháp"
+        case .overdue: language == .en ? "Overdue" : "Quá hạn"
+        case .pending: language == .en ? "Pending" : "Chưa nộp"
+        }
+    }
+}
+
 public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
     public let id: Int
     public let cmid: Int
@@ -489,6 +517,7 @@ public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
     public let allowOnlineText: Bool
     public let maxFiles: Int
     public let submissionStatus: LMSAssignmentSubmissionState
+    public let submittedAt: Date?
     public let gradingStatus: String?
     public let gradeDisplay: String?
     public let feedbackHTML: String?
@@ -497,6 +526,8 @@ public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
     public let introAttachments: [LMSFileItem]
     public let canEdit: Bool
     public let canSubmit: Bool
+    public let isLocked: Bool
+    public let submissionsEnabled: Bool
 
     public init(
         id: Int,
@@ -513,6 +544,7 @@ public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
         allowOnlineText: Bool = false,
         maxFiles: Int = 5,
         submissionStatus: LMSAssignmentSubmissionState = .notSubmitted,
+        submittedAt: Date? = nil,
         gradingStatus: String? = nil,
         gradeDisplay: String? = nil,
         feedbackHTML: String? = nil,
@@ -520,7 +552,9 @@ public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
         submittedOnlineText: String? = nil,
         introAttachments: [LMSFileItem] = [],
         canEdit: Bool = false,
-        canSubmit: Bool = false
+        canSubmit: Bool = false,
+        isLocked: Bool = false,
+        submissionsEnabled: Bool = true
     ) {
         self.id = id
         self.cmid = cmid
@@ -536,6 +570,7 @@ public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
         self.allowOnlineText = allowOnlineText
         self.maxFiles = maxFiles
         self.submissionStatus = submissionStatus
+        self.submittedAt = submittedAt
         self.gradingStatus = gradingStatus
         self.gradeDisplay = gradeDisplay
         self.feedbackHTML = feedbackHTML
@@ -544,14 +579,65 @@ public struct LMSAssignment: Identifiable, Codable, Hashable, Sendable {
         self.introAttachments = introAttachments
         self.canEdit = canEdit
         self.canSubmit = canSubmit
+        self.isLocked = isLocked
+        self.submissionsEnabled = submissionsEnabled
     }
 
+    public var deadlineID: String { "assign-\(id)" }
     public var isSubmitted: Bool { submissionStatus == .submitted }
     public var isGraded: Bool { gradingStatus?.lowercased() == "graded" }
+
+    /// Submitted strictly after `dueDate` (separated from on-time/early submissions).
+    public var isSubmittedLate: Bool {
+        guard submissionStatus == .submitted, let dueDate, let submittedAt else { return false }
+        return submittedAt > dueDate
+    }
+
+    /// Submitted on time or early (unified bucket when `submissionStatus == .submitted && !isSubmittedLate`).
+    public var isSubmittedOnTimeOrEarly: Bool {
+        submissionStatus == .submitted && !isSubmittedLate
+    }
+
+    /// Positive means late by N seconds; negative means early by N seconds.
+    public var submissionDeltaSeconds: TimeInterval? {
+        guard submissionStatus == .submitted, let dueDate, let submittedAt else { return nil }
+        return submittedAt.timeIntervalSince(dueDate)
+    }
 
     public func isOverdue(at now: Date = Date()) -> Bool {
         guard !isSubmitted, let dueDate else { return false }
         return dueDate < now
+    }
+
+    public func canStillSubmitLate(at now: Date = Date()) -> Bool {
+        guard !isSubmitted, !isLocked, submissionsEnabled else { return false }
+        if let cutoffDate {
+            return cutoffDate > now
+        }
+        return canEdit || canSubmit
+    }
+
+    public func category(at now: Date = Date()) -> LMSAssignmentCategory {
+        if isSubmittedLate { return .submittedLate }
+        if submissionStatus == .submitted { return .submittedOnTime }
+        if submissionStatus == .draft { return .draft }
+        if isOverdue(at: now) { return .overdue }
+        return .pending
+    }
+
+    public func submissionTimingText(language: AppLanguage) -> String? {
+        guard let delta = submissionDeltaSeconds else { return nil }
+        let isVI = language == .vi
+        let absSec = abs(delta)
+        if delta > 0 {
+            let dur = LMSReminderFormatter.formatDuration(seconds: absSec, language: language)
+            return isVI ? "Nộp trễ \(dur)" : "Late by \(dur)"
+        }
+        if absSec >= 60 {
+            let dur = LMSReminderFormatter.formatDuration(seconds: absSec, language: language)
+            return isVI ? "Nộp sớm \(dur)" : "Early by \(dur)"
+        }
+        return isVI ? "Nộp đúng hạn" : "Submitted on time"
     }
 }
 
@@ -712,6 +798,8 @@ public struct LMSForum: Identifiable, Codable, Hashable, Sendable {
     public let type: String
     public let introHTML: String?
     public let discussionCount: Int
+    public let dueDate: Date?
+    public let cutoffDate: Date?
 
     public init(
         id: Int,
@@ -720,7 +808,9 @@ public struct LMSForum: Identifiable, Codable, Hashable, Sendable {
         name: String,
         type: String = "general",
         introHTML: String? = nil,
-        discussionCount: Int = 0
+        discussionCount: Int = 0,
+        dueDate: Date? = nil,
+        cutoffDate: Date? = nil
     ) {
         self.id = id
         self.cmid = cmid
@@ -729,7 +819,11 @@ public struct LMSForum: Identifiable, Codable, Hashable, Sendable {
         self.type = type
         self.introHTML = introHTML
         self.discussionCount = discussionCount
+        self.dueDate = dueDate
+        self.cutoffDate = cutoffDate
     }
+
+    public var deadlineID: String { "forum-\(id)" }
 }
 
 public struct LMSForumDiscussion: Identifiable, Codable, Hashable, Sendable {
@@ -1126,17 +1220,342 @@ public struct LMSCourseDetail: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - Unified Deadlines & Local Notification Reminders
+
+public enum LMSDeadlineKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case assignment
+    case quiz
+    case forum
+    case attendance
+    case other
+
+    public var symbolName: String {
+        switch self {
+        case .assignment: "doc.badge.arrow.up"
+        case .quiz: "checklist"
+        case .forum: "bubble.left.and.bubble.right"
+        case .attendance: "checkmark.circle"
+        case .other: "calendar.badge.clock"
+        }
+    }
+
+    public func label(language: AppLanguage) -> String {
+        switch self {
+        case .assignment: language == .en ? "Assignment" : "Bài tập"
+        case .quiz: language == .en ? "Quiz" : "Trắc nghiệm"
+        case .forum: language == .en ? "Forum" : "Diễn đàn"
+        case .attendance: language == .en ? "Attendance" : "Điểm danh"
+        case .other: language == .en ? "Deadline" : "Hạn nộp"
+        }
+    }
+}
+
+public struct LMSDeadlineItem: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
+    public let kind: LMSDeadlineKind
+    public let courseID: Int?
+    public let courseName: String
+    public let courseCode: String?
+    public let semesterTag: String?
+    public let title: String
+    public let dueDate: Date
+    public let cutoffDate: Date?
+    public let submittedAt: Date?
+    public let isCompleted: Bool
+    public let isSubmittedLate: Bool
+    public let allowsLateSubmission: Bool
+    public let assignmentID: Int?
+    public let quizID: Int?
+    public let cmid: Int?
+    public let submittedFiles: [LMSFileItem]
+
+    public init(
+        id: String,
+        kind: LMSDeadlineKind,
+        courseID: Int? = nil,
+        courseName: String,
+        courseCode: String? = nil,
+        semesterTag: String? = nil,
+        title: String,
+        dueDate: Date,
+        cutoffDate: Date? = nil,
+        submittedAt: Date? = nil,
+        isCompleted: Bool = false,
+        isSubmittedLate: Bool = false,
+        allowsLateSubmission: Bool = false,
+        assignmentID: Int? = nil,
+        quizID: Int? = nil,
+        cmid: Int? = nil,
+        submittedFiles: [LMSFileItem] = []
+    ) {
+        self.id = id
+        self.kind = kind
+        self.courseID = courseID
+        self.courseName = courseName
+        self.courseCode = courseCode
+        self.semesterTag = semesterTag
+        self.title = title
+        self.dueDate = dueDate
+        self.cutoffDate = cutoffDate
+        self.submittedAt = submittedAt
+        self.isCompleted = isCompleted
+        self.isSubmittedLate = isSubmittedLate
+        self.allowsLateSubmission = allowsLateSubmission
+        self.assignmentID = assignmentID
+        self.quizID = quizID
+        self.cmid = cmid
+        self.submittedFiles = submittedFiles
+    }
+
+    public func isOverdue(at now: Date = Date()) -> Bool {
+        !isCompleted && dueDate < now
+    }
+
+    public func countdownLabel(at now: Date = Date(), language: AppLanguage) -> String {
+        let isVI = language == .vi
+        let delta = dueDate.timeIntervalSince(now)
+        if delta >= 0 {
+            let dur = LMSReminderFormatter.formatDuration(seconds: delta, language: language)
+            return isVI ? "Còn \(dur)" : "Due in \(dur)"
+        } else {
+            let dur = LMSReminderFormatter.formatDuration(seconds: abs(delta), language: language)
+            return isVI ? "Quá hạn \(dur)" : "Overdue \(dur)"
+        }
+    }
+}
+
+public enum LMSReminderPreset: Int, CaseIterable, Identifiable, Codable, Hashable, Sendable {
+    case minutes30 = 30
+    case minutes60 = 60
+    case days1 = 1440
+    case days2 = 2880
+    case days3 = 4320
+
+    public var id: Int { rawValue }
+    public var minutes: Int { rawValue }
+
+    public func label(language: AppLanguage) -> String {
+        LMSReminderFormatter.formatLead(minutes: rawValue, language: language)
+    }
+}
+
+public struct LMSDeadlineReminderConfig: Codable, Hashable, Sendable {
+    public var leadMinutesList: [Int]
+    public var customFireDates: [Date]
+
+    public init(leadMinutesList: [Int] = [], customFireDates: [Date] = []) {
+        self.leadMinutesList = Self.normalizedLeads(leadMinutesList)
+        self.customFireDates = Self.normalizedDates(customFireDates)
+    }
+
+    public var isEmpty: Bool {
+        leadMinutesList.isEmpty && customFireDates.isEmpty
+    }
+
+    public var totalCount: Int {
+        leadMinutesList.count + customFireDates.count
+    }
+
+    public mutating func toggleLeadMinutes(_ minutes: Int) {
+        let clamped = max(1, min(minutes, 43_200))
+        if let idx = leadMinutesList.firstIndex(of: clamped) {
+            leadMinutesList.remove(at: idx)
+        } else {
+            leadMinutesList.append(clamped)
+            leadMinutesList = Self.normalizedLeads(leadMinutesList)
+        }
+    }
+
+    public mutating func addLeadMinutes(_ minutes: Int) {
+        let clamped = max(1, min(minutes, 43_200))
+        if !leadMinutesList.contains(clamped) {
+            leadMinutesList.append(clamped)
+            leadMinutesList = Self.normalizedLeads(leadMinutesList)
+        }
+    }
+
+    public mutating func removeLeadMinutes(_ minutes: Int) {
+        leadMinutesList.removeAll { $0 == minutes }
+    }
+
+    public mutating func addCustomFireDate(_ date: Date) {
+        if !customFireDates.contains(where: { abs($0.timeIntervalSince(date)) < 30 }) {
+            customFireDates.append(date)
+            customFireDates = Self.normalizedDates(customFireDates)
+        }
+    }
+
+    public mutating func removeCustomFireDate(_ date: Date) {
+        customFireDates.removeAll { abs($0.timeIntervalSince(date)) < 30 }
+    }
+
+    public static func normalizedLeads(_ raw: [Int]) -> [Int] {
+        Array(Set(raw.map { max(1, min($0, 43_200)) })).sorted()
+    }
+
+    public static func normalizedDates(_ raw: [Date]) -> [Date] {
+        raw.sorted()
+    }
+}
+
+public struct LocalLMSDeadlineReminder: Identifiable, Codable, Hashable, Sendable {
+    public let id: String
+    public let deadlineID: String
+    public let title: String
+    public let courseTitle: String
+    public let kind: LMSDeadlineKind
+    public let dueDate: Date
+    public let triggerDate: Date
+    public let leadMinutes: Int
+
+    public init(
+        id: String,
+        deadlineID: String,
+        title: String,
+        courseTitle: String,
+        kind: LMSDeadlineKind,
+        dueDate: Date,
+        triggerDate: Date,
+        leadMinutes: Int
+    ) {
+        self.id = id
+        self.deadlineID = deadlineID
+        self.title = title
+        self.courseTitle = courseTitle
+        self.kind = kind
+        self.dueDate = dueDate
+        self.triggerDate = triggerDate
+        self.leadMinutes = leadMinutes
+    }
+
+    public static func buildReminders(
+        deadlines: [LMSDeadlineItem],
+        configs: [String: LMSDeadlineReminderConfig],
+        now: Date = Date()
+    ) -> [LocalLMSDeadlineReminder] {
+        var results: [LocalLMSDeadlineReminder] = []
+        for item in deadlines {
+            guard !item.isCompleted, let cfg = configs[item.id], !cfg.isEmpty else { continue }
+            for lead in cfg.leadMinutesList {
+                let fireDate = item.dueDate.addingTimeInterval(-TimeInterval(lead * 60))
+                guard fireDate > now else { continue }
+                results.append(
+                    LocalLMSDeadlineReminder(
+                        id: "\(item.id).m\(lead)",
+                        deadlineID: item.id,
+                        title: item.title,
+                        courseTitle: item.courseName,
+                        kind: item.kind,
+                        dueDate: item.dueDate,
+                        triggerDate: fireDate,
+                        leadMinutes: lead
+                    )
+                )
+            }
+            for customDate in cfg.customFireDates {
+                guard customDate > now else { continue }
+                let lead = max(0, Int(item.dueDate.timeIntervalSince(customDate) / 60))
+                let epoch = Int(customDate.timeIntervalSince1970)
+                results.append(
+                    LocalLMSDeadlineReminder(
+                        id: "\(item.id).at\(epoch)",
+                        deadlineID: item.id,
+                        title: item.title,
+                        courseTitle: item.courseName,
+                        kind: item.kind,
+                        dueDate: item.dueDate,
+                        triggerDate: customDate,
+                        leadMinutes: lead
+                    )
+                )
+            }
+        }
+        return results.sorted { $0.triggerDate < $1.triggerDate }
+    }
+}
+
+public enum LMSReminderFormatter: Sendable {
+    public static func formatLead(minutes: Int, language: AppLanguage) -> String {
+        let isVI = language == .vi
+        let clamped = max(1, minutes)
+        if clamped % 1440 == 0 {
+            let days = clamped / 1440
+            return isVI ? "\(days) ngày" : "\(days)d"
+        }
+        if clamped >= 1440 {
+            let days = clamped / 1440
+            let remHours = (clamped % 1440) / 60
+            if remHours > 0 {
+                return isVI ? "\(days) ngày \(remHours) giờ" : "\(days)d \(remHours)h"
+            }
+            return isVI ? "\(days) ngày" : "\(days)d"
+        }
+        if clamped == 60 {
+            return isVI ? "60 phút" : "60 min"
+        }
+        if clamped % 60 == 0 {
+            let hours = clamped / 60
+            return isVI ? "\(hours) giờ" : "\(hours)h"
+        }
+        if clamped > 60 {
+            let hours = clamped / 60
+            let mins = clamped % 60
+            return isVI ? "\(hours) giờ \(mins) phút" : "\(hours)h \(mins)m"
+        }
+        return isVI ? "\(clamped) phút" : "\(clamped)m"
+    }
+
+    public static func formatCompactLead(minutes: Int, language: AppLanguage) -> String {
+        let isVI = language == .vi
+        let clamped = max(1, minutes)
+        if clamped >= 1440 && clamped % 1440 == 0 {
+            let d = clamped / 1440
+            return isVI ? "\(d) ngày" : "\(d)d"
+        }
+        if clamped >= 60 && clamped % 60 == 0 {
+            let h = clamped / 60
+            return isVI ? "\(h)g" : "\(h)h"
+        }
+        return isVI ? "\(clamped)p" : "\(clamped)m"
+    }
+
+    public static func formatDuration(seconds: TimeInterval, language: AppLanguage) -> String {
+        let isVI = language == .vi
+        let totalMinutes = max(1, Int((seconds / 60).rounded()))
+        let days = totalMinutes / 1440
+        let hours = (totalMinutes % 1440) / 60
+        let mins = totalMinutes % 60
+        if days > 0 {
+            if hours > 0 {
+                return isVI ? "\(days) ngày \(hours) giờ" : "\(days)d \(hours)h"
+            }
+            return isVI ? "\(days) ngày" : "\(days)d"
+        }
+        if hours > 0 {
+            if mins > 0 {
+                return isVI ? "\(hours) giờ \(mins) phút" : "\(hours)h \(mins)m"
+            }
+            return isVI ? "\(hours) giờ" : "\(hours)h"
+        }
+        return isVI ? "\(mins) phút" : "\(mins)m"
+    }
+}
+
 public struct LMSProgressSummary: Codable, Hashable, Sendable {
     public let activeSemesterLabel: String?
     public let totalCourses: Int
     public let activeCoursesCount: Int
     public let totalTasks: Int
     public let completedTasks: Int
+    public let submittedOnTimeCount: Int
+    public let submittedLateCount: Int
+    public let submittedFilesCount: Int
     public let pendingTasks: Int
     public let gradedTasks: Int
     public let overdueTasks: Int
     public let overallFraction: Double
     public let nextEvent: LMSCalendarEvent?
+    public let upcomingDeadlines: [LMSDeadlineItem]
     public let recentItem: LMSRecentItem?
     public let highlightCourses: [LMSCourse]
     public let unreadMessagesCount: Int
@@ -1148,11 +1567,15 @@ public struct LMSProgressSummary: Codable, Hashable, Sendable {
         activeCoursesCount: Int = 0,
         totalTasks: Int = 0,
         completedTasks: Int = 0,
+        submittedOnTimeCount: Int = 0,
+        submittedLateCount: Int = 0,
+        submittedFilesCount: Int = 0,
         pendingTasks: Int = 0,
         gradedTasks: Int = 0,
         overdueTasks: Int = 0,
         overallFraction: Double = 0,
         nextEvent: LMSCalendarEvent? = nil,
+        upcomingDeadlines: [LMSDeadlineItem] = [],
         recentItem: LMSRecentItem? = nil,
         highlightCourses: [LMSCourse] = [],
         unreadMessagesCount: Int = 0,
@@ -1163,11 +1586,15 @@ public struct LMSProgressSummary: Codable, Hashable, Sendable {
         self.activeCoursesCount = activeCoursesCount
         self.totalTasks = totalTasks
         self.completedTasks = completedTasks
+        self.submittedOnTimeCount = submittedOnTimeCount
+        self.submittedLateCount = submittedLateCount
+        self.submittedFilesCount = submittedFilesCount
         self.pendingTasks = pendingTasks
         self.gradedTasks = gradedTasks
         self.overdueTasks = overdueTasks
         self.overallFraction = overallFraction
         self.nextEvent = nextEvent
+        self.upcomingDeadlines = upcomingDeadlines
         self.recentItem = recentItem
         self.highlightCourses = highlightCourses
         self.unreadMessagesCount = unreadMessagesCount
@@ -1184,6 +1611,7 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
     public let courses: [LMSCourse]
     public let assignments: [LMSAssignment]
     public let quizzes: [LMSQuiz]
+    public let forums: [LMSForum]
     public let upcomingEvents: [LMSCalendarEvent]
     public let courseGrades: [LMSCourseGradeSummary]
     public let recentItems: [LMSRecentItem]
@@ -1198,6 +1626,7 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         courses: [LMSCourse] = [],
         assignments: [LMSAssignment] = [],
         quizzes: [LMSQuiz] = [],
+        forums: [LMSForum] = [],
         upcomingEvents: [LMSCalendarEvent] = [],
         courseGrades: [LMSCourseGradeSummary] = [],
         recentItems: [LMSRecentItem] = [],
@@ -1211,6 +1640,7 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         self.courses = courses
         self.assignments = assignments
         self.quizzes = quizzes
+        self.forums = forums
         self.upcomingEvents = upcomingEvents
         self.courseGrades = courseGrades
         self.recentItems = recentItems
@@ -1232,6 +1662,148 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         return pairs.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
+    public var currentSemesterTag: String? {
+        semesterTags.first
+    }
+
+    public func courses(inSemester tag: String?) -> [LMSCourse] {
+        let filtered = tag.map { t in courses.filter { $0.semesterTag == t } } ?? courses
+        return filtered.sorted { lhs, rhs in
+            if lhs.isFavourite != rhs.isFavourite { return lhs.isFavourite }
+            if lhs.pendingAssessments != rhs.pendingAssessments {
+                return lhs.pendingAssessments > rhs.pendingAssessments
+            }
+            return lhs.cleanTitle.localizedStandardCompare(rhs.cleanTitle) == .orderedAscending
+        }
+    }
+
+    public func allDeadlines(now: Date = Date()) -> [LMSDeadlineItem] {
+        let courseByID = Dictionary(uniqueKeysWithValues: courses.map { ($0.id, $0) })
+        var items: [LMSDeadlineItem] = []
+        var representedAssignIDs = Set<Int>()
+        var representedQuizIDs = Set<Int>()
+        var representedForumIDs = Set<Int>()
+
+        for assign in assignments {
+            guard let due = assign.dueDate else { continue }
+            representedAssignIDs.insert(assign.id)
+            let course = courseByID[assign.courseID]
+            items.append(
+                LMSDeadlineItem(
+                    id: assign.deadlineID,
+                    kind: .assignment,
+                    courseID: assign.courseID,
+                    courseName: course?.cleanTitle ?? assign.courseName,
+                    courseCode: course?.courseCode,
+                    semesterTag: course?.semesterTag,
+                    title: assign.name,
+                    dueDate: due,
+                    cutoffDate: assign.cutoffDate,
+                    submittedAt: assign.submittedAt,
+                    isCompleted: assign.isSubmitted,
+                    isSubmittedLate: assign.isSubmittedLate,
+                    allowsLateSubmission: assign.canStillSubmitLate(at: now),
+                    assignmentID: assign.id,
+                    cmid: assign.cmid,
+                    submittedFiles: assign.submittedFiles
+                )
+            )
+        }
+
+        for quiz in quizzes {
+            guard let close = quiz.timeClose else { continue }
+            representedQuizIDs.insert(quiz.id)
+            let course = courseByID[quiz.courseID]
+            let lastFinish = quiz.attempts.compactMap(\.timeFinish).max()
+            let finishedLate = quiz.isFinished && lastFinish.map { $0 > close } == true
+            items.append(
+                LMSDeadlineItem(
+                    id: "quiz-\(quiz.id)",
+                    kind: .quiz,
+                    courseID: quiz.courseID,
+                    courseName: course?.cleanTitle ?? quiz.courseName,
+                    courseCode: course?.courseCode,
+                    semesterTag: course?.semesterTag,
+                    title: quiz.name,
+                    dueDate: close,
+                    submittedAt: lastFinish,
+                    isCompleted: quiz.isFinished,
+                    isSubmittedLate: finishedLate,
+                    allowsLateSubmission: quiz.canAttempt,
+                    quizID: quiz.id,
+                    cmid: quiz.cmid
+                )
+            )
+        }
+
+        for forum in forums {
+            guard let due = forum.dueDate else { continue }
+            representedForumIDs.insert(forum.id)
+            let course = courseByID[forum.courseID]
+            items.append(
+                LMSDeadlineItem(
+                    id: forum.deadlineID,
+                    kind: .forum,
+                    courseID: forum.courseID,
+                    courseName: course?.cleanTitle ?? "",
+                    courseCode: course?.courseCode,
+                    semesterTag: course?.semesterTag,
+                    title: forum.name,
+                    dueDate: due,
+                    cutoffDate: forum.cutoffDate,
+                    cmid: forum.cmid
+                )
+            )
+        }
+
+        for event in upcomingEvents {
+            let mod = (event.moduleName ?? "").lowercased()
+            if mod == "assign", let inst = event.instance, representedAssignIDs.contains(inst) { continue }
+            if mod == "quiz", let inst = event.instance, representedQuizIDs.contains(inst) { continue }
+            if mod == "forum", let inst = event.instance, representedForumIDs.contains(inst) { continue }
+
+            let kind: LMSDeadlineKind = switch mod {
+            case "assign": .assignment
+            case "quiz": .quiz
+            case "forum": .forum
+            case "attendance": .attendance
+            default: .other
+            }
+            let course = event.courseID.flatMap { courseByID[$0] }
+            let fallbackCourse = event.courseName.map { LMSCourse(id: 0, shortName: $0, fullName: $0).cleanTitle } ?? ""
+            items.append(
+                LMSDeadlineItem(
+                    id: "event-\(event.id)",
+                    kind: kind,
+                    courseID: event.courseID,
+                    courseName: course?.cleanTitle ?? fallbackCourse,
+                    courseCode: course?.courseCode,
+                    semesterTag: course?.semesterTag,
+                    title: event.name,
+                    dueDate: event.startDate,
+                    isCompleted: false,
+                    assignmentID: mod == "assign" ? event.instance : nil,
+                    quizID: mod == "quiz" ? event.instance : nil
+                )
+            )
+        }
+
+        return items.sorted { $0.dueDate < $1.dueDate }
+    }
+
+    /// Actionable deadlines prioritized for Home: future open deadlines soonest-first,
+    /// followed by recent overdue items that still accept late submissions.
+    public func upcomingDeadlines(now: Date = Date()) -> [LMSDeadlineItem] {
+        let all = allDeadlines(now: now).filter { !$0.isCompleted }
+        let future = all
+            .filter { $0.dueDate >= now.addingTimeInterval(-1800) }
+            .sorted { $0.dueDate < $1.dueDate }
+        let actionableOverdue = all
+            .filter { $0.dueDate < now.addingTimeInterval(-1800) && $0.allowsLateSubmission }
+            .sorted { $0.dueDate > $1.dueDate }
+        return future + actionableOverdue
+    }
+
     public func makeProgressSummary(now: Date = Date()) -> LMSProgressSummary {
         let latestSemester = semesterTags.first
         let activeCourses = latestSemester.map { tag in
@@ -1239,9 +1811,12 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
         } ?? courses
 
         let totalTasks = assignments.count + quizzes.count
-        let completedAssignments = assignments.filter(\.isSubmitted).count
+        let submittedOnTimeAssignments = assignments.filter(\.isSubmittedOnTimeOrEarly).count
+        let submittedLateAssignments = assignments.filter(\.isSubmittedLate).count
         let completedQuizzes = quizzes.filter(\.isFinished).count
-        let completedTasks = completedAssignments + completedQuizzes
+        let submittedOnTimeCount = submittedOnTimeAssignments + completedQuizzes
+        let completedTasks = submittedOnTimeCount + submittedLateAssignments
+        let submittedFilesCount = assignments.reduce(0) { $0 + $1.submittedFiles.count }
         let pendingTasks = max(0, totalTasks - completedTasks)
         let gradedTasks = assignments.filter(\.isGraded).count
             + quizzes.filter { $0.bestGrade != nil }.count
@@ -1280,11 +1855,15 @@ public struct LMSDashboardOverview: Codable, Hashable, Sendable {
             activeCoursesCount: activeCourses.count,
             totalTasks: totalTasks,
             completedTasks: completedTasks,
+            submittedOnTimeCount: submittedOnTimeCount,
+            submittedLateCount: submittedLateAssignments,
+            submittedFilesCount: submittedFilesCount,
             pendingTasks: pendingTasks,
             gradedTasks: gradedTasks,
             overdueTasks: overdueTasks,
             overallFraction: min(max(fraction, 0), 1),
             nextEvent: sortedUpcoming.first,
+            upcomingDeadlines: upcomingDeadlines(now: now),
             recentItem: recentItems.first,
             highlightCourses: highlights,
             unreadMessagesCount: unreadMessagesCount,

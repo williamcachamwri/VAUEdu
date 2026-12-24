@@ -308,6 +308,7 @@ public protocol PlatformBridge: Sendable {
     ) async throws -> SilentOIDCLoginResult
 
     func isBiometricAuthenticationAvailable() async -> Bool
+    func biometricKind() async -> BiometricKind
     func authenticateBiometrically(reason: String) async throws -> Bool
 
     func generateQRCodePNGData(payload: String, pixelSize: Int) async -> Data?
@@ -315,6 +316,10 @@ public protocol PlatformBridge: Sendable {
     func syncStudyReminders(_ reminders: [LocalStudyReminder]) async throws
     func listScheduledStudyReminders() async -> [LocalStudyReminder]
     func cancelAllStudyReminders() async
+
+    func syncLMSDeadlineReminders(_ reminders: [LocalLMSDeadlineReminder]) async throws
+    func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder]
+    func cancelAllLMSDeadlineReminders() async
 
     func openExternalURL(_ url: URL) async -> Bool
     func openAppleMapsDirections(
@@ -343,6 +348,12 @@ public protocol PlatformBridge: Sendable {
 }
 
 public extension PlatformBridge {
+    func biometricKind() async -> BiometricKind {
+        await isBiometricAuthenticationAvailable() ? .faceID : .none
+    }
+    func syncLMSDeadlineReminders(_ reminders: [LocalLMSDeadlineReminder]) async throws {}
+    func listScheduledLMSDeadlineReminders() async -> [LocalLMSDeadlineReminder] { [] }
+    func cancelAllLMSDeadlineReminders() async {}
     func acquireLibraryWebCookieHeader(forceRefresh: Bool) async throws -> String? { nil }
     func warmLibraryWebSession() async {}
     func clearLibraryWebSession() async {}

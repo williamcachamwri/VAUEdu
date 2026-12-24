@@ -452,7 +452,12 @@ public struct StudentAppRootView<
                 try await bridge.acquirePortalCookieHeader(for: .lms, forceRefresh: forceRefresh)
             }
         )
-        return LMSFeed(endpoints: endpoints, cacheStore: sessionStore.cacheStore)
+        return LMSFeed(
+            endpoints: endpoints,
+            cacheStore: sessionStore.cacheStore,
+            preferencesStore: sessionStore.preferencesStore,
+            platformBridge: bridge
+        )
     }
 
     private static func makeProfileStore(sessionStore: AppSessionStore) -> ProfileStore {

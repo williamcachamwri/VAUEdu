@@ -2,6 +2,7 @@ import Foundation
 import LocalAuthentication
 import os
 import VAUCore
+import VAUStorage
 
 nonisolated struct BiometricAuthBridge: Sendable {
     private static let logger = Logger(
@@ -22,6 +23,26 @@ nonisolated struct BiometricAuthBridge: Sendable {
         return available
     }
 
+    func kind() -> BiometricKind {
+        let context = LAContext()
+        var authError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError) else {
+            return .none
+        }
+        switch context.biometryType {
+        case .faceID:
+            return .faceID
+        case .touchID:
+            return .touchID
+        case .opticID:
+            return .opticID
+        case .none:
+            return .none
+        @unknown default:
+            return .faceID
+        }
+    }
+
     func authenticate(reason: String) async throws -> Bool {
         let context = LAContext()
         context.localizedCancelTitle = "Huỷ"
@@ -36,10 +57,14 @@ nonisolated struct BiometricAuthBridge: Sendable {
         }
 
         do {
-            return try await context.evaluatePolicy(
+            let approved = try await context.evaluatePolicy(
                 .deviceOwnerAuthenticationWithBiometrics,
                 localizedReason: reason
             )
+            if approved {
+                SecurityKeychainBackend.storeAuthenticatedContext(context, ttl: 10)
+            }
+            return approved
         } catch {
             Self.logger.notice("Biometric evaluation ended with error: \(error.localizedDescription, privacy: .public)")
             throw Self.mapError(error as NSError)

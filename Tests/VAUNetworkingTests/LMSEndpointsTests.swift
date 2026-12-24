@@ -640,4 +640,99 @@ struct LMSEndpointsTests {
         let plain = LMSHTMLFormatter.plainText(from: "<p>Bài 1 &amp; Bài 2<br/>Điểm &ge; 5.0</p>")
         #expect(plain.contains("Bài 1 & Bài 2"))
     }
+
+    @Test func separatesLateSubmissionsFromEarlyOrOnTimeAndBuildsCustomDeadlineReminders() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let earlyDue = now.addingTimeInterval(-3600)
+        let earlySubmitted = earlyDue.addingTimeInterval(-7200) // 2h early
+
+        let lateDue = now.addingTimeInterval(-7200)
+        let lateSubmitted = lateDue.addingTimeInterval(900) // 15m late
+
+        let upcomingDue = now.addingTimeInterval(4 * 86_400) // 4 days ahead
+
+        let fileURL = try #require(URL(string: "https://lms.vau.edu.vn/webservice/pluginfile.php/1/assign/1/homework.docx"))
+        let submittedFile = LMSFileItem(fileName: "homework.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", fileSize: 1024, fileURL: fileURL)
+
+        let earlyAssign = LMSAssignment(
+            id: 1, cmid: 11, courseID: 101, courseName: "Lập trình cơ bản",
+            name: "Lab 1", dueDate: earlyDue, submissionStatus: .submitted,
+            submittedAt: earlySubmitted, submittedFiles: [submittedFile]
+        )
+        let lateAssign = LMSAssignment(
+            id: 2, cmid: 12, courseID: 101, courseName: "Lập trình cơ bản",
+            name: "Lab 2", dueDate: lateDue, submissionStatus: .submitted,
+            submittedAt: lateSubmitted, submittedFiles: [submittedFile]
+        )
+        let openAssign = LMSAssignment(
+            id: 3, cmid: 13, courseID: 101, courseName: "Lập trình cơ bản",
+            name: "Lab 3", dueDate: upcomingDue, submissionStatus: .notSubmitted,
+            canEdit: true, canSubmit: true
+        )
+
+        #expect(earlyAssign.isSubmittedOnTimeOrEarly)
+        #expect(!earlyAssign.isSubmittedLate)
+        #expect(earlyAssign.category(at: now) == .submittedOnTime)
+        #expect(earlyAssign.submissionTimingText(language: .vi) == "Nộp sớm 2 giờ")
+
+        #expect(lateAssign.isSubmittedLate)
+        #expect(!lateAssign.isSubmittedOnTimeOrEarly)
+        #expect(lateAssign.category(at: now) == .submittedLate)
+        #expect(lateAssign.submissionTimingText(language: .vi) == "Nộp trễ 15 phút")
+
+        let forumWithDue = LMSForum(
+            id: 55, cmid: 555, courseID: 101, name: "Thảo luận tuần 4",
+            dueDate: now.addingTimeInterval(2 * 86_400)
+        )
+        let hk2Course = LMSCourse(
+            id: 101, shortName: "2627HK2_010151100416",
+            fullName: "[010151100416] - Lập trình cơ bản (HK2-2627)",
+            assignmentTotal: 3, assignmentSubmitted: 2, assignmentSubmittedLate: 1
+        )
+        let hk1Course = LMSCourse(
+            id: 102, shortName: "2627HK1_010110000103",
+            fullName: "[010110000103] - Triết học Mác - Lênin (HK1-2627)"
+        )
+
+        let overview = LMSDashboardOverview(
+            courses: [hk2Course, hk1Course],
+            assignments: [earlyAssign, lateAssign, openAssign],
+            forums: [forumWithDue]
+        )
+
+        #expect(overview.currentSemesterTag == "HK2 26-27")
+        #expect(overview.courses(inSemester: "HK2 26-27").map(\.id) == [101])
+        #expect(overview.courses(inSemester: "HK1 26-27").map(\.id) == [102])
+        #expect(overview.courses(inSemester: nil).count == 2)
+
+        let summary = overview.makeProgressSummary(now: now)
+        #expect(summary.submittedOnTimeCount == 1)
+        #expect(summary.submittedLateCount == 1)
+        #expect(summary.submittedFilesCount == 2)
+        #expect(summary.pendingTasks == 1)
+        #expect(summary.upcomingDeadlines.count == 2) // forum (2d) then openAssign (4d)
+        #expect(summary.upcomingDeadlines.first?.id == "forum-55")
+
+        // Presets (30m, 60m, 1d, 2d, 3d) + custom offset (90m) + exact custom date
+        var cfg = LMSDeadlineReminderConfig()
+        for preset in LMSReminderPreset.allCases {
+            cfg.toggleLeadMinutes(preset.minutes)
+        }
+        cfg.addLeadMinutes(90) // custom 1h30m before due
+        let exactCustom = now.addingTimeInterval(3600 * 12)
+        cfg.addCustomFireDate(exactCustom)
+
+        let built = LocalLMSDeadlineReminder.buildReminders(
+            deadlines: overview.allDeadlines(now: now),
+            configs: [
+                openAssign.deadlineID: cfg,
+                earlyAssign.deadlineID: cfg, // completed assignment must be skipped!
+            ],
+            now: now
+        )
+        #expect(built.count == 7) // 5 presets + 1 custom lead + 1 exact date
+        #expect(built.allSatisfy { $0.deadlineID == openAssign.deadlineID })
+        #expect(built.allSatisfy { $0.triggerDate > now })
+        #expect(built.first?.triggerDate == exactCustom)
+    }
 }

@@ -90,7 +90,16 @@ public struct HomeView: View {
                             language: sessionStore.language,
                             visible: hasAppeared,
                             transition: scoreTransition,
-                            onOpenHub: { router.openHomeLMS() },
+                            onOpenHub: {
+                                lmsFeed.requestedHubTab = nil
+                                lmsFeed.requestedTaskFilterRaw = nil
+                                router.openHomeLMS()
+                            },
+                            onOpenHubTarget: { tab, filterRaw in
+                                lmsFeed.requestedHubTab = tab
+                                lmsFeed.requestedTaskFilterRaw = filterRaw
+                                router.openHomeLMS()
+                            },
                             onOpenCourse: { courseCode in
                                 router.openHomeLMS(courseID: courseCode)
                             }
@@ -108,6 +117,22 @@ public struct HomeView: View {
 
                     latestNoticesSection
                         .vauEntrance(visible: hasAppeared, index: 6)
+
+                    if let lmsFeed {
+                        HomeLMSCoursesSection(
+                            feed: lmsFeed,
+                            language: sessionStore.language,
+                            onOpenCourse: { courseCode in
+                                router.openHomeLMS(courseID: courseCode)
+                            },
+                            onOpenAll: {
+                                lmsFeed.requestedHubTab = .courses
+                                lmsFeed.requestedTaskFilterRaw = nil
+                                router.openHomeLMS()
+                            }
+                        )
+                        .vauEntrance(visible: hasAppeared, index: 7)
+                    }
                 }
             }
             .padding(.horizontal, VAUSpacing.screenHorizontal)
