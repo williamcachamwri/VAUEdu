@@ -838,6 +838,34 @@ public struct CourseRegistrationView: View {
 
 // MARK: - Class Picker Sheet
 
+private struct CourseSheetHeader: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.vauPalette) private var palette
+    let name: String
+    let subtitle: String
+    let language: AppLanguage
+
+    var body: some View {
+        HStack(alignment: .top, spacing: VAUSpacing.sm) {
+            VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                Text(name).font(VAUType.title).foregroundStyle(palette.primaryInk)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(VAUType.footnoteMedium).monospacedDigit().foregroundStyle(palette.secondaryInk)
+            }
+            Spacer(minLength: 0)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(VAUType.subheadline)
+                    .foregroundStyle(palette.primaryInk).frame(width: 36, height: 36)
+                    .background(palette.surface, in: Circle()).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.obsidianPressable)
+            .accessibilityLabel(language == .vi ? "Đóng" : "Close")
+        }
+        .padding(.top, VAUSpacing.xxl)
+    }
+}
+
 private struct SVClassPickerSheet: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -861,54 +889,25 @@ private struct SVClassPickerSheet: View {
 
     private var isVI: Bool { language == .vi }
 
-    private var selectedSection: SVClassSection? {
-        sections.first { $0.guid == selectedSectionGUID }
-    }
-
-    private var selectedDetail: SVClassSectionDetail? {
-        guard let guid = selectedSectionGUID else { return nil }
-        return detailBySectionGUID[guid]
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        StatusPill(course.code, tone: .blue, compact: true)
-                        StatusPill("\(course.credits) TC", tone: .neutral, compact: true)
-                        if course.isRequired {
-                            StatusPill(isVI ? "Bắt buộc" : "Required", tone: .neutral, compact: true)
-                        }
-                    }
-                    Text(course.name)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(palette.primaryInk)
-                    if let prereq = course.prerequisiteText, !prereq.isEmpty {
-                        Text("\(isVI ? "Điều kiện:" : "Prerequisites:") \(prereq)")
-                            .font(.caption)
-                            .foregroundStyle(palette.secondaryInk)
-                    }
+                let category = course.isRequired ? (isVI ? "Bắt buộc" : "Required") : (isVI ? "Tự chọn" : "Elective")
+                CourseSheetHeader(name: course.name,
+                                  subtitle: "\(course.code) · \(course.credits) \(isVI ? "tín chỉ" : "credits") · \(category)",
+                                  language: language)
+                if let prereq = course.prerequisiteText, !prereq.isEmpty {
+                    let condition = prereq.replacingOccurrences(of: "(a)", with: isVI ? "(học trước)" : "(prior)")
+                        .replacingOccurrences(of: "(b)", with: isVI ? "(tiên quyết)" : "(required)")
+                        .replacingOccurrences(of: "(c)", with: isVI ? "(song hành)" : "(concurrent)")
+                    Label((isVI ? "Điều kiện  " : "Requires  ") + condition, systemImage: "link")
+                        .font(VAUType.footnote).foregroundStyle(palette.secondaryInk)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button {
-                    onlyConflictFree.toggle()
-                    onRetry()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: onlyConflictFree ? "checkmark.square.fill" : "square")
-                            .foregroundStyle(onlyConflictFree ? palette.accentBlue : palette.secondaryInk)
-                        Text(isVI ? "Chỉ hiện lớp không trùng lịch" : "Conflict-free classes only")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(palette.primaryInk)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(palette.surface, in: .rect(cornerRadius: 10))
-                }
-                .buttonStyle(.obsidianPressable)
-
+                Toggle(isVI ? "Chỉ hiện lớp không trùng lịch" : "Conflict-free classes only", isOn: $onlyConflictFree)
+                    .toggleStyle(.switch).tint(palette.accentBlue)
+                    .font(VAUType.subheadline).foregroundStyle(palette.primaryInk)
+                    .frame(minHeight: 44).disabled(isLoadingSections)
+                ObsidianDivider()
                 if isLoadingSections && sections.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity)
@@ -927,29 +926,40 @@ private struct SVClassPickerSheet: View {
                         message: isVI ? "Thử tắt bộ lọc không trùng lịch." : "Try disabling the conflict-free filter."
                     )
                 } else {
-                    Text(isVI ? "Chọn lớp học phần (\(sections.count))" : "Select a Class (\(sections.count))")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(palette.primaryInk)
-
-                    ForEach(Array(sections.enumerated()), id: \.element.guid) { index, section in
-                        svSectionCard(section, index: index)
-                            .vauEntrance(visible: true, index: min(index, VAUAnimation.maxStaggerIndex))
+                    HStack {
+                        Text(isVI ? "Chọn lớp" : "Choose a section").font(VAUType.headline)
+                        Spacer()
+                        if isLoadingSections { ProgressView().controlSize(.small) }
+                        Text(isVI ? "\(sections.count) lớp" : "\(sections.count) sections")
+                            .font(VAUType.footnote).foregroundStyle(palette.secondaryInk)
+                    }
+                    ObsidianCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(sections) { section in
+                                if section.id != sections.first?.id { ObsidianDivider(inset: VAUSpacing.md) }
+                                sectionRow(section)
+                            }
+                        }
                     }
                 }
             }
-            .padding(.horizontal, VAUSpacing.md)
-            .padding(.vertical, VAUSpacing.sm)
+            .padding(.horizontal, VAUSpacing.screenHorizontal)
             .padding(.bottom, VAUSpacing.xxl)
         }
         .background(palette.canvas)
-        .onChange(of: onlyConflictFree) { _, _ in selectedSectionGUID = nil }
+        .onChange(of: onlyConflictFree) { _, _ in
+            selectedSectionGUID = nil
+            selectedPracticeGroup = nil
+            onRetry()
+        }
     }
 
-    private func svSectionCard(_ section: SVClassSection, index: Int) -> some View {
+    private func sectionRow(_ section: SVClassSection) -> some View {
         let expanded = selectedSectionGUID == section.guid
         let detail = detailBySectionGUID[section.guid]
-        return ObsidianCard(padding: 0, cornerRadius: 16) {
-            VStack(alignment: .leading, spacing: 0) {
+        let parts = section.classCode.components(separatedBy: " - ")
+        let title = parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : section.classCode
+        return VStack(alignment: .leading, spacing: 0) {
                 Button {
                     withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
                         selectedSectionGUID = expanded ? nil : section.guid
@@ -957,43 +967,35 @@ private struct SVClassPickerSheet: View {
                     }
                     if !expanded { onSelectSection(section) }
                 } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(section.classCode.isEmpty ? (isVI ? "Lớp học phần" : "Class") : section.classCode)
-                                .font(.subheadline.weight(.bold).monospaced())
-                                .foregroundStyle(palette.primaryInk)
-                            Text(section.courseName)
-                                .font(.caption)
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(2)
+                    HStack(spacing: VAUSpacing.sm) {
+                        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                            Text(title.isEmpty ? section.courseName : title)
+                                .font(VAUType.headline).foregroundStyle(palette.primaryInk)
+                            if parts.count > 1 { Text(parts[0]).font(VAUType.code).foregroundStyle(palette.secondaryInk) }
                             if !section.statusText.isEmpty {
-                                StatusPill(
-                                    section.statusText,
-                                    tone: section.isLocked ? .danger : .success,
-                                    compact: true
-                                )
+                                Label(section.statusText, systemImage: section.isLocked ? "lock" : "circle")
+                                    .font(VAUType.footnoteMedium)
+                                    .foregroundStyle(section.isLocked ? palette.secondaryInk : palette.accentBlue)
                             }
                         }
-                        Spacer(minLength: 2)
-                        VStack(alignment: .trailing, spacing: 5) {
-                            if let remaining = section.seatsRemaining, let max = section.maxSeats {
-                                Text("\(remaining)/\(max)")
-                                    .font(.caption.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(remaining > 0 ? palette.success : palette.danger)
-                                Text(isVI ? "chỗ trống" : "seats left")
-                                    .font(.caption2)
-                                    .foregroundStyle(palette.tertiaryInk)
+                        Spacer(minLength: 0)
+                        if let remaining = section.seatsRemaining, let capacity = section.maxSeats, capacity > 0 {
+                            VStack(alignment: .trailing, spacing: VAUSpacing.xxs) {
+                                Text(remaining == 0 ? (isVI ? "Hết chỗ" : "Full")
+                                     : (isVI ? "Còn \(remaining) chỗ" : "\(remaining) left"))
+                                    .font(VAUType.subheadline)
+                                    .foregroundStyle(section.isLocked ? palette.secondaryInk : palette.primaryInk)
+                                Text(isVI ? "Sĩ số \(capacity - remaining)/\(capacity)" : "\(capacity - remaining)/\(capacity) enrolled")
+                                    .font(VAUType.footnote).foregroundStyle(palette.tertiaryInk)
                             }
-                            Image(systemName: "chevron.down")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(palette.tertiaryInk)
-                                .rotationEffect(.degrees(expanded ? 180 : 0))
                         }
+                        Image(systemName: "chevron.down").font(VAUType.footnoteMedium)
+                            .foregroundStyle(palette.tertiaryInk).rotationEffect(.degrees(expanded ? 180 : 0))
                     }
-                    .padding(13)
-                    .contentShape(Rectangle())
+                    .multilineTextAlignment(.leading)
+                    .padding(VAUSpacing.md).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.obsidianPressable)
 
                 if expanded {
                     ObsidianDivider()
@@ -1070,38 +1072,17 @@ private struct SVClassPickerSheet: View {
                                 .foregroundStyle(palette.danger)
                         }
                     }
-                    .padding(13)
+                    .padding(VAUSpacing.md)
+                    .transition(.opacity)
                 }
-            }
         }
     }
 
     private func svSlotRow(_ slot: SVScheduleSlot) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text([slot.dayLabel, slot.periodLabel].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.primaryInk)
-                Spacer()
-                if let room = slot.room, !room.isEmpty, !room.localizedCaseInsensitiveContains("online") {
-                    Button { onFocusRoom(room) } label: {
-                        Text(room)
-                            .font(.caption2.monospaced().weight(.semibold))
-                            .foregroundStyle(palette.accentBlue)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            let meta = [slot.campus, slot.building, slot.lecturer, slot.dateRangeLabel]
-                .compactMap { $0 }.filter { !$0.isEmpty }
-            if !meta.isEmpty {
-                Text(meta.joined(separator: " · "))
-                    .font(.caption2)
-                    .foregroundStyle(palette.tertiaryInk)
-            }
-        }
-        .padding(9)
-        .background(palette.elevatedSurface.opacity(0.6), in: .rect(cornerRadius: 10))
+        TeachingSessionRow(day: slot.dayOfWeek, start: slot.startPeriod, end: slot.endPeriod,
+                           dates: slot.dateRangeLabel, kind: slot.teachingKind, room: slot.room,
+                           language: language, onFocusRoom: onFocusRoom, lecturer: slot.lecturer,
+                           location: slot.teachingLocation)
     }
 }
 
@@ -1120,11 +1101,11 @@ private struct SVCourseScheduleSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                VStack(alignment: .leading, spacing: 5) {
-                    StatusPill(course.classCode, tone: .blue, compact: true)
-                    Text(course.name)
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(palette.primaryInk)
+                CourseSheetHeader(name: course.name, subtitle: "\(course.classCode) · \(course.credits) \(isVI ? "tín chỉ" : "credits")", language: language)
+                let instructors = Set(slots.compactMap(\.lecturer).filter { !$0.isEmpty })
+                if instructors.count == 1, let teacher = instructors.first {
+                    Label(teacher, systemImage: "person")
+                        .font(VAUType.subheadline).foregroundStyle(palette.secondaryInk)
                 }
                 if slots.isEmpty {
                     VAUEmptyStateView(
@@ -1133,42 +1114,26 @@ private struct SVCourseScheduleSheet: View {
                         message: isVI ? "Lớp này chưa phát lịch hoặc đang chờ cập nhật." : "Schedule has not been published yet."
                     )
                 } else {
-                    ForEach(slots) { slot in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text([slot.dayLabel, slot.periodLabel].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(palette.primaryInk)
-                            let meta = [slot.room, slot.building, slot.campus, slot.lecturer]
-                                .compactMap { $0 }.filter { !$0.isEmpty }
-                            if !meta.isEmpty {
-                                Text(meta.joined(separator: " · "))
-                                    .font(.caption)
-                                    .foregroundStyle(palette.secondaryInk)
-                            }
-                            if !slot.dateRangeLabel.isEmpty {
-                                Text(slot.dateRangeLabel)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(palette.tertiaryInk)
-                            }
-                            if let room = slot.room, !room.isEmpty, !room.localizedCaseInsensitiveContains("online") {
-                                Button {
-                                    onFocusRoom(room)
-                                    dismiss()
-                                } label: {
-                                    Label(isVI ? "Xem phòng trên bản đồ" : "Locate Room", systemImage: "map.pin")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(palette.accentBlue)
-                                }
-                                .buttonStyle(.plain)
+                    let ordered = slots.sorted { $0.teachingDate < $1.teachingDate }
+                    ObsidianCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(ordered) { slot in
+                                if slot.id != ordered.first?.id { ObsidianDivider(inset: VAUSpacing.xxl) }
+                                TeachingSessionRow(day: slot.dayOfWeek, start: slot.startPeriod, end: slot.endPeriod,
+                                                   dates: slot.dateRangeLabel, kind: slot.teachingKind, room: slot.room,
+                                                   language: language, onFocusRoom: { room in
+                                                       dismiss()
+                                                       onFocusRoom(room)
+                                                   }, lecturer: instructors.count > 1 ? slot.lecturer : nil,
+                                                   location: slot.teachingLocation)
+                                    .padding(.horizontal, VAUSpacing.md)
                             }
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(palette.surface, in: .rect(cornerRadius: 12))
+                        .padding(.vertical, VAUSpacing.xxs)
                     }
                 }
             }
-            .padding(.horizontal, VAUSpacing.md)
+            .padding(.horizontal, VAUSpacing.screenHorizontal)
             .padding(.bottom, VAUSpacing.xxl)
         }
         .background(palette.canvas)
