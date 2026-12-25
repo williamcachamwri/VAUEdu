@@ -1,12 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 56" width="120" height="56">
-  <path fill="#000" fill-rule="evenodd" d="
-    M3 5 H12 Q15 5 17 7 L34 20 H94 Q103 20 109 26
-    C115 27 119 30 119 32 Q119 37 100 37 H76 L43 52 H30
-    L52 36 H32 Q26 36 20 33 L4 26 H13 Z
-    M97 24 H101 L107 28 H99 Z
-    M89 26 h4 v4 h-4 Z M81 26 h4 v4 h-4 Z M73 26 h4 v4 h-4 Z
-    M65 26 h4 v4 h-4 Z M57 26 h4 v4 h-4 Z M49 26 h4 v4 h-4 Z
-    M41 26 h4 v4 h-4 Z M33 26 h4 v4 h-4 Z
-    M10 11 L24 20 H19 L11 14 Z"/>
-  <path fill="#000" d="M53 17 L39 5 H51 L77 17 Z M68 45 L80 39 H87 Q90 44 87 49 H73 Q68 49 68 45 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 52" width="64" height="52">
+  <!-- Swept wings, split by two narrow channels along the fuselage. -->
+  <path fill="#000" d="M32 2C34 4 35 10 35 21L34 40 32 46 30 40 29 21C29 10 30 4 32 2Z
+    M27.5 16 26 31 5 42 1 41 18 25Z M36.5 16 46 25 63 41 59 42 38 31Z
+    M28 36 29 44 21 49 19 48Z M36 36 45 48 43 49 35 44Z"/>
 </svg>

@@ -1,8 +1,7 @@
 import SwiftUI
 import VAUCore
 
-/// A vertical scroll view whose overscroll doubles as the runway. The scroll view
-/// owns the gesture, including cancellation and arbitration with horizontal pages.
+/// The scroll view owns the drag. Its first row anchors the artwork above the content.
 public struct VAURefreshScrollView<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pull = FlightRefreshState()
@@ -22,21 +21,24 @@ public struct VAURefreshScrollView<Content: View>: View {
 
     public var body: some View {
         ScrollView {
-            content
-                .overlay(alignment: .top) {
-                    if pull.height > 0 {
-                        FlightRefreshIndicator(pull: pull, reduceMotion: reduceMotion)
-                            .frame(height: pull.height)
-                            .clipped()
-                            .alignmentGuide(.top) { $0[.bottom] }
-                            .allowsHitTesting(false)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(L10n.string(
-                                pull.startedAt == nil ? "common.refresh" : "common.loading", language: language
-                            ))
+            VStack(spacing: 0) {
+                Color.clear
+                    .frame(height: pull.inset)
+                    .overlay(alignment: .bottom) {
+                        if pull.isVisible {
+                            FlightRefreshIndicator(pull: pull, reduceMotion: reduceMotion)
+                                .frame(height: pull.height)
+                                .clipped()
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(L10n.string(
+                                    pull.startedAt == nil ? "common.refresh" : "common.loading", language: language
+                                ))
+                        }
                     }
-                }
-                .padding(.top, pull.inset)
+                    .allowsHitTesting(false)
+                content
+            }
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -53,6 +55,7 @@ public struct VAURefreshScrollView<Content: View>: View {
             }
         }
         .vauSensoryFeedback(trigger: pull.armed, style: .lightImpact) { !$0 && $1 }
+        .vauSensoryFeedback(trigger: pull.completedCircuit, style: .selection) { !$0 && $1 }
         .accessibilityAction(named: Text(L10n.string("common.refresh", language: language))) {
             pull.start()
         }
@@ -62,7 +65,7 @@ public struct VAURefreshScrollView<Content: View>: View {
             guard !Task.isCancelled, start == pull.startedAt else { return }
             if !reduceMotion {
                 // Only the artwork waits for lift-off. Data is published immediately.
-                let delay = VAUAnimation.smoothDuration - Date.now.timeIntervalSince(start)
+                let delay = pull.launchDuration - Date.now.timeIntervalSince(start)
                 if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
                 guard !Task.isCancelled else { return }
                 pull.departedAt = .now
@@ -82,17 +85,38 @@ public struct VAURefreshScrollView<Content: View>: View {
 }
 
 struct FlightRefreshState {
-    static let threshold = VAUSpacing.xxl * 2 + VAUSpacing.sm
+    // Distances are visible rubber-band displacement, measured from the resting inset.
+    static let revealDistance: CGFloat = 56
+    static let threshold = revealDistance + VAUSpacing.xxl
+    static let circuitDistance = threshold + 5 * VAUSpacing.xxl
     private(set) var distance: CGFloat = 0
     private var dragging = false
     private(set) var armed = false
+    private(set) var circuitBeganAt: Date?
+    private(set) var depth: CGFloat = 0
+    private(set) var completedCircuit = false
     private(set) var startedAt: Date?
     var departedAt: Date?
 
+    // Once the aircraft has banked around the right edge, carry it forward
+    // through the turn on release. Shorter pulls lead straight into cruise.
+    var followsCircuit: Bool { depth >= 0.16 }
+    var launchDuration: TimeInterval {
+        followsCircuit ? VAUAnimation.smoothDuration + VAUAnimation.pressDuration : VAUAnimation.smoothDuration
+    }
+
     // As the rubber band springs back, replace just the lost space with padding.
-    var inset: CGFloat { startedAt == nil ? 0 : max(0, VAUSpacing.xxl * 2 - distance) }
+    var inset: CGFloat {
+        guard startedAt != nil else { return 0 }
+        let extra = min(1, depth / 0.16) * (VAUSpacing.xxl + VAUSpacing.xs)
+        return max(0, VAUSpacing.xxl * 2 + extra - distance)
+    }
     var height: CGFloat { distance + inset }
-    var progress: CGFloat { startedAt == nil ? min(1, distance / Self.threshold) : 1 }
+    var isVisible: Bool { startedAt != nil || (dragging && distance > Self.revealDistance) }
+    var progress: CGFloat {
+        guard startedAt == nil else { return 1 }
+        return min(1, max(0, (distance - Self.revealDistance) / (Self.threshold - Self.revealDistance)))
+    }
 
     mutating func beginDrag() {
         dragging = startedAt == nil
@@ -103,6 +127,13 @@ struct FlightRefreshState {
         guard dragging else { return }
         // A small dead band prevents repeated haptics from fingertip jitter.
         armed = distance >= Self.threshold - (armed ? VAUSpacing.xs : 0)
+        depth = max(0, (distance - Self.threshold) / (Self.circuitDistance - Self.threshold))
+        if depth == 0 {
+            circuitBeganAt = nil
+        } else if circuitBeganAt == nil {
+            circuitBeganAt = .now
+        }
+        completedCircuit = distance >= Self.circuitDistance - (completedCircuit ? VAUSpacing.sm : 0)
     }
 
     mutating func endDrag(at distance: CGFloat, released: Bool) {
@@ -110,7 +141,11 @@ struct FlightRefreshState {
         let shouldRefresh = dragging && armed && released
         dragging = false
         armed = false
-        if shouldRefresh { start() }
+        if shouldRefresh {
+            start()
+        } else if startedAt == nil {
+            resetCircuit()
+        }
     }
 
     mutating func start() {
@@ -123,5 +158,12 @@ struct FlightRefreshState {
     mutating func finish() {
         startedAt = nil
         departedAt = nil
+        resetCircuit()
+    }
+
+    private mutating func resetCircuit() {
+        depth = 0
+        completedCircuit = false
+        circuitBeganAt = nil
     }
 }
