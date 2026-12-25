@@ -32,7 +32,9 @@ public struct LibraryHomeView<PDFContent: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.refresh()
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.lg) {
                 FlightHeading(L10n.string("library.title", language: language), route: .library)
                 Picker(L10n.string("library.title", language: language), selection: $store.selectedTab) {
@@ -97,9 +99,6 @@ public struct LibraryHomeView<PDFContent: View>: View {
                 guard !Task.isCancelled else { return }
                 await store.search(trimmed)
             }
-        }
-        .refreshable {
-            await store.refresh()
         }
         .task {
             store.warmLibrarySession()

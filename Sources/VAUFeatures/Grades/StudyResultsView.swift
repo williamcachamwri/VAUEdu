@@ -38,7 +38,9 @@ public struct StudyResultsView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.load(forceRefresh: true)
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(L10n.string("grade.page_title", language: language), route: .grades)
                 if store.isStale, let cachedAt = store.cachedAt {
@@ -65,9 +67,6 @@ public struct StudyResultsView: View {
             ToolbarItem(placement: .automatic) {
                 whatIfToolbarButton
             }
-        }
-        .refreshable {
-            await store.load(forceRefresh: true)
         }
         .task {
             await store.load()

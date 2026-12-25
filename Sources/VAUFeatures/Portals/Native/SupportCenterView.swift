@@ -416,7 +416,9 @@ public struct SupportCenterView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.load(force: true)
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Support Center" : "Trung tâm hỗ trợ",
@@ -516,9 +518,6 @@ public struct SupportCenterView: View {
             }
         }
         .vauSensoryFeedback(trigger: hapticTick, style: .selection)
-        .refreshable {
-            await store.load(force: true)
-        }
         .task {
             await store.load()
             hasAppeared = true

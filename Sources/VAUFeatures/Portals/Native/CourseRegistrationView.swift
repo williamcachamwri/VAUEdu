@@ -147,7 +147,9 @@ public struct CourseRegistrationView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await reloadAll()
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 if let toastBanner {
                     feedbackToast(message: toastBanner.message, isError: toastBanner.isError)
@@ -196,7 +198,6 @@ public struct CourseRegistrationView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
-        .refreshable { await reloadAll() }
         .task { await loadInitial() }
         .onChange(of: selectedSemesterID) { _, _ in
             guard !isLoadingBootstrap else { return }

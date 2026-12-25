@@ -30,7 +30,9 @@ public struct AttendanceHistoryView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.load(forceRefresh: true)
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(L10n.string("attendance.title", language: language), route: .attendance)
                 if store.isStale, let cachedAt = store.cachedAt {
@@ -53,9 +55,6 @@ public struct AttendanceHistoryView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .refreshable {
-            await store.load(forceRefresh: true)
-        }
         .sheet(item: $selectedRecord) { record in
             AttendanceComplaintSheet(
                 record: record,

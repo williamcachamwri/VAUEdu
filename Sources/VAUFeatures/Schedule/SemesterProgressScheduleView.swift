@@ -83,7 +83,9 @@ public struct SemesterProgressScheduleView: View {
     private var isVI: Bool { language == .vi }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await load(semesterId: selectedSemesterID)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 if let ov = overview {
                     semesterHeader(ov)
@@ -144,9 +146,6 @@ public struct SemesterProgressScheduleView: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .vauSensoryFeedback(trigger: displayMode, style: .selection)
-        .refreshable {
-            await load(semesterId: selectedSemesterID)
-        }
         .task {
             if overview == nil {
                 await load(semesterId: nil)

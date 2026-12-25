@@ -306,7 +306,9 @@ public struct DisciplineResultsView<PDFContent: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.load(force: true)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     L10n.string("home.utility_discipline", language: language),
@@ -341,9 +343,6 @@ public struct DisciplineResultsView<PDFContent: View>: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .refreshable {
-            await store.load(force: true)
-        }
         .task {
             await store.load(force: false)
             withAnimation(VAUAnimation.reduced(VAUAnimation.smooth, reduceMotion: reduceMotion)) {

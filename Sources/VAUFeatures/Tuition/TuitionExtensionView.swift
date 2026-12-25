@@ -37,7 +37,9 @@ public struct TuitionExtensionView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.load(forceRefresh: true)
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 if !embedded {
                     FlightHeading(L10n.string("tuition.title", language: language), route: .tuition)
@@ -70,9 +72,6 @@ public struct TuitionExtensionView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .refreshable {
-            await store.load(forceRefresh: true)
-        }
         .sheet(item: $editingSection) { section in
             TuitionExtensionEditSheet(
                 section: section,

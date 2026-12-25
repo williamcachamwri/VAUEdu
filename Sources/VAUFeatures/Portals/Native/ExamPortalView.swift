@@ -316,7 +316,9 @@ public struct ExamPortalView: View {
 
     public var body: some View {
         ZStack(alignment: .bottom) {
-            ScrollView {
+            VAURefreshScrollView(language: language, onRefresh: {
+                await store.load(force: true)
+            }) {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                     FlightHeading(
                         language == .en ? "Exam Portal" : "Cổng thi VAU",
@@ -388,9 +390,6 @@ public struct ExamPortalView: View {
             }
         }
         .vauSensoryFeedback(trigger: hapticTick, style: .selection)
-        .refreshable {
-            await store.load(force: true)
-        }
         .task {
             if let requested = router?.requestedExamPortalTab {
                 applyRequestedTab(requested)

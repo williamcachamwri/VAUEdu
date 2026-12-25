@@ -60,7 +60,14 @@ public struct NotificationInboxView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            switch selectedSegment {
+            case .notices:
+                await store.reloadFeed()
+            case .reminders:
+                await store.loadReminders()
+            }
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(L10n.string("inbox.title", language: language), route: .notificationInbox)
                 segmentControl
@@ -91,14 +98,6 @@ public struct NotificationInboxView: View {
                     }
                     .disabled(store.unreadCount == 0)
                 }
-            }
-        }
-        .refreshable {
-            switch selectedSegment {
-            case .notices:
-                await store.reloadFeed()
-            case .reminders:
-                await store.loadReminders()
             }
         }
         .vauSensoryFeedback(trigger: selectionPulse, style: .selection)

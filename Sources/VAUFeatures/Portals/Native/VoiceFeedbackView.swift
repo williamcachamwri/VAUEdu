@@ -268,7 +268,9 @@ public struct VoiceFeedbackView: View {
 
     public var body: some View {
         ZStack(alignment: .bottom) {
-            ScrollView {
+            VAURefreshScrollView(language: language, onRefresh: {
+                await store.reloadForum()
+            }) {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                     FlightHeading(language == .en ? "Your Voice" : "Tiếng nói của bạn",
                                   route: .webPortal(.voice))
@@ -329,9 +331,6 @@ public struct VoiceFeedbackView: View {
             }
         }
         .vauSensoryFeedback(trigger: hapticTick, style: .selection)
-        .refreshable {
-            await store.reloadForum()
-        }
         .task {
             await store.loadInitial()
             hasAppeared = true

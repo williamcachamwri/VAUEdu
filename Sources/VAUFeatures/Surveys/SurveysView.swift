@@ -20,7 +20,9 @@ public struct SurveysView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.loadLists(force: true)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Surveys" : "Khảo sát",
@@ -76,9 +78,6 @@ public struct SurveysView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .refreshable {
-            await store.loadLists(force: true)
-        }
         .task(id: ObjectIdentifier(store)) {
             await store.loadLists(force: false)
         }

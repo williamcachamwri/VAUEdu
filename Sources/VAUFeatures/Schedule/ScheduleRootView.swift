@@ -25,7 +25,9 @@ public struct ScheduleRootView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: sessionStore.language, onRefresh: {
+            await reload(isRefresh: true)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 ScheduleToolbar(
                     language: sessionStore.language, semester: scheduleStore.selectedSemester?.name,
@@ -79,9 +81,6 @@ public struct ScheduleRootView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .refreshable {
-            await reload(isRefresh: true)
-        }
         .task(id: reloadIdentity) {
             await loadInitial()
             await consumeRequestedScheduleDateIfNeeded()

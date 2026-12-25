@@ -24,7 +24,9 @@ public struct PersonalTabView: View {
     private func text(_ key: String) -> String { L10n.string(key, language: language) }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.refresh()
+        }) {
             LazyVStack(alignment: .leading, spacing: 24) {
                 VStack(spacing: 14) {
                     heading
@@ -55,7 +57,6 @@ public struct PersonalTabView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .refreshable { await store.refresh() }
         .task(id: ObjectIdentifier(store)) {
             // A full load already measures cache usage. Only rescan on a return visit.
             if store.hasLoadedOnce && store.summary != nil {

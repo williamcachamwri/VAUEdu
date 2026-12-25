@@ -183,7 +183,9 @@ struct TuitionBillingView: View {
     }
 
     private func billingPage(_ page: TuitionPortal) -> some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await model.load(page)
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 if model.service == page {
                     if let error = model.error { problem(error) }
@@ -209,7 +211,6 @@ struct TuitionBillingView: View {
         }
         .scrollIndicators(.hidden)
         .task { await model.load(page) }
-        .refreshable { await model.load(page) }
     }
 
     private func problem(_ error: String) -> some View {

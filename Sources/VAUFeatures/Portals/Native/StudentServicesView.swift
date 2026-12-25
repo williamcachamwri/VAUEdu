@@ -232,7 +232,14 @@ public struct StudentServicesView: View {
 
     public var body: some View {
         ZStack(alignment: .bottom) {
-            ScrollView {
+            VAURefreshScrollView(language: language, onRefresh: {
+                await store.loadCatalog(language: language, force: true)
+                if store.selectedTab == .myApplications {
+                    await store.loadApplications()
+                } else if store.selectedTab == .lockers {
+                    await store.loadLockers(force: true)
+                }
+            }) {
                 LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                     FlightHeading(
                         language == .en ? "Student Services" : "Dịch vụ sinh viên",
@@ -276,14 +283,6 @@ public struct StudentServicesView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .vauSensoryFeedback(trigger: hapticTick, style: .selection)
-        .refreshable {
-            await store.loadCatalog(language: language, force: true)
-            if store.selectedTab == .myApplications {
-                await store.loadApplications()
-            } else if store.selectedTab == .lockers {
-                await store.loadLockers(force: true)
-            }
-        }
         .task {
             await store.loadCatalog(language: language)
             hasAppeared = true

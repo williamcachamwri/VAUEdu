@@ -36,7 +36,9 @@ public struct HomeView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: sessionStore.language, onRefresh: {
+            await reloadHome(isRefresh: true)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.lg) {
                 homeHeader
                     .padding(.bottom, -VAUSpacing.sm)
@@ -143,9 +145,6 @@ public struct HomeView: View {
         }
         .background(palette.canvas)
         .scrollIndicators(.hidden)
-        .refreshable {
-            await reloadHome(isRefresh: true)
-        }
         .task(id: reloadIdentity) {
             await reloadHome(isRefresh: false)
             hasAppeared = true

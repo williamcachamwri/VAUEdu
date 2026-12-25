@@ -21,7 +21,9 @@ public struct AccountFullProfileView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.refresh()
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.lg) {
                 if let envelope = store.fullProfileEnvelope, envelope.isStale {
                     StaleDataBanner(
@@ -107,9 +109,6 @@ public struct AccountFullProfileView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .refreshable {
-            await store.refresh()
-        }
         .task(id: ObjectIdentifier(store)) {
             if store.fullProfile == nil {
                 if store.hasLoadedOnce {

@@ -212,7 +212,9 @@ public struct TrainingDaysView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.load(force: true)
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(
                     language == .en ? "Training Days" : "Ngày rèn luyện",
@@ -260,9 +262,6 @@ public struct TrainingDaysView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .vauSensoryFeedback(trigger: hapticTick, style: .selection)
-        .refreshable {
-            await store.load(force: true)
-        }
         .task {
             await store.load()
             hasAppeared = true

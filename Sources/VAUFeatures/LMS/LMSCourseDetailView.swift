@@ -58,7 +58,9 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
     private var resolvedCourse: LMSCourse { detail?.course ?? course }
 
     public var body: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await loadDetail(force: true)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 courseHeroCard
 
@@ -118,9 +120,6 @@ public struct LMSCourseDetailView<PDFContent: View>: View {
                         .foregroundStyle(resolvedCourse.isFavourite ? palette.accentCopper : palette.secondaryInk)
                 }
             }
-        }
-        .refreshable {
-            await loadDetail(force: true)
         }
         .task(id: course.id) {
             await loadDetail(force: false)

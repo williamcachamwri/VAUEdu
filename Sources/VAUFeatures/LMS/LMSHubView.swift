@@ -206,7 +206,9 @@ public struct LMSHubView<PDFContent: View>: View {
     }
 
     private var hubScrollBody: some View {
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            _ = await feed.load(force: true)
+        }) {
             VStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(L10n.string("lms.title", language: language), symbol: "graduationcap")
 
@@ -223,9 +225,6 @@ public struct LMSHubView<PDFContent: View>: View {
             .padding(.bottom, VAUSpacing.xl)
         }
         .scrollIndicators(.hidden)
-        .refreshable {
-            _ = await feed.load(force: true)
-        }
     }
 
     private var summaryStrip: some View {

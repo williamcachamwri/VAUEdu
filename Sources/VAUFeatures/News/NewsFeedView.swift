@@ -57,7 +57,9 @@ public struct NewsFeedView: View {
             set: { store.updateSearchQuery($0) }
         )
 
-        ScrollView {
+        VAURefreshScrollView(language: language, onRefresh: {
+            await store.reloadFeed()
+        }) {
             LazyVStack(alignment: .leading, spacing: VAUSpacing.md) {
                 FlightHeading(L10n.string("news.title", language: language), route: .news)
                 categoryFilterBar
@@ -88,9 +90,6 @@ public struct NewsFeedView: View {
         )
         .onSubmit(of: .search) {
             Task { await store.submitSearchNow() }
-        }
-        .refreshable {
-            await store.reloadFeed()
         }
         .vauSensoryFeedback(trigger: categoryPulse, style: .selection)
         .task {
