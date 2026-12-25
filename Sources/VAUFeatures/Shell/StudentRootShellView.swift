@@ -60,7 +60,8 @@ public struct StudentRootShellView<
         ZStack {
             if showingLaunch || sessionStore.sessionState == .launching {
                 SplashView(language: sessionStore.language)
-                    .transition(.opacity).zIndex(2)
+                    .transition(reduceMotion ? .opacity : SplashView.departure)
+                    .zIndex(2)
             } else {
                 rootContent.disabled(sessionStore.isSigningOut)
             }
@@ -82,8 +83,9 @@ public struct StudentRootShellView<
             }
             .task {
                 guard showingLaunch else { return }
-                if !reduceMotion { try? await Task.sleep(for: .milliseconds(1550)) }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.32)) { showingLaunch = false }
+                if !reduceMotion { try? await Task.sleep(for: .seconds(SplashView.duration)) }
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : VAUAnimation.smooth) { showingLaunch = false }
             }
             #if os(iOS)
             .onChange(of: homeStore.widgetUpdate, initial: true) { _, date in
