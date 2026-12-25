@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import os
 import VAUCore
+import VAUNetworking
 import VAUStorage
 
 /// Pure-HTTP Keycloak SSO cookie exchange for VAU's native portals (NRL, Support/Voice, DVSV).
@@ -98,6 +99,9 @@ actor PortalSSOSessionBridge {
 
     private static func isReusableCachedHeader(_ header: String, for scope: NativePortalScope) -> Bool {
         guard !header.isEmpty else { return false }
+        if scope == .studentPortal {
+            return SVPortalSession.isReusable(header)
+        }
         if scope == .portalWeb {
             // portal.vau.edu.vn /bff/v1/integrations/.../tuition-extension requires both
             // `accessToken` and the BFF `auth` cookie minted by POST /bff/auth/callback.
@@ -166,12 +170,20 @@ private nonisolated enum DirectPortalSSOExecutor {
             environment.examPortalBaseURL
         case .portalWeb:
             environment.portalBaseURL
+        case .studentPortal:
+            environment.studentPortalBaseURL
         case .lms:
             environment.lmsBaseURL
         }
         let targetHost = targetBaseURL.host?.lowercased() ?? ""
         let allowedHosts: Set<String> = [targetHost, ssoHost, "voice.vau.edu.vn", "support.vau.edu.vn"]
 
+        if scope == .studentPortal {
+            return try await SVDirectLoginExecutor.signIn(
+                credentials: credentials,
+                environment: environment
+            )
+        }
         if scope == .examPortal {
             return try await signInExamPortalPKCE(
                 credentials: credentials,
@@ -237,7 +249,7 @@ private nonisolated enum DirectPortalSSOExecutor {
                 allowedHosts: allowedHosts,
                 session: session
             )
-        case .examPortal, .portalWeb, .lms:
+        case .examPortal, .portalWeb, .studentPortal, .lms:
             throw AuthError.networkError("Luồng đăng nhập sử dụng luồng trực tiếp")
         }
 
@@ -487,7 +499,7 @@ private nonisolated enum DirectPortalSSOExecutor {
                         && !lower.contains("antiforgery")
                         && !lower.contains("xsrf")
                         && !lower.contains("csrf"))
-            case .examPortal, .portalWeb, .lms:
+            case .examPortal, .portalWeb, .studentPortal, .lms:
                 return false
             }
         }

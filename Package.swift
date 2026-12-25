@@ -30,7 +30,10 @@ let package = Package(
         ),
         .target(
             name: "VAUNetworking",
-            dependencies: ["VAUCore", "VAUCrypto", "VAUStorage"]
+            dependencies: ["VAUCore", "VAUCrypto", "VAUStorage"],
+            resources: [
+                .process("Resources/captcha_lite.bin"),
+            ]
         ),
         .target(
             name: "VAUMapEngine",

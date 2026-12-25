@@ -886,7 +886,7 @@ public struct WeeklyGridEntry: Codable, Hashable, Sendable, Identifiable {
     public let endDate: String?
     public let totalSessions: Int
     public let isPreview: Bool
-    public let conflictsWithTitles: [String]
+    public internal(set) var conflictsWithTitles: [String]
 
     public var displayRoomCode: String? {
         RoomCodeNormalizer.displayCode(for: roomName)
@@ -1707,30 +1707,16 @@ public struct SemesterProgressOverview: Codable, Hashable, Sendable {
 
     /// Converts semester schedule blocks into WeeklyGridEntry tiles with automatic overlap detection.
     public func weeklyGridEntries() -> [WeeklyGridEntry] {
-        let grouped = Dictionary(grouping: classBlocks.filter { (2...8).contains($0.dayOfWeek) && $0.periodFrom > 0 }) { block in
-            "\(block.classGroupCode)|\(block.dayOfWeek)|\(block.sessionBand.rawValue)|\(block.visualKind.rawValue)"
-        }
-        var rawEntries: [WeeklyGridEntry] = []
-        for (key, blocks) in grouped {
-            guard let primary = blocks.sorted(by: { $0.startDate < $1.startDate }).first else { continue }
-            rawEntries.append(
-                WeeklyGridEntry(
-                    id: key,
-                    courseClassCode: primary.classGroupCode,
-                    title: primary.subjectName,
-                    dayOfWeek: primary.dayOfWeek,
-                    sessionBand: primary.sessionBand,
-                    startPeriod: blocks.map(\.periodFrom).min() ?? primary.periodFrom,
-                    endPeriod: blocks.map(\.periodTo).max() ?? primary.periodTo,
-                    visualKind: primary.visualKind,
-                    practiceGroup: primary.group.flatMap(Int.init),
-                    roomName: primary.displayRoomCode ?? primary.roomName ?? primary.roomCode,
-                    lecturerName: primary.lecturerName,
-                    startDate: blocks.map(\.startDate).min(),
-                    endDate: blocks.map(\.endDate).max(),
-                    totalSessions: blocks.count,
-                    isPreview: false
-                )
+        // Preserve individual date windows and room changes for the week selector.
+        let rawEntries = classBlocks.compactMap { block -> WeeklyGridEntry? in
+            guard (2...8).contains(block.dayOfWeek), block.periodFrom > 0 else { return nil }
+            return WeeklyGridEntry(
+                id: block.id, courseClassCode: block.classGroupCode, title: block.subjectName,
+                dayOfWeek: block.dayOfWeek, sessionBand: block.sessionBand,
+                startPeriod: block.periodFrom, endPeriod: block.periodTo, visualKind: block.visualKind,
+                practiceGroup: block.group.flatMap(Int.init),
+                roomName: block.displayRoomCode ?? block.roomName ?? block.roomCode,
+                lecturerName: block.lecturerName, startDate: block.startDate, endDate: block.endDate
             )
         }
 

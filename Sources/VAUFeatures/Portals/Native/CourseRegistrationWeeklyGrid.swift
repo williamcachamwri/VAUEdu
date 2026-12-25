@@ -2,11 +2,11 @@ import SwiftUI
 import VAUCore
 import VAUDesignSystem
 
-/// Interactive visual Mon–Sun × Morning/Afternoon/Evening timetable grid with live
-/// candidate-class preview overlay and instant period-conflict highlighting.
+/// Each row represents one lesson on a specific date in Vietnam.
 struct CourseRegistrationWeeklyGrid: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let entries: [WeeklyGridEntry]
     let language: AppLanguage
@@ -14,477 +14,253 @@ struct CourseRegistrationWeeklyGrid: View {
     var onClearPreview: (() -> Void)? = nil
     var onFocusRoom: ((String) -> Void)? = nil
 
-    @State private var selectedDayFilter: Int? = nil // nil = whole week matrix
-    @State private var selectedKindFilter: ScheduleVisualKind? = nil
-    @State private var inspectedEntry: WeeklyGridEntry? = nil
-    @Namespace private var filterNamespace
+    @State private var selection: RegistrationWeek?
+    @State private var dayFilter: Int?
+    @State private var kind: ScheduleVisualKind?
+    @State private var inspectedEntry: WeeklyGridEntry?
+    @Namespace private var highlight
 
     private var isVI: Bool { language == .vi }
-    private let days = Array(2...8)
-
-    private var filteredEntries: [WeeklyGridEntry] {
-        entries.filter { entry in
-            if let kind = selectedKindFilter, !entry.isPreview, entry.visualKind != kind {
-                return false
-            }
-            if let day = selectedDayFilter, entry.dayOfWeek != day {
-                return false
-            }
-            return true
-        }
+    private var days: [Int] { Array(2...8) }
+    private var dayNames: [String] {
+        isVI ? ["Hai", "Ba", "Tư", "Năm", "Sáu", "Bảy", "CN"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     }
 
-    private var previewEntries: [WeeklyGridEntry] {
-        entries.filter(\.isPreview)
+    private func fullName(_ day: Int) -> String {
+        isVI ? (day == 8 ? "Chủ nhật" : "Thứ " + dayNames[day - 2]) : dayNames[day - 2]
     }
 
-    private var previewConflicts: [String] {
-        Array(Set(previewEntries.flatMap(\.conflictsWithTitles))).sorted()
-    }
-
-    private var totalConflictDays: Set<Int> {
-        Set(entries.filter(\.hasConflict).map(\.dayOfWeek))
+    private func stamp(_ date: Date, year: Bool = false) -> String {
+        let c = RegistrationWeek.calendar.dateComponents([.day, .month, .year], from: date)
+        let value = String(format: "%02d/%02d", c.day ?? 0, c.month ?? 0)
+        return year ? "\(value)/\(c.year ?? 0)" : value
     }
 
     var body: some View {
+        let week = selection ?? RegistrationWeek.initial(for: entries)
+        let sessions = week.sessions(in: entries)
+        let filtered = sessions.filter { kind == nil || $0.visualKind == kind || $0.isPreview }
+        let visible = filtered.filter { dayFilter == nil || $0.dayOfWeek == dayFilter }
         VStack(alignment: .leading, spacing: VAUSpacing.md) {
-            if let previewLabel, !previewEntries.isEmpty {
-                previewStatusBanner(label: previewLabel)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+            if let previewLabel {
+                previewBanner(previewLabel, sessions: sessions)
             }
-
-            if !totalConflictDays.isEmpty && previewEntries.isEmpty {
-                conflictOverviewBanner
-            }
-
-            dayFilterRibbon
-            kindLegendBar
-
-            if filteredEntries.isEmpty {
-                ObsidianCard {
-                    VStack(spacing: VAUSpacing.xs) {
-                        VAUIcon("calendar.badge.clock")
-                            .font(.system(size: 28, weight: .light))
-                            .foregroundStyle(palette.tertiaryInk)
-                        Text(isVI ? "Chưa có khung tiết trong chế độ lọc này" : "No timetable slots match this filter")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.primaryInk)
-                        Text(
-                            isVI
-                                ? "Chọn ngày khác hoặc chuyển về Cả tuần để xem toàn bộ lưới tiết."
-                                : "Pick another day or switch to All Week to see the full grid."
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(palette.secondaryInk)
-                        .multilineTextAlignment(.center)
+            calendarStrip(week, sessions: filtered)
+            HStack {
+                Button {
+                    dayFilter = nil
+                } label: {
+                    HStack(spacing: VAUSpacing.xs) {
+                        if dayFilter != nil { Image(systemName: "arrow.uturn.backward") }
+                        Text(isVI ? "Cả tuần" : "Full week")
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, VAUSpacing.md)
+                    .font(VAUType.subheadline)
+                    .foregroundStyle(dayFilter == nil ? palette.primaryInk : palette.accentBlue)
                 }
-            } else if selectedDayFilter != nil {
-                singleDayDetailList
-            } else {
-                weekMatrixGrid
+                .disabled(dayFilter == nil)
+                Spacer()
+                Menu {
+                    Picker(isVI ? "Hình thức học" : "Class type", selection: $kind) {
+                        Text(isVI ? "Tất cả" : "All types").tag(nil as ScheduleVisualKind?)
+                        ForEach([ScheduleVisualKind.theory, .practice, .online, .exam, .other], id: \.self) { option in
+                            Text(option.label(language: language)).tag(Optional(option))
+                        }
+                    }
+                } label: {
+                    Label(kind?.label(language: language) ?? (isVI ? "Tất cả" : "All types"),
+                          systemImage: "line.3.horizontal.decrease")
+                        .font(VAUType.subheadline).foregroundStyle(palette.accentBlue)
+                }
+            }
+            .frame(minHeight: 44)
+
+            if visible.isEmpty {
+                VAUEmptyStateView(
+                    systemImage: "calendar",
+                    title: isVI ? "Không có buổi học" : "No classes",
+                    message: kind != nil ? (isVI ? "Thử đổi bộ lọc hình thức học." : "Try another class type.")
+                        : (isVI ? "Chọn ngày hoặc tuần khác để xem lịch." : "Select a different day or week.")
+                )
+            }
+            ForEach(days, id: \.self) { day in
+                let items = visible.filter { $0.dayOfWeek == day }
+                if !items.isEmpty {
+                    VStack(alignment: .leading, spacing: VAUSpacing.xs) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(fullName(day)).font(VAUType.headline)
+                            Text(stamp(week.date(day))).font(VAUType.metricCompact).foregroundStyle(palette.secondaryInk)
+                            Spacer()
+                            Text(isVI ? "\(items.count) buổi" : "\(items.count) sessions")
+                                .font(VAUType.footnote).foregroundStyle(palette.secondaryInk)
+                        }
+                        .accessibilityAddTraits(.isHeader)
+                        ForEach(items) { item in
+                            lesson(item)
+                        }
+                    }
+                    .transition(.opacity)
+                }
             }
         }
-        .animation(reduceMotion ? nil : VAUAnimation.snappy, value: selectedDayFilter)
-        .animation(reduceMotion ? nil : VAUAnimation.snappy, value: selectedKindFilter)
-        .sheet(item: $inspectedEntry) { entry in
-            entryDetailSheet(entry)
-                .presentationDetents([.medium])
+        .foregroundStyle(palette.primaryInk)
+        .animation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion), value: dayFilter)
+        .animation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion), value: week)
+        .animation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion), value: kind)
+        .vauSensoryFeedback(trigger: dayFilter, style: .selection)
+        .sheet(item: $inspectedEntry) { item in
+            entryDetailSheet(item)
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
     }
 
-    // MARK: - Preview & Conflict Banners
-
-    private func previewStatusBanner(label: String) -> some View {
-        let hasCollision = !previewConflicts.isEmpty
-        let tone: Color = hasCollision ? palette.danger : palette.success
-        return ObsidianCard(padding: VAUSpacing.sm, cornerRadius: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: hasCollision ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(tone)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(
-                            hasCollision
-                                ? (isVI ? "Phát hiện trùng tiết khi xem thử" : "Schedule conflict detected")
-                                : (isVI ? "Không trùng tiết — hợp lệ" : "No conflicts detected")
-                        )
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(tone)
-                        Text(label)
-                            .font(.caption)
-                            .foregroundStyle(palette.primaryInk)
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 4)
-                    if let onClearPreview {
-                        Button(action: onClearPreview) {
-                            Text(isVI ? "Bỏ xem thử" : "Clear")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(palette.secondaryInk)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(palette.elevatedSurface, in: Capsule())
+    private func calendarStrip(_ week: RegistrationWeek, sessions: [WeeklyGridEntry]) -> some View {
+        ObsidianCard(padding: VAUSpacing.xs) {
+            VStack(spacing: VAUSpacing.xs) {
+                HStack(spacing: 0) {
+                    step(-1, week: week)
+                    Button {
+                        selection = RegistrationWeek(containing: .now)
+                        dayFilter = nil
+                    } label: {
+                        VStack(spacing: VAUSpacing.xxs) {
+                            Text("\(stamp(week.monday)) – \(stamp(week.date(8), year: true))")
+                                .font(VAUType.metric).foregroundStyle(palette.primaryInk)
+                            let current = week == RegistrationWeek(containing: .now)
+                            Text(current ? (isVI ? "Tuần này" : "This week") : (isVI ? "Về tuần này" : "Go to this week"))
+                                .font(VAUType.footnoteMedium).foregroundStyle(palette.accentBlue)
                         }
-                        .buttonStyle(.obsidianPressable)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    step(1, week: week)
                 }
-                if hasCollision {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(previewConflicts, id: \.self) { conflict in
-                            Text("• \(isVI ? "Trùng với" : "Conflicts with") \(conflict)")
-                                .font(.caption)
-                                .foregroundStyle(palette.danger)
-                        }
+                ObsidianDivider()
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                layout {
+                    ForEach(days, id: \.self) { day in
+                        dayButton(day, week: week, items: sessions.filter { $0.dayOfWeek == day })
                     }
-                    .padding(.top, 2)
                 }
             }
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(tone.opacity(0.45), lineWidth: 1)
-        )
     }
 
-    private var conflictOverviewBanner: some View {
-        let dayNames = totalConflictDays.sorted().map { CourseScheduleConflict.shortDayLabel($0, language: language) }.joined(separator: ", ")
-        return HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.subheadline)
-                .foregroundStyle(palette.danger)
-            Text(
-                isVI
-                    ? "Có khung tiết trùng nhau vào \(dayNames). Chạm vào ô viền đỏ để kiểm tra."
-                    : "Overlapping classes on \(dayNames). Tap highlighted tiles to inspect."
-            )
-            .font(.caption.weight(.medium))
-            .foregroundStyle(palette.primaryInk)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.danger.opacity(palette.isDark ? 0.14 : 0.10), in: .rect(cornerRadius: 14))
-    }
-
-    // MARK: - Day Strip & Legend
-
-    private var dayFilterRibbon: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                dayPill(day: nil, title: isVI ? "Cả tuần" : "All Week", count: entries.count, hasConflict: !totalConflictDays.isEmpty)
-                ForEach(days, id: \.self) { day in
-                    let dayItems = entries.filter { $0.dayOfWeek == day }
-                    let conflict = dayItems.contains(where: \.hasConflict)
-                    dayPill(
-                        day: day,
-                        title: CourseScheduleConflict.shortDayLabel(day, language: language),
-                        count: dayItems.count,
-                        hasConflict: conflict
-                    )
-                }
-            }
-            .padding(3)
-        }
-    }
-
-    private func dayPill(day: Int?, title: String, count: Int, hasConflict: Bool) -> some View {
-        let active = selectedDayFilter == day
-        return Button {
-            selectedDayFilter = day
+    private func step(_ direction: Int, week: RegistrationWeek) -> some View {
+        Button {
+            selection = week.advanced(by: direction)
         } label: {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.caption2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(
-                            active
-                                ? palette.canvas.opacity(0.85)
-                                : (hasConflict ? palette.danger : palette.secondaryInk)
-                        )
-                }
-                if hasConflict {
-                    Circle()
-                        .fill(active ? palette.canvas : palette.danger)
-                        .frame(width: 5, height: 5)
-                }
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
+                .font(VAUType.headline).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.obsidianPressable)
+        .accessibilityLabel(direction < 0 ? (isVI ? "Tuần trước" : "Previous week") : (isVI ? "Tuần sau" : "Next week"))
+    }
+
+    private func dayButton(_ day: Int, week: RegistrationWeek, items: [WeeklyGridEntry]) -> some View {
+        let active = dayFilter == day
+        let date = week.date(day)
+        let today = RegistrationWeek.calendar.isDateInToday(date)
+        let conflict = items.contains(where: \.hasConflict)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: VAUSpacing.xxs))
+        return Button {
+            dayFilter = active ? nil : day
+        } label: {
+            layout {
+                Text(dayNames[day - 2]).font(VAUType.footnote)
+                    .foregroundStyle(active ? palette.onAccent : palette.secondaryInk)
+                Text(String(RegistrationWeek.calendar.component(.day, from: date)))
+                    .font(VAUType.metric)
+                    .foregroundStyle(active ? palette.onAccent : (today ? palette.accentBlue : palette.primaryInk))
+                Circle().fill(active ? palette.onAccent : (conflict ? palette.danger : palette.accentBlue))
+                    .frame(width: 5, height: 5).opacity(items.isEmpty ? 0 : 1)
             }
-            .foregroundStyle(active ? palette.canvas : palette.primaryInk)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 60)
             .background {
                 if active {
-                    Capsule().fill(palette.primaryInk)
-                        .matchedGeometryEffect(id: "grid-day-pill", in: filterNamespace)
-                } else {
-                    Capsule().fill(palette.surface)
-                }
-            }
-            .overlay {
-                if !active && hasConflict {
-                    Capsule().stroke(palette.danger.opacity(0.45), lineWidth: 1)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var kindLegendBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                kindFilterChip(kind: nil, label: isVI ? "Tất cả" : "All", tint: palette.accentBlue)
-                kindFilterChip(kind: .theory, label: ScheduleVisualKind.theory.label(language: language), tint: palette.accentBlue)
-                kindFilterChip(kind: .practice, label: ScheduleVisualKind.practice.label(language: language), tint: palette.success)
-                kindFilterChip(kind: .online, label: ScheduleVisualKind.online.label(language: language), tint: .cyan)
-            }
-        }
-    }
-
-    private func kindFilterChip(kind: ScheduleVisualKind?, label: String, tint: Color) -> some View {
-        let active = selectedKindFilter == kind
-        return Button {
-            selectedKindFilter = (selectedKindFilter == kind) ? nil : kind
-        } label: {
-            HStack(spacing: 5) {
-                if kind != nil {
-                    Circle().fill(tint).frame(width: 6, height: 6)
-                }
-                Text(label)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(active ? tint : palette.secondaryInk)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                active ? tint.opacity(palette.isDark ? 0.20 : 0.14) : palette.surface,
-                in: Capsule()
-            )
-            .overlay(
-                Capsule().stroke(active ? tint.opacity(0.45) : palette.hairline, lineWidth: 0.75)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Full Week Horizontal Matrix (Mon–Sun × Sáng/Chiều/Tối)
-
-    private var weekMatrixGrid: some View {
-        let activeDays = days.filter { day in
-            day <= 7 || filteredEntries.contains { $0.dayOfWeek == day }
-        }
-        let colWidth: CGFloat = 132
-
-        return ObsidianCard(padding: 0, cornerRadius: 18) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Header row: Band + Days
-                    HStack(spacing: 0) {
-                        Text(isVI ? "Buổi" : "Band")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(palette.tertiaryInk)
-                            .frame(width: 64, height: 34)
-                        ForEach(activeDays, id: \.self) { day in
-                            let hasConflict = filteredEntries.contains { $0.dayOfWeek == day && $0.hasConflict }
-                            VStack(spacing: 1) {
-                                Text(CourseScheduleConflict.dayLabel(day, language: language))
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(hasConflict ? palette.danger : palette.primaryInk)
-                            }
-                            .frame(width: colWidth, height: 34)
-                            .overlay(alignment: .leading) {
-                                Rectangle().fill(palette.hairline).frame(width: 0.5)
-                            }
-                        }
-                    }
-                    .background(palette.elevatedSurface.opacity(0.65))
-
-                    ForEach(ScheduleSessionBand.allCases, id: \.self) { band in
-                        Rectangle().fill(palette.hairline).frame(height: 0.5)
-                        HStack(alignment: .top, spacing: 0) {
-                            VStack(spacing: 2) {
-                                Text(band.label(language: language))
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(palette.primaryInk)
-                                Text(band.periodRangeLabel)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(palette.tertiaryInk)
-                            }
-                            .frame(width: 64)
-                            .padding(.vertical, 12)
-
-                            ForEach(activeDays, id: \.self) { day in
-                                let cellItems = filteredEntries.filter {
-                                    $0.dayOfWeek == day && $0.sessionBand == band
-                                }
-                                VStack(alignment: .leading, spacing: 6) {
-                                    if cellItems.isEmpty {
-                                        Text("·")
-                                            .font(.caption)
-                                            .foregroundStyle(palette.tertiaryInk.opacity(0.35))
-                                            .frame(maxWidth: .infinity, minHeight: 54)
-                                    } else {
-                                        ForEach(cellItems) { item in
-                                            compactGridTile(item)
-                                        }
-                                    }
-                                }
-                                .padding(6)
-                                .frame(width: colWidth, alignment: .topLeading)
-                                .frame(minHeight: 72, alignment: .topLeading)
-                                .overlay(alignment: .leading) {
-                                    Rectangle().fill(palette.hairline).frame(width: 0.5)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func compactGridTile(_ item: WeeklyGridEntry) -> some View {
-        let tint = tileColor(for: item)
-        return Button {
-            inspectedEntry = item
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    Text(item.periodText)
-                        .font(.caption2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(tint)
-                    Spacer(minLength: 2)
-                    if item.hasConflict {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(palette.danger)
-                    } else if item.isPreview {
-                        Text(isVI ? "Thử" : "New")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(palette.accentBlue)
-                    } else {
-                        Text(item.visualKind.shortLabel(language: language))
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(tint)
-                    }
-                }
-
-                Text(item.title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if let room = item.displayRoomCode ?? item.roomName, !room.isEmpty {
-                    Text(room)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
-                }
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                tint.opacity(palette.isDark ? (item.isPreview ? 0.22 : 0.14) : (item.isPreview ? 0.16 : 0.10)),
-                in: .rect(cornerRadius: 11)
-            )
-            .overlay {
-                if item.isPreview {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(tint, style: StrokeStyle(lineWidth: 1.25, dash: [4, 3]))
-                } else if item.hasConflict {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(palette.danger, lineWidth: 1.25)
+                    RoundedRectangle(cornerRadius: VAURadius.control).fill(palette.accentBlue)
+                        .matchedGeometryEffect(id: "date", in: highlight)
+                } else if today {
+                    RoundedRectangle(cornerRadius: VAURadius.control).fill(palette.subtleBlueFill)
                 }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.obsidianPressable(scale: 0.97))
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(fullName(day)), \(stamp(date)), \(items.count) \(isVI ? "buổi" : "sessions")")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    // MARK: - Single Day Detail Cards
+    private func periods(_ entry: WeeklyGridEntry) -> String {
+        let number = entry.startPeriod == entry.endPeriod ? "\(entry.startPeriod)" : "\(entry.startPeriod)–\(entry.endPeriod)"
+        return isVI ? "Tiết \(number)" : "Periods \(number)"
+    }
 
-    private var singleDayDetailList: some View {
-        VStack(spacing: 10) {
-            ForEach(filteredEntries) { item in
-                let tint = tileColor(for: item)
-                Button {
-                    inspectedEntry = item
-                } label: {
-                    ObsidianCard(padding: VAUSpacing.sm, cornerRadius: 16) {
-                        HStack(alignment: .top, spacing: 12) {
-                            VStack(spacing: 3) {
-                                Text(item.periodText)
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(tint)
-                                Text(item.sessionBand.label(language: language))
-                                    .font(.caption2)
-                                    .foregroundStyle(palette.secondaryInk)
-                            }
-                            .frame(width: 60)
-                            .padding(.vertical, 4)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text(item.courseClassCode)
-                                        .font(.caption.monospaced().weight(.semibold))
-                                        .foregroundStyle(palette.secondaryInk)
-                                    Spacer(minLength: 4)
-                                    StatusPill(
-                                        item.hasConflict
-                                            ? (isVI ? "Trùng tiết" : "Conflict")
-                                            : item.visualKind.label(language: language),
-                                        tone: item.hasConflict ? .danger : pillTone(for: item.visualKind)
-                                    )
-                                }
-                                Text(item.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(palette.primaryInk)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                HStack(spacing: 10) {
-                                    if let room = item.displayRoomCode ?? item.roomName, !room.isEmpty {
-                                        Label(room, systemImage: "mappin.and.ellipse")
-                                    }
-                                    if let lecturer = item.lecturerName, !lecturer.isEmpty {
-                                        Label(lecturer, systemImage: "person")
-                                    }
-                                }
-                                .font(.caption)
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(1)
-
-                                if item.hasConflict {
-                                    Text(
-                                        (isVI ? "Trùng với: " : "Overlaps: ")
-                                            + item.conflictsWithTitles.joined(separator: ", ")
-                                    )
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(palette.danger)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+    private func lesson(_ item: WeeklyGridEntry) -> some View {
+        let tone = tileColor(for: item)
+        let clock = PeriodClockSchedule.defaultVAU
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: VAUSpacing.sm))
+        return Button { inspectedEntry = item } label: {
+            ObsidianCard(padding: VAUSpacing.sm, borderColor: item.hasConflict ? palette.danger : nil) {
+                layout {
+                    if let from = clock.slot(for: item.startPeriod), let to = clock.slot(for: item.endPeriod), item.visualKind != .exam {
+                        VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                            Text(from.startText).font(VAUType.metric)
+                            Text(to.endText).font(VAUType.metricCompact).foregroundStyle(palette.secondaryInk)
+                        }
+                        .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                        Text(item.title).font(VAUType.headline).fixedSize(horizontal: false, vertical: true)
+                        Text("\(periods(item)) · \(item.visualKind.label(language: language))")
+                            .font(VAUType.footnoteMedium).foregroundStyle(tone)
+                        if let room = item.roomName, !room.isEmpty {
+                            Label(room, systemImage: item.visualKind == .online ? "video" : "mappin")
+                                .font(VAUType.footnote).foregroundStyle(palette.secondaryInk)
+                        }
+                        if item.isPreview {
+                            Label(isVI ? "Xem trước" : "Preview", systemImage: "eye").font(VAUType.footnoteMedium)
+                        }
+                        if item.hasConflict {
+                            Label(isVI ? "Trùng lịch" : "Conflict", systemImage: "exclamationmark.triangle")
+                                .font(VAUType.footnoteMedium).foregroundStyle(palette.danger)
                         }
                     }
-                    .overlay {
-                        if item.hasConflict {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(palette.danger.opacity(0.6), lineWidth: 1)
-                        } else if item.isPreview {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(palette.accentBlue, style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
-                        }
+                    .padding(.leading, VAUSpacing.sm)
+                    .overlay(alignment: .leading) { Capsule().fill(tone).frame(width: 3) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !typeSize.isAccessibilitySize {
+                        Image(systemName: "chevron.right").font(VAUType.footnote).foregroundStyle(palette.tertiaryInk)
                     }
                 }
-                .buttonStyle(.obsidianPressable(scale: 0.985))
             }
+            .multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.obsidianPressable)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func previewBanner(_ title: String, sessions: [WeeklyGridEntry]) -> some View {
+        let preview = sessions.filter(\.isPreview)
+        let names = Set(preview.flatMap(\.conflictsWithTitles)).sorted()
+        return HStack {
+            VStack(alignment: .leading, spacing: VAUSpacing.xxs) {
+                Text(title).font(VAUType.subheadline)
+                if preview.isEmpty {
+                    Text(isVI ? "Lớp xem trước không học tuần này" : "No preview classes this week")
+                } else if names.isEmpty {
+                    Text(isVI ? "Không trùng lịch tuần này" : "No conflict this week").foregroundStyle(palette.success)
+                } else {
+                    Text((isVI ? "Trùng lịch với " : "Conflicts with ") + names.joined(separator: ", "))
+                        .foregroundStyle(palette.danger)
+                }
+            }
+            .font(VAUType.footnote)
+            Spacer()
+            Button(isVI ? "Bỏ xem" : "Clear") { onClearPreview?() }
+                .font(VAUType.footnoteMedium).foregroundStyle(palette.accentBlue).frame(minHeight: 44)
         }
     }
 
@@ -517,9 +293,9 @@ struct CourseRegistrationWeeklyGrid: View {
                             detailRow(
                                 icon: "calendar",
                                 label: isVI ? "Lịch học" : "Schedule",
-                                value: "\(CourseScheduleConflict.dayLabel(entry.dayOfWeek, language: language)) · \(entry.periodText)"
+                                value: "\(CourseScheduleConflict.dayLabel(entry.dayOfWeek, language: language)) · \(periods(entry))"
                             )
-                            if let room = entry.displayRoomCode ?? entry.roomName, !room.isEmpty {
+                            if let room = entry.roomName ?? entry.displayRoomCode, !room.isEmpty {
                                 ObsidianDivider(inset: 44)
                                 detailRow(icon: "mappin.and.ellipse", label: isVI ? "Phòng học" : "Room", value: room)
                             }
@@ -570,7 +346,7 @@ struct CourseRegistrationWeeklyGrid: View {
                     }
 
                     if let room = entry.displayRoomCode, !room.isEmpty,
-                       !room.localizedCaseInsensitiveContains("online"),
+                       entry.visualKind != .online, !room.localizedCaseInsensitiveContains("online"),
                        let onFocusRoom
                     {
                         Button {
@@ -582,7 +358,7 @@ struct CourseRegistrationWeeklyGrid: View {
                                 systemImage: "map.fill"
                             )
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(palette.onAccent)
                             .frame(maxWidth: .infinity, minHeight: 46)
                             .background(palette.accentBlue, in: .rect(cornerRadius: 14))
                         }
@@ -626,7 +402,7 @@ struct CourseRegistrationWeeklyGrid: View {
         switch item.visualKind {
         case .theory: return palette.accentBlue
         case .practice: return palette.success
-        case .online: return .cyan
+        case .online: return palette.accentCopper
         case .exam: return palette.accentCopper
         case .other: return palette.secondaryInk
         }
