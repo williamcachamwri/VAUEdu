@@ -309,6 +309,34 @@ nonisolated struct StudyReminderScheduler: Sendable {
                     ? " · Hạn ĐK \(clockFormatter.string(from: reminder.eventDate))"
                     : ""
                 content.body = "\(reminder.examPeriodName) đã mở chọn khung giờ\(closeNote)"
+
+            case .registrationApproved:
+                navTab = .schedule
+                content.title = "Ca thi đã được duyệt"
+                content.subtitle = reminder.courseSectionName
+                content.body = Self.approvalBody(for: reminder, fallback: "\(reminder.examPeriodName) · Chạm để xem lịch thi chính thức")
+
+            case .registrationRejected:
+                navTab = .register
+                content.title = "Đăng ký ca thi bị từ chối"
+                content.subtitle = reminder.courseSectionName
+                content.body = reminder.detail?.isEmpty == false
+                    ? "\(reminder.examPeriodName) · \(reminder.detail!)"
+                    : "\(reminder.examPeriodName) · Chạm để đăng ký lại ca thi"
+
+            case .eligibilityApproved:
+                navTab = .schedule
+                content.title = "Đã duyệt điều kiện dự thi"
+                content.subtitle = reminder.courseSectionName
+                content.body = Self.approvalBody(for: reminder, fallback: "\(reminder.examPeriodName) · Bạn đủ điều kiện dự thi")
+
+            case .eligibilityBlocked:
+                navTab = .schedule
+                content.title = "Cập nhật điều kiện dự thi"
+                content.subtitle = reminder.courseSectionName
+                content.body = reminder.detail?.isEmpty == false
+                    ? "\(reminder.examPeriodName) · \(reminder.detail!)"
+                    : "\(reminder.examPeriodName) · Kiểm tra trạng thái dự thi"
             }
 
             content.sound = .default
@@ -344,14 +372,55 @@ nonisolated struct StudyReminderScheduler: Sendable {
 
         for (index, alert) in alerts.prefix(6).enumerated() {
             let content = UNMutableNotificationContent()
-            content.title = "Mở đăng ký ca thi mới"
-            content.subtitle = alert.courseSectionName
-            let closeSuffix = alert.eventDate > Date()
-                ? " · Hạn ĐK \(clockFormatter.string(from: alert.eventDate))"
-                : ""
-            content.body = "\(alert.examPeriodName) · Chạm để chọn ngày & khung giờ thi\(closeSuffix)"
+            let navTab: ExamPortalInitialTab
+
+            switch alert.kind {
+            case .upcomingExam:
+                navTab = .schedule
+                content.title = "Sắp đến giờ thi VAU"
+                content.subtitle = alert.courseSectionName
+                content.body = Self.approvalBody(for: alert, fallback: alert.examPeriodName)
+
+            case .registrationOpened, .newRegistrationOpen:
+                navTab = .register
+                content.title = "Mở đăng ký ca thi mới"
+                content.subtitle = alert.courseSectionName
+                let closeSuffix = alert.eventDate > Date()
+                    ? " · Hạn ĐK \(clockFormatter.string(from: alert.eventDate))"
+                    : ""
+                content.body = "\(alert.examPeriodName) · Chạm để chọn ngày & khung giờ thi\(closeSuffix)"
+
+            case .registrationApproved:
+                navTab = .schedule
+                content.title = "Ca thi đã được duyệt"
+                content.subtitle = alert.courseSectionName
+                content.body = Self.approvalBody(for: alert, fallback: "\(alert.examPeriodName) · Chạm để xem lịch thi và số máy")
+
+            case .registrationRejected:
+                navTab = .register
+                content.title = "Đăng ký ca thi bị từ chối"
+                content.subtitle = alert.courseSectionName
+                content.body = alert.detail?.isEmpty == false
+                    ? "\(alert.examPeriodName) · \(alert.detail!)"
+                    : "\(alert.examPeriodName) · Chạm để đăng ký lại nếu đợt còn mở"
+
+            case .eligibilityApproved:
+                navTab = .schedule
+                content.title = "Đã duyệt điều kiện dự thi"
+                content.subtitle = alert.courseSectionName
+                content.body = Self.approvalBody(for: alert, fallback: "\(alert.examPeriodName) · Bạn đủ điều kiện dự thi")
+
+            case .eligibilityBlocked:
+                navTab = .schedule
+                content.title = "Cảnh báo điều kiện dự thi"
+                content.subtitle = alert.courseSectionName
+                content.body = alert.detail?.isEmpty == false
+                    ? "\(alert.examPeriodName) · \(alert.detail!)"
+                    : "\(alert.examPeriodName) · Vui lòng kiểm tra trạng thái dự thi"
+            }
+
             content.sound = .default
-            content.userInfo = NotificationNavigationTarget.examPortal(tab: .register).userInfoDictionary()
+            content.userInfo = NotificationNavigationTarget.examPortal(tab: navTab).userInfoDictionary()
 
             let trigger = UNTimeIntervalNotificationTrigger(
                 timeInterval: TimeInterval(max(1, 1 + index)),
@@ -365,7 +434,21 @@ nonisolated struct StudyReminderScheduler: Sendable {
             try await center.add(request)
         }
 
-        Self.logger.info("Posted \(min(alerts.count, 6), privacy: .public) immediate Exam Portal open-registration notifications")
+        Self.logger.info("Posted \(min(alerts.count, 6), privacy: .public) immediate Exam Portal notifications")
+    }
+
+    private static func approvalBody(for reminder: LocalExamPortalReminder, fallback: String) -> String {
+        var parts: [String] = []
+        if let room = reminder.roomName, !room.isEmpty {
+            parts.append("Phòng \(room)")
+        }
+        if let pc = reminder.computerName, !pc.isEmpty {
+            parts.append("Máy \(pc)")
+        }
+        if parts.isEmpty {
+            return fallback
+        }
+        return "\(reminder.examPeriodName) · " + parts.joined(separator: " · ")
     }
 
     func cancelAllExamPortalReminders() async {

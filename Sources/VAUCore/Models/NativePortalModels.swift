@@ -1233,6 +1233,87 @@ public struct ExamSemesterItem: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// Approval lifecycle of a student's exam slot registration on `thi.vau.edu.vn`.
+public enum ExamRegistrationApprovalStatus: String, Codable, Hashable, Sendable {
+    case pending
+    case approved
+    case rejected
+    case completed
+    case cancelled
+
+    public init?(rawStatus: String?) {
+        guard let normalized = rawStatus?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(),
+            !normalized.isEmpty
+        else { return nil }
+        self.init(rawValue: normalized)
+    }
+
+    /// True while the registration holds a seat or awaits staff approval (not rejected/cancelled).
+    public var isActiveRegistration: Bool {
+        switch self {
+        case .pending, .approved, .completed: true
+        case .rejected, .cancelled: false
+        }
+    }
+}
+
+/// Exam eligibility review state shown on `/registered-exams` (matches `thi.vau.edu.vn` `ef(e)`).
+public enum ExamEligibilityState: Equatable, Hashable, Sendable {
+    case notApplicable
+    case pendingReview
+    case approved
+    case unpaidTuition(reason: String)
+    case banned(reason: String)
+
+    public var isBlocked: Bool {
+        switch self {
+        case .unpaidTuition, .banned: true
+        case .notApplicable, .pendingReview, .approved: false
+        }
+    }
+
+    public var statusToken: String? {
+        switch self {
+        case .notApplicable: nil
+        case .pendingReview: "pending"
+        case .approved: "approved"
+        case .unpaidTuition: "unpaid"
+        case .banned: "banned"
+        }
+    }
+}
+
+/// Response returned by `POST /students/me/exam-registrations`.
+public struct ExamRegistrationReceipt: Codable, Hashable, Sendable {
+    public let id: String?
+    public let status: ExamRegistrationApprovalStatus?
+    public let rawStatus: String?
+    public let examDate: String?
+    public let roomName: String?
+    public let computerName: String?
+    public let message: String?
+
+    public init(
+        id: String? = nil,
+        status: ExamRegistrationApprovalStatus? = nil,
+        rawStatus: String? = nil,
+        examDate: String? = nil,
+        roomName: String? = nil,
+        computerName: String? = nil,
+        message: String? = nil
+    ) {
+        self.id = id
+        self.status = status ?? ExamRegistrationApprovalStatus(rawStatus: rawStatus)
+        self.rawStatus = rawStatus
+        self.examDate = examDate
+        self.roomName = roomName
+        self.computerName = computerName
+        self.message = message
+    }
+}
+
 public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let examPeriodID: String?
@@ -1262,11 +1343,51 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
     public let note: String?
     public let canExam: Bool
     public let canExamReason: String?
+    public let hasExamEligibilityReviewed: Bool?
     public let isNonOnlineMCQ: Bool
 
     public var isCompletedSession: Bool {
         let s = (examSessionStatus ?? "").lowercased()
         return s == "completed" || s == "finished" || s == "ended"
+    }
+
+    public var registrationApprovalStatus: ExamRegistrationApprovalStatus? {
+        ExamRegistrationApprovalStatus(rawStatus: examRegistrationStatus)
+    }
+
+    /// Evaluates exam eligibility review state matching `thi.vau.edu.vn`'s `/registered-exams`.
+    public var eligibilityState: ExamEligibilityState {
+        let trimmedCourseID = (courseSectionID ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let isExternalExam = trimmedCourseID.isEmpty || trimmedCourseID == "00000000-0000-0000-0000-000000000000"
+        let isCourseMidterm = !isExternalExam && (examSessionType ?? "").uppercased() == "MIDTERM"
+        let reason = (canExamReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if isCourseMidterm {
+            let defaultIneligible = !canExam && reason == "Bạn chưa đủ điều kiện dự thi"
+            if !canExam && !defaultIneligible {
+                return .banned(reason: reason.isEmpty ? "Bạn bị cấm thi" : reason)
+            }
+            return .notApplicable
+        }
+
+        if !canExam && (
+            reason == "Lịch thi của bạn bị huỷ do chưa hoàn thành học phí"
+                || reason.hasPrefix("Bạn chưa đóng học phí")
+        ) {
+            return .unpaidTuition(reason: reason)
+        }
+
+        if let reviewed = hasExamEligibilityReviewed {
+            if reviewed {
+                return canExam ? .approved : .banned(reason: reason.isEmpty ? "Bạn bị cấm thi" : reason)
+            }
+            return .pendingReview
+        }
+
+        if !canExam {
+            return .banned(reason: reason.isEmpty ? "Bạn bị cấm thi" : reason)
+        }
+        return .notApplicable
     }
 
     /// Resolves `examDate` (`YYYY-MM-DD`) and `examStartTime` (`HH:mm[:ss]`) in Vietnam time (+07:00).
@@ -1319,6 +1440,7 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         note: String? = nil,
         canExam: Bool = true,
         canExamReason: String? = nil,
+        hasExamEligibilityReviewed: Bool? = nil,
         isNonOnlineMCQ: Bool = false
     ) {
         self.id = id
@@ -1349,6 +1471,7 @@ public struct ExamRegistrationItem: Codable, Hashable, Sendable, Identifiable {
         self.note = note
         self.canExam = canExam
         self.canExamReason = canExamReason
+        self.hasExamEligibilityReviewed = hasExamEligibilityReviewed
         self.isNonOnlineMCQ = isNonOnlineMCQ
     }
 }
@@ -1418,6 +1541,7 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
     public let endDate: String?
     public let registrationStartDate: Date?
     public let registrationEndDate: Date?
+    public let bookedRegistrationID: String?
     public let bookedRoomName: String?
     public let bookedComputerName: String?
     public let bookedDate: String?
@@ -1426,11 +1550,35 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
     public let bookedStatus: String?
     public let bookedNote: String?
 
+    public var approvalStatus: ExamRegistrationApprovalStatus? {
+        ExamRegistrationApprovalStatus(rawStatus: bookedStatus)
+    }
+
+    /// True when the student currently holds a pending, approved, or completed registration.
+    public var hasActiveRegistration: Bool {
+        guard isRegistered else { return false }
+        if let status = approvalStatus {
+            return status.isActiveRegistration
+        }
+        return true
+    }
+
+    /// True when the student submitted a slot and is waiting for staff approval.
+    public var isPendingApproval: Bool {
+        hasActiveRegistration && approvalStatus == .pending
+    }
+
+    /// True when a previous registration was rejected or cancelled and the period still allows re-booking.
+    public var canRebookAfterRejectionOrCancellation: Bool {
+        guard let status = approvalStatus, status == .rejected || status == .cancelled else {
+            return false
+        }
+        return canRegister && canExam && !isLocked
+    }
+
     /// True when the student can currently book or re-book an exam time slot for this period.
     public var canBookSlotNow: Bool {
-        let status = (bookedStatus ?? "").lowercased()
-        let registrationBlocked = isRegistered && status != "cancelled" && status != "rejected"
-        return !registrationBlocked && canRegister && canExam && !isLocked
+        !hasActiveRegistration && canRegister && canExam && !isLocked
     }
 
     public init(
@@ -1456,6 +1604,7 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
         endDate: String? = nil,
         registrationStartDate: Date? = nil,
         registrationEndDate: Date? = nil,
+        bookedRegistrationID: String? = nil,
         bookedRoomName: String? = nil,
         bookedComputerName: String? = nil,
         bookedDate: String? = nil,
@@ -1486,6 +1635,7 @@ public struct ExamAvailablePeriodItem: Codable, Hashable, Sendable, Identifiable
         self.endDate = endDate
         self.registrationStartDate = registrationStartDate
         self.registrationEndDate = registrationEndDate
+        self.bookedRegistrationID = bookedRegistrationID
         self.bookedRoomName = bookedRoomName
         self.bookedComputerName = bookedComputerName
         self.bookedDate = bookedDate
@@ -1795,5 +1945,121 @@ public struct ExamPortalOverview: Codable, Hashable, Sendable {
             )
         }
         return (alerts, updatedKnown)
+    }
+
+    /// Detects approval & eligibility status transitions compared to the last observed snapshot.
+    /// Seeds silently on first sync (`previousStatuses == nil`) so initial login never spams.
+    public func detectExamStatusChangeAlerts(
+        previousStatuses: [String: String]?,
+        enabled: Bool,
+        now: Date = Date(),
+        maxAlerts: Int = 6
+    ) -> (alerts: [LocalExamPortalReminder], updatedStatuses: [String: String]) {
+        var current: [String: String] = [:]
+
+        for period in availablePeriods {
+            if let status = period.approvalStatus {
+                current["reg:\(period.id)"] = status.rawValue
+            }
+        }
+        for reg in registrations where !reg.isCompletedSession {
+            if let token = reg.eligibilityState.statusToken {
+                current["elig:\(reg.id)"] = token
+            }
+        }
+
+        guard let previousStatuses else {
+            return ([], current)
+        }
+
+        var merged = previousStatuses
+        for (k, v) in current {
+            merged[k] = v
+        }
+        guard enabled else {
+            return ([], merged)
+        }
+
+        var alerts: [LocalExamPortalReminder] = []
+
+        for period in availablePeriods where alerts.count < maxAlerts {
+            guard let status = period.approvalStatus else { continue }
+            let key = "reg:\(period.id)"
+            let prev = previousStatuses[key]
+            guard prev != status.rawValue else { continue }
+
+            if prev == ExamRegistrationApprovalStatus.pending.rawValue, status == .approved {
+                alerts.append(
+                    LocalExamPortalReminder(
+                        id: "exam-reg-approved-\(period.id)",
+                        kind: .registrationApproved,
+                        courseSectionName: period.courseSectionName,
+                        examPeriodName: period.examPeriodName,
+                        roomName: period.bookedRoomName,
+                        computerName: period.bookedComputerName,
+                        detail: period.bookedDate,
+                        eventDate: now,
+                        triggerDate: now
+                    )
+                )
+            } else if prev == ExamRegistrationApprovalStatus.pending.rawValue,
+                      status == .rejected || status == .cancelled {
+                alerts.append(
+                    LocalExamPortalReminder(
+                        id: "exam-reg-rejected-\(period.id)-\(status.rawValue)",
+                        kind: .registrationRejected,
+                        courseSectionName: period.courseSectionName,
+                        examPeriodName: period.examPeriodName,
+                        detail: period.bookedNote ?? period.canRegisterReason,
+                        eventDate: period.registrationEndDate ?? now,
+                        triggerDate: now
+                    )
+                )
+            }
+        }
+
+        for reg in registrations where !reg.isCompletedSession && alerts.count < maxAlerts {
+            let state = reg.eligibilityState
+            guard let token = state.statusToken else { continue }
+            let key = "elig:\(reg.id)"
+            let prev = previousStatuses[key]
+            guard prev != token else { continue }
+
+            if prev == "pending", state == .approved {
+                alerts.append(
+                    LocalExamPortalReminder(
+                        id: "exam-elig-approved-\(reg.id)",
+                        kind: .eligibilityApproved,
+                        courseSectionName: reg.courseSectionName,
+                        examPeriodName: reg.examPeriodName,
+                        roomName: reg.roomName,
+                        computerName: reg.computerName,
+                        eventDate: reg.resolvedStartDate() ?? now,
+                        triggerDate: now
+                    )
+                )
+            } else if prev == "pending" || prev == "approved" {
+                switch state {
+                case let .unpaidTuition(reason), let .banned(reason):
+                    alerts.append(
+                        LocalExamPortalReminder(
+                            id: "exam-elig-blocked-\(reg.id)-\(token)",
+                            kind: .eligibilityBlocked,
+                            courseSectionName: reg.courseSectionName,
+                            examPeriodName: reg.examPeriodName,
+                            roomName: reg.roomName,
+                            computerName: reg.computerName,
+                            detail: reason,
+                            eventDate: reg.resolvedStartDate() ?? now,
+                            triggerDate: now
+                        )
+                    )
+                case .notApplicable, .pendingReview, .approved:
+                    break
+                }
+            }
+        }
+
+        return (alerts, merged)
     }
 }

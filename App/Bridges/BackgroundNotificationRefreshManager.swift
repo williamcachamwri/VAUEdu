@@ -304,14 +304,24 @@ nonisolated final class BackgroundNotificationRefreshManager: @unchecked Sendabl
             ?? ""
         if !accountKey.isEmpty {
             let previous = await deps.preferencesStore.loadKnownExamOpenPeriodIDs(forAccount: accountKey)
-            let (alerts, updated) = overview.detectNewOpenExamRegistrationAlerts(
+            let (openAlerts, updated) = overview.detectNewOpenExamRegistrationAlerts(
                 previousKnownIDs: previous,
                 enabled: enabled,
                 now: now
             )
             await deps.preferencesStore.saveKnownExamOpenPeriodIDs(updated, forAccount: accountKey)
-            if !alerts.isEmpty {
-                try? await bridge.postImmediateExamPortalNotifications(alerts)
+
+            let previousStatuses = await deps.preferencesStore.loadKnownExamStatuses(forAccount: accountKey)
+            let (statusAlerts, updatedStatuses) = overview.detectExamStatusChangeAlerts(
+                previousStatuses: previousStatuses,
+                enabled: enabled,
+                now: now
+            )
+            await deps.preferencesStore.saveKnownExamStatuses(updatedStatuses, forAccount: accountKey)
+
+            let combinedAlerts = openAlerts + statusAlerts
+            if !combinedAlerts.isEmpty {
+                try? await bridge.postImmediateExamPortalNotifications(combinedAlerts)
             }
         }
         return true

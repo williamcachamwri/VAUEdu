@@ -276,14 +276,24 @@ public struct StudentRootShellView<
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !account.isEmpty {
             let previous = await sessionStore.preferencesStore.loadKnownExamOpenPeriodIDs(forAccount: account)
-            let (alerts, updated) = overview.detectNewOpenExamRegistrationAlerts(
+            let (openAlerts, updated) = overview.detectNewOpenExamRegistrationAlerts(
                 previousKnownIDs: previous,
                 enabled: enabled,
                 now: now
             )
             await sessionStore.preferencesStore.saveKnownExamOpenPeriodIDs(updated, forAccount: account)
-            if !alerts.isEmpty {
-                try? await bridge.postImmediateExamPortalNotifications(alerts)
+
+            let previousStatuses = await sessionStore.preferencesStore.loadKnownExamStatuses(forAccount: account)
+            let (statusAlerts, updatedStatuses) = overview.detectExamStatusChangeAlerts(
+                previousStatuses: previousStatuses,
+                enabled: enabled,
+                now: now
+            )
+            await sessionStore.preferencesStore.saveKnownExamStatuses(updatedStatuses, forAccount: account)
+
+            let combinedAlerts = openAlerts + statusAlerts
+            if !combinedAlerts.isEmpty {
+                try? await bridge.postImmediateExamPortalNotifications(combinedAlerts)
             }
         }
     }

@@ -2205,16 +2205,30 @@ public struct NativePortalEndpoints: Sendable {
         var registrations = extractExamDataArray(from: regsResp.body).enumerated().map { idx, d in
             parseExamRegistration(from: d, fallbackIndex: idx, isNonOnlineMCQ: false)
         }
-        var seenRegIDs = Set(registrations.map(\.id))
+        var regIndexByID: [String: Int] = [:]
+        for (idx, reg) in registrations.enumerated() {
+            regIndexByID[reg.id] = idx
+        }
 
         if let scheduleResp, scheduleResp.isSuccess {
             var schedIdx = 2000
             for group in extractExamDataArray(from: scheduleResp.body) {
                 let nested = JSONExtract.objectArray(group, keys: ["schedules"]) ?? []
                 for item in nested {
-                    let parsed = parseExamRegistration(from: item, fallbackIndex: schedIdx, isNonOnlineMCQ: false)
+                    let parsed = parseExamRegistration(
+                        from: item,
+                        fallbackIndex: schedIdx,
+                        isNonOnlineMCQ: false,
+                        defaultUnreviewedIfMissing: true
+                    )
                     schedIdx += 1
-                    if seenRegIDs.insert(parsed.id).inserted {
+                    if let existingIdx = regIndexByID[parsed.id] {
+                        registrations[existingIdx] = Self.mergeExamRegistration(
+                            base: registrations[existingIdx],
+                            scheduleOverlay: parsed
+                        )
+                    } else {
+                        regIndexByID[parsed.id] = registrations.count
                         registrations.append(parsed)
                     }
                 }
@@ -2224,7 +2238,10 @@ public struct NativePortalEndpoints: Sendable {
             let extras = extractExamDataArray(from: nonMcqResp.body).enumerated().map { idx, d in
                 parseExamRegistration(from: d, fallbackIndex: idx + 1000, isNonOnlineMCQ: true)
             }
-            registrations.append(contentsOf: extras.filter { seenRegIDs.insert($0.id).inserted })
+            for extra in extras where regIndexByID[extra.id] == nil {
+                regIndexByID[extra.id] = registrations.count
+                registrations.append(extra)
+            }
         }
 
         // Sort schedules: upcoming / non-completed first (soonest exam date first), then completed newest-first.
@@ -2408,6 +2425,7 @@ public struct NativePortalEndpoints: Sendable {
         }
     }
 
+    @discardableResult
     public func createExamRegistration(
         courseSectionID: String,
         examPeriodID: String,
@@ -2416,7 +2434,7 @@ public struct NativePortalEndpoints: Sendable {
         examDate: String,
         startTime: String,
         endTime: String
-    ) async throws {
+    ) async throws -> ExamRegistrationReceipt {
         var payload: [String: Any] = [
             "courseSectionId": courseSectionID,
             "examPeriodId": examPeriodID,
@@ -2438,6 +2456,20 @@ public struct NativePortalEndpoints: Sendable {
             let msg = HTTPClient.extractServerMessage(from: resp.body)
             throw HTTPError.httpStatus(code: resp.statusCode, message: msg ?? "Đăng ký ca thi thất bại", body: resp.body)
         }
+        let root = (try? JSONSerialization.jsonObject(with: resp.body) as? [String: Any]) ?? [:]
+        let data = JSONExtract.object(root, keys: ["data"]) ?? root
+        let roomObj = JSONExtract.object(data, keys: ["room"])
+        let rawStatus = JSONExtract.string(data, keys: ["status", "examRegistrationStatus"])
+        let rawRoom = roomObj.flatMap { JSONExtract.string($0, keys: ["name", "code"]) }
+            ?? JSONExtract.string(data, keys: ["roomName", "roomCode"])
+        return ExamRegistrationReceipt(
+            id: JSONExtract.string(data, keys: ["id", "examRegistrationId"]),
+            rawStatus: rawStatus,
+            examDate: JSONExtract.string(data, keys: ["examDate"]) ?? examDate,
+            roomName: RoomCodeNormalizer.displayCode(for: rawRoom),
+            computerName: JSONExtract.string(data, keys: ["computerName", "computerCode"]),
+            message: JSONExtract.string(root, keys: ["message"])
+        )
     }
 
     public func submitExamReviewRequest(
@@ -2537,10 +2569,23 @@ public struct NativePortalEndpoints: Sendable {
     private func parseExamRegistration(
         from d: [String: Any],
         fallbackIndex: Int,
-        isNonOnlineMCQ: Bool
+        isNonOnlineMCQ: Bool,
+        defaultUnreviewedIfMissing: Bool = false
     ) -> ExamRegistrationItem {
         let canExamInt = JSONExtract.int(d, keys: ["canExam"])
         let canExamBool = JSONExtract.bool(d, keys: ["canExam"]) ?? (canExamInt.map { $0 != 0 } ?? true)
+        let eligibilityReviewed: Bool? = {
+            if let b = JSONExtract.bool(d, keys: ["hasExamEligibilityReviewed"]) {
+                return b
+            }
+            if let i = JSONExtract.int(d, keys: ["hasExamEligibilityReviewed"]) {
+                return i != 0
+            }
+            if d["hasExamEligibilityReviewed"] != nil || defaultUnreviewedIfMissing {
+                return false
+            }
+            return nil
+        }()
         return ExamRegistrationItem(
             id: JSONExtract.string(d, keys: ["examRegistrationId", "id"]) ?? "exam-reg-\(fallbackIndex)",
             examPeriodID: JSONExtract.string(d, keys: ["examPeriodId"]),
@@ -2572,7 +2617,56 @@ public struct NativePortalEndpoints: Sendable {
             note: JSONExtract.string(d, keys: ["note"]),
             canExam: canExamBool,
             canExamReason: JSONExtract.string(d, keys: ["canExamReason"]),
+            hasExamEligibilityReviewed: eligibilityReviewed,
             isNonOnlineMCQ: isNonOnlineMCQ
+        )
+    }
+
+    private static func mergeExamRegistration(
+        base: ExamRegistrationItem,
+        scheduleOverlay: ExamRegistrationItem
+    ) -> ExamRegistrationItem {
+        let mergedReviewed: Bool? = {
+            if base.hasExamEligibilityReviewed == true || scheduleOverlay.hasExamEligibilityReviewed == true {
+                return true
+            }
+            return scheduleOverlay.hasExamEligibilityReviewed ?? base.hasExamEligibilityReviewed
+        }()
+        let mergedCanExam = base.canExam && scheduleOverlay.canExam
+        let mergedReason = scheduleOverlay.canExamReason?.isEmpty == false
+            ? scheduleOverlay.canExamReason
+            : base.canExamReason
+        return ExamRegistrationItem(
+            id: base.id,
+            examPeriodID: scheduleOverlay.examPeriodID ?? base.examPeriodID,
+            examPeriodName: scheduleOverlay.examPeriodName.isEmpty ? base.examPeriodName : scheduleOverlay.examPeriodName,
+            courseSectionID: scheduleOverlay.courseSectionID ?? base.courseSectionID,
+            courseSectionCode: scheduleOverlay.courseSectionCode.isEmpty ? base.courseSectionCode : scheduleOverlay.courseSectionCode,
+            courseSectionName: scheduleOverlay.courseSectionName.isEmpty ? base.courseSectionName : scheduleOverlay.courseSectionName,
+            academicYearID: scheduleOverlay.academicYearID ?? base.academicYearID,
+            academicYearName: scheduleOverlay.academicYearName ?? base.academicYearName,
+            semesterID: scheduleOverlay.semesterID ?? base.semesterID,
+            semesterName: scheduleOverlay.semesterName ?? base.semesterName,
+            examDate: scheduleOverlay.examDate ?? base.examDate,
+            examStartTime: scheduleOverlay.examStartTime ?? base.examStartTime,
+            examEndTime: scheduleOverlay.examEndTime ?? base.examEndTime,
+            examDurationMinutes: scheduleOverlay.examDurationMinutes ?? base.examDurationMinutes,
+            examFormat: scheduleOverlay.examFormat ?? base.examFormat,
+            examFormatTitle: scheduleOverlay.examFormatTitle ?? base.examFormatTitle,
+            examSessionName: scheduleOverlay.examSessionName ?? base.examSessionName,
+            examSessionStatus: scheduleOverlay.examSessionStatus ?? base.examSessionStatus,
+            examSessionType: scheduleOverlay.examSessionType ?? base.examSessionType,
+            sittingNumber: scheduleOverlay.sittingNumber ?? base.sittingNumber,
+            subjectCredit: scheduleOverlay.subjectCredit ?? base.subjectCredit,
+            examRegistrationStatus: scheduleOverlay.examRegistrationStatus ?? base.examRegistrationStatus,
+            roomName: scheduleOverlay.roomName ?? base.roomName,
+            computerName: scheduleOverlay.computerName ?? base.computerName,
+            documentNote: scheduleOverlay.documentNote ?? base.documentNote,
+            note: scheduleOverlay.note ?? base.note,
+            canExam: mergedCanExam,
+            canExamReason: mergedReason,
+            hasExamEligibilityReviewed: mergedReviewed,
+            isNonOnlineMCQ: base.isNonOnlineMCQ && scheduleOverlay.isNonOnlineMCQ
         )
     }
 
@@ -2636,6 +2730,7 @@ public struct NativePortalEndpoints: Sendable {
             endDate: JSONExtract.string(regInfo, keys: ["endDate"]),
             registrationStartDate: JSONExtract.date(regInfo, keys: ["registrationStartDate"]),
             registrationEndDate: JSONExtract.date(regInfo, keys: ["registrationEndDate"]),
+            bookedRegistrationID: myReg.flatMap { JSONExtract.string($0, keys: ["id", "examRegistrationId"]) },
             bookedRoomName: myReg.flatMap {
                 RoomCodeNormalizer.displayCode(for: JSONExtract.string($0, keys: ["roomName", "roomCode"]))
             },

@@ -312,6 +312,10 @@ public enum ExamPortalReminderKind: String, Codable, Hashable, Sendable {
     case upcomingExam
     case registrationOpened
     case newRegistrationOpen
+    case registrationApproved
+    case registrationRejected
+    case eligibilityApproved
+    case eligibilityBlocked
 }
 
 public struct LocalExamPortalReminder: Identifiable, Codable, Hashable, Sendable {
@@ -321,6 +325,7 @@ public struct LocalExamPortalReminder: Identifiable, Codable, Hashable, Sendable
     public let examPeriodName: String
     public let roomName: String?
     public let computerName: String?
+    public let detail: String?
     public let eventDate: Date
     public let triggerDate: Date
     public let leadMinutes: Int
@@ -332,6 +337,7 @@ public struct LocalExamPortalReminder: Identifiable, Codable, Hashable, Sendable
         examPeriodName: String,
         roomName: String? = nil,
         computerName: String? = nil,
+        detail: String? = nil,
         eventDate: Date,
         triggerDate: Date,
         leadMinutes: Int = 0
@@ -342,6 +348,7 @@ public struct LocalExamPortalReminder: Identifiable, Codable, Hashable, Sendable
         self.examPeriodName = examPeriodName
         self.roomName = roomName
         self.computerName = computerName
+        self.detail = detail
         self.eventDate = eventDate
         self.triggerDate = triggerDate
         self.leadMinutes = leadMinutes

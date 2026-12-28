@@ -353,4 +353,224 @@ struct ExamPortalEndpointsTests {
         let (dupAlerts, _) = overview.detectNewOpenExamRegistrationAlerts(previousKnownIDs: updated, enabled: true, now: now)
         #expect(dupAlerts.isEmpty)
     }
+
+    @Test func parsesRegistrationApprovalReceiptEligibilityStatesAndDetectsTransitions() async throws {
+        let mock = MockHTTPTransport()
+        let endpoints = NativePortalEndpoints(
+            client: HTTPClient(transport: mock),
+            cookieProvider: { _, _ in "Bearer jwt-token" }
+        )
+
+        await mock.setHandler { req in
+            switch (req.method, req.url.path) {
+            case (.get, "/api/v1/students/me/exam-registrations"):
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data("""
+                    {
+                      "data": [
+                        {
+                          "examRegistrationId": "reg-shared",
+                          "examPeriodName": "Thi cuối kỳ",
+                          "courseSectionId": "cs-1",
+                          "courseSectionCode": "010151100307",
+                          "courseSectionName": "Kiến trúc máy tính",
+                          "examDate": "2027-01-10",
+                          "examStartTime": "08:00:00",
+                          "examSessionType": "FINAL",
+                          "examSessionStatus": "upcoming",
+                          "canExam": 1
+                        }
+                      ]
+                    }
+                    """.utf8)
+                )
+            case (.get, "/api/v1/students/me/exam-schedule"):
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data("""
+                    {
+                      "data": [
+                        {
+                          "courseSectionId": "cs-1",
+                          "schedules": [
+                            {
+                              "examRegistrationId": "reg-shared",
+                              "examPeriodName": "Thi cuối kỳ",
+                              "courseSectionId": "cs-1",
+                              "courseSectionCode": "010151100307",
+                              "courseSectionName": "Kiến trúc máy tính",
+                              "examDate": "2027-01-10",
+                              "examStartTime": "08:00:00",
+                              "examSessionType": "FINAL",
+                              "examSessionStatus": "upcoming",
+                              "hasExamEligibilityReviewed": false,
+                              "canExam": 1
+                            },
+                            {
+                              "examRegistrationId": "reg-tuition",
+                              "examPeriodName": "Thi cuối kỳ",
+                              "courseSectionId": "cs-2",
+                              "courseSectionCode": "010110000708",
+                              "courseSectionName": "Pháp luật về hàng không",
+                              "examDate": "2027-01-12",
+                              "examStartTime": "09:30:00",
+                              "examSessionType": "FINAL",
+                              "examSessionStatus": "upcoming",
+                              "hasExamEligibilityReviewed": false,
+                              "canExam": 0,
+                              "canExamReason": "Bạn chưa đóng học phí học kỳ này"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """.utf8)
+                )
+            case (.get, "/api/v1/students/me/available-exam-periods"):
+                return HTTPResponse(
+                    statusCode: 200,
+                    body: Data("""
+                    {
+                      "data": [
+                        {
+                          "courseSectionId": "cs-1",
+                          "courseSectionCode": "010151100307",
+                          "courseSectionName": "Kiến trúc máy tính",
+                          "canExam": 1,
+                          "examPeriod": { "id": "ep-pending", "name": "Cuối kỳ HK2", "sessionType": "FINAL" },
+                          "registrationInfo": { "isRegistered": 1, "canRegister": 1, "isLocked": 0 },
+                          "myRegistration": { "id": "r-pend", "status": "pending", "examDate": "2027-01-10", "examSessionStartTime": "08:00:00" }
+                        },
+                        {
+                          "courseSectionId": "cs-2",
+                          "courseSectionCode": "010110000708",
+                          "courseSectionName": "Pháp luật về hàng không",
+                          "canExam": 1,
+                          "examPeriod": { "id": "ep-rejected", "name": "Cuối kỳ HK2", "sessionType": "FINAL" },
+                          "registrationInfo": { "isRegistered": 1, "canRegister": 1, "isLocked": 0 },
+                          "myRegistration": { "id": "r-rej", "status": "rejected", "note": "Ca thi đã đầy" }
+                        }
+                      ]
+                    }
+                    """.utf8)
+                )
+            case (.post, "/api/v1/students/me/exam-registrations"):
+                return HTTPResponse(
+                    statusCode: 201,
+                    body: Data("""
+                    {
+                      "message": "Đăng ký thành công",
+                      "data": {
+                        "id": "reg-created-1",
+                        "status": "pending",
+                        "examDate": "2027-01-10"
+                      }
+                    }
+                    """.utf8)
+                )
+            default:
+                return HTTPResponse(statusCode: 200, body: Data(#"{"data":[]}"#.utf8))
+            }
+        }
+
+        let overview = try await endpoints.fetchExamPortalOverview()
+        let shared = try #require(overview.registrations.first { $0.id == "reg-shared" })
+        #expect(shared.hasExamEligibilityReviewed == false)
+        #expect(shared.eligibilityState == .pendingReview)
+
+        let tuitionBlocked = try #require(overview.registrations.first { $0.id == "reg-tuition" })
+        #expect(tuitionBlocked.eligibilityState == .unpaidTuition(reason: "Bạn chưa đóng học phí học kỳ này"))
+
+        let midterm = ExamRegistrationItem(
+            id: "reg-mid",
+            examPeriodName: "Giữa kỳ",
+            courseSectionID: "cs-1",
+            courseSectionCode: "010151100307",
+            courseSectionName: "Kiến trúc máy tính",
+            examSessionType: "MIDTERM",
+            canExam: true,
+            hasExamEligibilityReviewed: false
+        )
+        #expect(midterm.eligibilityState == .notApplicable)
+
+        let pendingPeriod = try #require(overview.availablePeriods.first { $0.examPeriodID == "ep-pending" })
+        #expect(pendingPeriod.isPendingApproval == true)
+        #expect(pendingPeriod.hasActiveRegistration == true)
+        #expect(pendingPeriod.canBookSlotNow == false)
+        #expect(pendingPeriod.bookedRegistrationID == "r-pend")
+
+        let rejectedPeriod = try #require(overview.availablePeriods.first { $0.examPeriodID == "ep-rejected" })
+        #expect(rejectedPeriod.approvalStatus == .rejected)
+        #expect(rejectedPeriod.hasActiveRegistration == false)
+        #expect(rejectedPeriod.canRebookAfterRejectionOrCancellation == true)
+        #expect(rejectedPeriod.canBookSlotNow == true)
+
+        let receipt = try await endpoints.createExamRegistration(
+            courseSectionID: "cs-1",
+            examPeriodID: "ep-pending",
+            slotID: "slot-9",
+            examDate: "2027-01-10",
+            startTime: "08:00:00",
+            endTime: "09:00:00"
+        )
+        #expect(receipt.id == "reg-created-1")
+        #expect(receipt.status == .pending)
+
+        // Status transition notifications: seed first, then approve pending slot & eligibility.
+        let (seedAlerts, seededMap) = overview.detectExamStatusChangeAlerts(previousStatuses: nil, enabled: true)
+        #expect(seedAlerts.isEmpty)
+        #expect(seededMap["reg:\(pendingPeriod.id)"] == "pending")
+        #expect(seededMap["elig:reg-shared"] == "pending")
+
+        let approvedOverview = ExamPortalOverview(
+            registrations: [
+                ExamRegistrationItem(
+                    id: "reg-shared",
+                    examPeriodName: "Thi cuối kỳ",
+                    courseSectionID: "cs-1",
+                    courseSectionCode: "010151100307",
+                    courseSectionName: "Kiến trúc máy tính",
+                    examDate: "2027-01-10",
+                    examStartTime: "08:00:00",
+                    examSessionStatus: "upcoming",
+                    examSessionType: "FINAL",
+                    roomName: "G505",
+                    computerName: "PC12",
+                    canExam: true,
+                    hasExamEligibilityReviewed: true
+                ),
+            ],
+            availablePeriods: [
+                ExamAvailablePeriodItem(
+                    courseSectionID: "cs-1",
+                    courseSectionCode: "010151100307",
+                    courseSectionName: "Kiến trúc máy tính",
+                    examPeriodID: "ep-pending",
+                    examPeriodName: "Cuối kỳ HK2",
+                    sessionType: "FINAL",
+                    canExam: true,
+                    isRegistered: true,
+                    canRegister: true,
+                    bookedRoomName: "G505",
+                    bookedComputerName: "PC12",
+                    bookedDate: "2027-01-10",
+                    bookedStatus: "approved"
+                ),
+            ]
+        )
+
+        let (transitionAlerts, afterMap) = approvedOverview.detectExamStatusChangeAlerts(
+            previousStatuses: seededMap,
+            enabled: true
+        )
+        #expect(transitionAlerts.contains { $0.kind == ExamPortalReminderKind.registrationApproved })
+        #expect(transitionAlerts.contains { $0.kind == ExamPortalReminderKind.eligibilityApproved })
+
+        let (repeatAlerts, _) = approvedOverview.detectExamStatusChangeAlerts(
+            previousStatuses: afterMap,
+            enabled: true
+        )
+        #expect(repeatAlerts.isEmpty)
+    }
 }
