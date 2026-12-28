@@ -42,10 +42,22 @@ final class ExamPortalStore {
         case failed(String)
     }
 
+    enum TimetableSync: Equatable {
+        case idle
+        case loading
+        case loaded
+        case failed
+    }
+
     private let endpoints: NativePortalEndpoints
+    private let timetableEndpoints: CourseRegistrationEndpoints?
     private let preferencesStore: UserPreferencesStore?
     private let platformBridge: (any PlatformBridge)?
     private let accountKey: String?
+    let bellSchedule: PeriodClockSchedule
+
+    private(set) var timetableSync: TimetableSync = .idle
+    private(set) var classBlocks: [SemesterScheduleBlock] = []
 
     private(set) var state: LoadState = .idle
     private(set) var overview = ExamPortalOverview()
@@ -59,16 +71,81 @@ final class ExamPortalStore {
 
     init(
         endpoints: NativePortalEndpoints,
+        timetableEndpoints: CourseRegistrationEndpoints? = nil,
+        bellSchedule: PeriodClockSchedule = .defaultVAU,
         initialTab: ExamPortalTab = .schedule,
         preferencesStore: UserPreferencesStore? = nil,
         platformBridge: (any PlatformBridge)? = nil,
         accountKey: String? = nil
     ) {
         self.endpoints = endpoints
+        self.timetableEndpoints = timetableEndpoints
+        self.bellSchedule = bellSchedule
         self.selectedTab = initialTab
         self.preferencesStore = preferencesStore
         self.platformBridge = platformBridge
         self.accountKey = accountKey
+    }
+
+    var lessonBlockCount: Int {
+        Set(classBlocks.filter(\.isClassSchedule).map(\.classGroupCode)).count
+    }
+
+    /// Loads the active semester timetable plus its neighbours once, so an exam window
+    /// that straddles two semesters is still checked against the right lessons.
+    func loadTimetableIfNeeded(force: Bool = false) async {
+        guard let timetableEndpoints else {
+            timetableSync = .failed
+            return
+        }
+        if !force, timetableSync == .loaded || timetableSync == .loading { return }
+        timetableSync = .loading
+
+        guard let semesters = try? await timetableEndpoints.fetchAcademicSemesters(), !semesters.isEmpty else {
+            timetableSync = .failed
+            return
+        }
+        let activeIndex = semesters.firstIndex(where: \.isActive) ?? (semesters.count - 1)
+        let wanted = [activeIndex - 1, activeIndex, activeIndex + 1]
+            .filter { semesters.indices.contains($0) }
+            .map { semesters[$0].id }
+
+        var merged: [SemesterScheduleBlock] = []
+        var anySucceeded = false
+        await withTaskGroup(of: [SemesterScheduleBlock]?.self) { group in
+            for id in wanted {
+                group.addTask {
+                    try? await timetableEndpoints.fetchSemesterSchedule(semesterId: id)
+                }
+            }
+            for await blocks in group {
+                guard let blocks else { continue }
+                anySucceeded = true
+                merged.append(contentsOf: blocks)
+            }
+        }
+        classBlocks = merged
+        timetableSync = anySucceeded ? .loaded : .failed
+    }
+
+    func busyBlocks(on isoDate: String, booking period: ExamAvailablePeriodItem) -> [ExamBusyBlock] {
+        ExamSlotConflictChecker.busyBlocks(
+            on: isoDate,
+            classBlocks: classBlocks,
+            registeredExams: overview.registrations,
+            bells: bellSchedule,
+            excludingExamPeriodID: period.examPeriodID,
+            excludingCourseSectionID: period.courseSectionID
+        )
+    }
+
+    func fit(of slot: ExamAvailableDateSlot, on isoDate: String, booking period: ExamAvailablePeriodItem) -> ExamSlotFit {
+        ExamSlotConflictChecker.evaluate(
+            slotStart: slot.startTime,
+            slotEnd: slot.endTime,
+            busy: busyBlocks(on: isoDate, booking: period),
+            scheduleVerified: timetableSync == .loaded
+        )
     }
 
     var openBookablePeriods: [ExamAvailablePeriodItem] {
@@ -285,6 +362,7 @@ public struct ExamPortalView: View {
         router: AppRouter? = nil,
         preferencesStore: UserPreferencesStore? = nil,
         accountKey: String? = nil,
+        bellSchedule: PeriodClockSchedule = .defaultVAU,
         onFocusRoom: ((String) -> Void)? = nil
     ) {
         let endpoints = NativePortalEndpoints(
@@ -301,6 +379,11 @@ public struct ExamPortalView: View {
         self._store = State(
             initialValue: ExamPortalStore(
                 endpoints: endpoints,
+                timetableEndpoints: CourseRegistrationEndpoints(
+                    environment: environment,
+                    platformBridge: platformBridge
+                ),
+                bellSchedule: bellSchedule,
                 initialTab: startTab,
                 preferencesStore: preferencesStore,
                 platformBridge: platformBridge,
@@ -786,62 +869,13 @@ public struct ExamPortalView: View {
         let openPeriods = store.openBookablePeriods
         if !openPeriods.isEmpty {
             SectionHeader(
-                language == .en ? "Open for Slot Booking" : "Đang mở đăng ký khung giờ",
+                language == .en ? "Open for Slot Booking" : "Đang mở chọn ca thi",
                 subtitle: "\(openPeriods.count)"
             )
-            LazyVStack(spacing: VAUSpacing.sm) {
-                ForEach(openPeriods) { period in
-                    ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                            HStack(spacing: VAUSpacing.xs) {
-                                StatusPill(
-                                    language == .en ? "Open Now" : "Đang mở ĐK",
-                                    tone: .success,
-                                    compact: true
-                                )
-                                if let sessionLabel = ExamPortalPresentation.sessionTypeLabel(
-                                    period.sessionType,
-                                    sitting: period.sittingNumber,
-                                    language: language
-                                ) {
-                                    StatusPill(sessionLabel, tone: .blue, compact: true)
-                                }
-                                Spacer(minLength: 4)
-                                if let end = period.registrationEndDate {
-                                    Text(
-                                        "\(language == .en ? "Closes" : "Hạn ĐK") \(ExamPortalPresentation.formatShortDateTime(end))"
-                                    )
-                                    .vauTextStyle(.timestamp)
-                                    .foregroundStyle(palette.accentCopper)
-                                }
-                            }
-
-                            Text(period.courseSectionName)
-                                .vauTextStyle(.bodyMedium)
-                                .foregroundStyle(palette.primaryInk)
-
-                            Text("\(period.courseSectionCode) · \(period.examPeriodName)")
-                                .vauTextStyle(.footnote)
-                                .foregroundStyle(palette.secondaryInk)
-
-                            Button {
-                                hapticTick += 1
-                                directBookingPeriod = period
-                            } label: {
-                                HStack {
-                                    VAUIcon("calendar.badge.plus")
-                                    Text(language == .en ? "Pick Exam Time Slot" : "Chọn ngày & khung giờ thi")
-                                        .vauTextStyle(.footnoteMedium)
-                                }
-                                .foregroundStyle(palette.onAccent)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
-                            }
-                            .buttonStyle(.obsidianPressable)
-                            .padding(.top, 2)
-                        }
-                    }
+            VStack(spacing: VAUSpacing.sm) {
+                ForEach(Array(openPeriods.enumerated()), id: \.element.id) { idx, period in
+                    openPeriodRow(period)
+                        .vauEntrance(visible: hasAppeared, index: min(idx, 6))
                 }
             }
         }
@@ -917,6 +951,90 @@ public struct ExamPortalView: View {
                 }
             }
         }
+    }
+
+    private func openPeriodRow(_ period: ExamAvailablePeriodItem) -> some View {
+        let isVI = language != .en
+        let parts = (period.startDate ?? "").prefix(10).split(separator: "-")
+        let hasDate = parts.count == 3
+        let weekday = period.startDate
+            .flatMap { ExamSlotConflictChecker.vietnameseWeekday(isoDate: $0) }
+            .map { CourseScheduleConflict.shortDayLabel($0, language: language) }
+        let window: String? = {
+            guard let s = period.startDate, let e = period.endDate else { return nil }
+            let from = String(ExamPortalPresentation.formatDate(s).prefix(5))
+            let to = String(ExamPortalPresentation.formatDate(e).prefix(5))
+            return from == to ? from : "\(from) – \(to)"
+        }()
+
+        return Button {
+            hapticTick += 1
+            directBookingPeriod = period
+        } label: {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(spacing: 1) {
+                    if hasDate {
+                        Text(isVI ? "TH\(parts[1])" : String(parts[1]))
+                            .font(.caption2.weight(.bold).monospacedDigit())
+                            .foregroundStyle(palette.accentBlue)
+                        Text(String(parts[2]))
+                            .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(palette.primaryInk)
+                        Text(weekday ?? "")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(palette.secondaryInk)
+                    } else {
+                        Image(systemName: "calendar")
+                            .font(.title3)
+                            .foregroundStyle(palette.accentBlue)
+                    }
+                }
+                .frame(width: 52, height: 64)
+                .background(palette.subtleBlueFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let label = ExamPortalPresentation.sessionTypeLabel(
+                            period.sessionType,
+                            sitting: period.sittingNumber,
+                            language: language
+                        ) {
+                            Text(label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.accentBlue)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if let end = period.registrationEndDate {
+                            Text(ExamPortalPresentation.deadlineText(end, language: language))
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(palette.accentCopper)
+                                .lineLimit(1)
+                        }
+                    }
+                    Text(period.courseSectionName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(palette.primaryInk)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                    Text(
+                        [window.map { (isVI ? "Thi " : "Exams ") + $0 }, period.courseSectionCode]
+                            .compactMap { $0 }
+                            .joined(separator: " · ")
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                }
+
+                VAUIcon.disclosure
+            }
+            .padding(14)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous))
+        }
+        .buttonStyle(.obsidianPressable(scale: 0.985))
+        .accessibilityHint(isVI ? "Chọn ngày và ca thi" : "Pick a date and exam slot")
     }
 
     // MARK: - Tab 3: Scores & Exam Reviews
@@ -1340,8 +1458,31 @@ private struct ExamCoursePeriodsSheet: View {
 }
 
 private struct ExamSlotBookingSheet: View {
+    private enum SlotFilter: String, CaseIterable, Hashable {
+        case fits
+        case open
+        case all
+
+        func title(isVI: Bool) -> String {
+            switch self {
+            case .fits: isVI ? "Hợp lịch" : "Fits"
+            case .open: isVI ? "Còn chỗ" : "Open"
+            case .all: isVI ? "Tất cả" : "All"
+            }
+        }
+    }
+
+    private enum DayHealth {
+        case fits
+        case clashesOnly
+        case full
+    }
+
     @Environment(\.vauPalette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var railSelection
+    @Namespace private var filterSelection
 
     let period: ExamAvailablePeriodItem
     let store: ExamPortalStore
@@ -1349,160 +1490,139 @@ private struct ExamSlotBookingSheet: View {
     let onBooked: () -> Void
 
     @State private var dateGroups: [ExamAvailableDateGroup] = []
-    @State private var selectedExamDate: String?
-    @State private var onlyAvailableSlots = true
+    @State private var selectedDate: String?
+    @State private var filter: SlotFilter = .open
+    @State private var selectedSlot: ExamAvailableDateSlot?
     @State private var isLoading = true
-    @State private var errorMessage: String?
-    @State private var pendingSelection: (date: String, slot: ExamAvailableDateSlot)?
+    @State private var loadError: String?
+    @State private var bookingError: String?
+    @State private var showsConfirm = false
     @State private var isBooking = false
+    @State private var hapticTick = 0
 
-    private var visibleGroups: [ExamAvailableDateGroup] {
-        let filteredByDate = selectedExamDate.map { date in
-            dateGroups.filter { $0.examDate == date }
-        } ?? dateGroups
-        guard onlyAvailableSlots else { return filteredByDate }
-        return filteredByDate.compactMap { group in
-            let open = group.timeSlots.filter { $0.remainingCapacity > 0 }
-            return open.isEmpty ? nil : ExamAvailableDateGroup(examDate: group.examDate, timeSlots: open)
+    private var isVI: Bool { language != .en }
+
+    // MARK: Derived state
+
+    private var selectedGroup: ExamAvailableDateGroup? {
+        dateGroups.first { $0.examDate == selectedDate } ?? dateGroups.first
+    }
+
+    private func fit(_ slot: ExamAvailableDateSlot, on date: String) -> ExamSlotFit {
+        store.fit(of: slot, on: date, booking: period)
+    }
+
+    private func isOpen(_ slot: ExamAvailableDateSlot) -> Bool {
+        slot.remainingCapacity > 0
+    }
+
+    private func slots(in group: ExamAvailableDateGroup, for filter: SlotFilter) -> [ExamAvailableDateSlot] {
+        let sorted = group.timeSlots.sorted {
+            (ExamSlotConflictChecker.minutes(fromClock: $0.startTime) ?? 0)
+                < (ExamSlotConflictChecker.minutes(fromClock: $1.startTime) ?? 0)
+        }
+        switch filter {
+        case .all:
+            return sorted
+        case .open:
+            return sorted.filter(isOpen)
+        case .fits:
+            return sorted.filter { isOpen($0) && !fit($0, on: group.examDate).isConflict }
         }
     }
+
+    private func health(of group: ExamAvailableDateGroup) -> DayHealth {
+        let open = group.timeSlots.filter(isOpen)
+        if open.isEmpty { return .full }
+        return open.contains { !fit($0, on: group.examDate).isConflict } ? .fits : .clashesOnly
+    }
+
+    // MARK: Body
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                    ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(period.courseSectionName)
-                                .vauTextStyle(.headline)
-                                .foregroundStyle(palette.primaryInk)
-                            Text("\(period.courseSectionCode) · \(period.examPeriodName)")
-                                .vauTextStyle(.timestamp)
-                                .foregroundStyle(palette.secondaryInk)
-                            Toggle(
-                                language == .en ? "Available slots only" : "Chỉ hiện khung giờ còn chỗ",
-                                isOn: $onlyAvailableSlots
-                            )
-                            .vauTextStyle(.footnoteMedium)
-                            .tint(palette.accentBlue)
-                            .padding(.top, 4)
-                        }
-                    }
-
-                    if dateGroups.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: VAUSpacing.xs) {
-                                dateFilterChip(label: language == .en ? "All days" : "Tất cả ngày", value: nil)
-                                ForEach(dateGroups) { group in
-                                    dateFilterChip(label: ExamPortalPresentation.formatDate(group.examDate), value: group.examDate)
-                                }
-                            }
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 18) {
+                    header
 
                     if isLoading {
-                        HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, VAUSpacing.xl)
-                    } else if let errorMessage {
+                        loadingSkeleton
+                    } else if let loadError {
                         VAUErrorRetryView(
                             title: L10n.string("common.error", language: language),
-                            message: errorMessage,
+                            message: loadError,
                             retryTitle: L10n.string("common.retry", language: language)
                         ) {
                             Task { await loadSlots() }
                         }
-                    } else if visibleGroups.isEmpty {
+                    } else if dateGroups.isEmpty {
                         VAUEmptyStateView(
                             systemImage: "calendar.badge.exclamationmark",
-                            title: language == .en ? "No available exam slots" : "Chưa có khung giờ thi còn chỗ"
+                            title: isVI ? "Đợt này chưa mở khung giờ nào" : "No exam slots published yet",
+                            message: isVI
+                                ? "Phòng khảo thí chưa công bố ca thi cho học phần này. Kéo xuống để tải lại sau."
+                                : "The exam office hasn't published slots for this course yet."
                         )
                     } else {
-                        ForEach(visibleGroups) { group in
-                            SectionHeader(ExamPortalPresentation.formatDate(group.examDate))
-                            VStack(spacing: VAUSpacing.xs) {
-                                ForEach(group.timeSlots) { slot in
-                                    let isFull = slot.remainingCapacity <= 0
-                                    Button {
-                                        pendingSelection = (group.examDate, slot)
-                                    } label: {
-                                        ObsidianCard(padding: VAUSpacing.sm, cornerRadius: VAURadius.control) {
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                HStack {
-                                                    VStack(alignment: .leading, spacing: 2) {
-                                                        Text(ExamPortalPresentation.timeRange(start: slot.startTime, end: slot.endTime))
-                                                            .vauTextStyle(.bodyMedium)
-                                                            .foregroundStyle(palette.primaryInk)
-                                                        if let room = slot.roomName, !room.isEmpty {
-                                                            Label(room, systemImage: "mappin.and.ellipse")
-                                                                .vauTextStyle(.timestamp)
-                                                                .foregroundStyle(palette.accentBlue)
-                                                        }
-                                                    }
-                                                    Spacer()
-                                                    let capLabel: String = if isFull {
-                                                        language == .en ? "Full" : "Hết chỗ"
-                                                    } else if let total = slot.totalCapacity, total > 0 {
-                                                        "\(language == .en ? "Left" : "Còn") \(slot.remainingCapacity)/\(total)"
-                                                    } else {
-                                                        "\(language == .en ? "Left" : "Còn") \(slot.remainingCapacity)"
-                                                    }
-                                                    StatusPill(capLabel, tone: isFull ? .danger : .success, compact: true)
-                                                }
-                                                if let note = slot.note, !note.isEmpty {
-                                                    Text(note)
-                                                        .vauTextStyle(.timestamp)
-                                                        .foregroundStyle(palette.secondaryInk)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    .buttonStyle(.obsidianPressable)
-                                    .disabled(isFull || isBooking)
-                                    .opacity(isFull ? 0.55 : 1)
-                                }
-                            }
+                        dateRail
+                        if let group = selectedGroup {
+                            dayPanel(group)
+                            filterBar(group)
+                            slotList(group)
                         }
                     }
                 }
-                .padding(VAUSpacing.md)
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
+            .scrollIndicators(.hidden)
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(language == .en ? "Choose Time Slot" : "Chọn khung giờ thi")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let slot = selectedSlot, let group = selectedGroup {
+                    confirmBar(slot: slot, date: group.examDate)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : VAUAnimation.snappy, value: selectedSlot?.id)
+            .animation(reduceMotion ? nil : VAUAnimation.snappy, value: selectedDate)
+            .animation(reduceMotion ? nil : VAUAnimation.snappy, value: filter)
+            .navigationTitle(isVI ? "Chọn ca thi" : "Pick Exam Slot")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.close", language: language)) {
-                        dismiss()
-                    }
+                    Button(L10n.string("common.close", language: language)) { dismiss() }
                 }
             }
-            .task { await loadSlots() }
+            .vauSensoryFeedback(trigger: hapticTick, style: .selection)
+            .task {
+                async let slots: Void = loadSlots()
+                async let timetable: Void = store.loadTimetableIfNeeded()
+                _ = await (slots, timetable)
+                pickInitialDateIfNeeded()
+            }
+            .onChange(of: selectedDate) { _, _ in
+                selectedSlot = nil
+                bookingError = nil
+            }
             .confirmationDialog(
-                language == .en ? "Confirm exam slot registration?" : "Xác nhận đăng ký khung giờ thi?",
-                isPresented: Binding(
-                    get: { pendingSelection != nil },
-                    set: { if !$0 { pendingSelection = nil } }
-                ),
+                isVI ? "Đăng ký ca thi này?" : "Register this exam slot?",
+                isPresented: $showsConfirm,
                 titleVisibility: .visible
             ) {
-                if let sel = pendingSelection {
-                    Button(language == .en ? "Confirm Registration" : "Chắc chắn đăng ký") {
-                        Task { await book(date: sel.date, slot: sel.slot) }
+                if let slot = selectedSlot, let group = selectedGroup {
+                    Button(isVI ? "Đăng ký" : "Register") {
+                        Task { await book(date: group.examDate, slot: slot) }
                     }
                 }
-                Button(L10n.string("common.cancel", language: language), role: .cancel) {
-                    pendingSelection = nil
-                }
+                Button(L10n.string("common.cancel", language: language), role: .cancel) {}
             } message: {
-                if let sel = pendingSelection {
-                    let dateStr = ExamPortalPresentation.formatDate(sel.date)
-                    let timeStr = ExamPortalPresentation.timeRange(start: sel.slot.startTime, end: sel.slot.endTime)
-                    Text(
-                        language == .en
-                            ? "\(period.courseSectionName) · \(dateStr) (\(timeStr)). Once confirmed, this exam slot cannot be cancelled."
-                            : "\(period.courseSectionName) · \(dateStr) (\(timeStr)). Lưu ý: Sau khi xác nhận đăng ký ca thi, hành động này sẽ không hủy được."
-                    )
+                if let slot = selectedSlot, let group = selectedGroup {
+                    Text(confirmMessage(slot: slot, date: group.examDate))
                 }
             }
         }
@@ -1510,24 +1630,592 @@ private struct ExamSlotBookingSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func dateFilterChip(label: String, value: String?) -> some View {
-        let active = selectedExamDate == value
-        return Button {
-            selectedExamDate = value
-        } label: {
-            Text(label)
-                .vauTextStyle(.footnoteMedium)
-                .foregroundStyle(active ? palette.onAccent : palette.primaryInk)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(active ? palette.accentBlue : palette.elevatedSurface, in: Capsule())
+    // MARK: Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let label = ExamPortalPresentation.sessionTypeLabel(
+                    period.sessionType,
+                    sitting: period.sittingNumber,
+                    language: language
+                ) {
+                    Text(label.uppercased())
+                        .font(.caption2.weight(.bold))
+                        .tracking(0.8)
+                        .foregroundStyle(palette.accentBlue)
+                }
+                Spacer(minLength: 4)
+                if let end = period.registrationEndDate {
+                    Text(ExamPortalPresentation.deadlineText(end, language: language))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(palette.accentCopper)
+                }
+            }
+
+            Text(period.courseSectionName)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(palette.primaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("\(period.courseSectionCode) · \(period.examPeriodName)")
+                .font(.footnote.monospaced())
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+
+            timetableStatus
+                .padding(.top, 2)
         }
-        .buttonStyle(.obsidianPressable)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var timetableStatus: some View {
+        switch store.timetableSync {
+        case .idle, .loading:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text(isVI ? "Đang đối chiếu với lịch học…" : "Checking against your timetable…")
+            }
+            .font(.caption)
+            .foregroundStyle(palette.secondaryInk)
+        case .loaded:
+            HStack(spacing: 6) {
+                Circle().fill(palette.success).frame(width: 6, height: 6)
+                Text(
+                    isVI
+                        ? "Đã đối chiếu \(store.lessonBlockCount) lớp học phần và \(store.overview.registrations.count) ca thi đã đăng ký"
+                        : "Checked against \(store.lessonBlockCount) classes and \(store.overview.registrations.count) booked exams"
+                )
+            }
+            .font(.caption)
+            .foregroundStyle(palette.secondaryInk)
+        case .failed:
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.circle")
+                    .foregroundStyle(palette.warning)
+                Text(isVI ? "Chưa đối chiếu được lịch học" : "Timetable check unavailable")
+                    .foregroundStyle(palette.secondaryInk)
+                Button(isVI ? "Thử lại" : "Retry") {
+                    Task { await store.loadTimetableIfNeeded(force: true) }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.accentBlue)
+            }
+            .font(.caption)
+        }
+    }
+
+    // MARK: Date rail
+
+    private var dateRail: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(dateGroups) { group in
+                        dayCell(group).id(group.examDate)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollClipDisabled()
+            .onAppear {
+                if let selectedDate { proxy.scrollTo(selectedDate, anchor: .center) }
+            }
+        }
+    }
+
+    private func dayCell(_ group: ExamAvailableDateGroup) -> some View {
+        let active = group.examDate == selectedGroup?.examDate
+        let parts = group.examDate.prefix(10).split(separator: "-")
+        let day = parts.count == 3 ? String(parts[2]) : "—"
+        let month = parts.count == 3 ? String(parts[1]) : ""
+        let weekday = ExamSlotConflictChecker.vietnameseWeekday(isoDate: group.examDate)
+            .map { CourseScheduleConflict.shortDayLabel($0, language: language) } ?? ""
+        let state = health(of: group)
+        let dot: Color = switch state {
+        case .fits: palette.success
+        case .clashesOnly: palette.danger
+        case .full: palette.tertiaryInk.opacity(0.5)
+        }
+        let ink = active ? palette.canvas : palette.primaryInk
+        let subInk = active ? palette.canvas.opacity(0.7) : palette.secondaryInk
+
+        return Button {
+            hapticTick += 1
+            selectedDate = group.examDate
+        } label: {
+            VStack(spacing: 3) {
+                Text(weekday)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(subInk)
+                Text(day)
+                    .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(state == .full && !active ? palette.tertiaryInk : ink)
+                Text(isVI ? "Th\(month)" : month)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(subInk)
+                Capsule()
+                    .fill(dot)
+                    .frame(width: 14, height: 3)
+                    .padding(.top, 2)
+            }
+            .frame(width: 54, height: 86)
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(palette.primaryInk)
+                        .matchedGeometryEffect(id: "exam-day", in: railSelection)
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(palette.surface)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.obsidianPressable(scale: 0.96))
+        .accessibilityLabel("\(weekday) \(ExamPortalPresentation.formatDate(group.examDate))")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    // MARK: Day panel — the student's own commitments on that date
+
+    private func dayPanel(_ group: ExamAvailableDateGroup) -> some View {
+        let busy = store.busyBlocks(on: group.examDate, booking: period)
+        let weekday = ExamSlotConflictChecker.vietnameseWeekday(isoDate: group.examDate)
+            .map { CourseScheduleConflict.dayLabel($0, language: language) } ?? ""
+        let visible = slots(in: group, for: filter)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(weekday), \(ExamPortalPresentation.formatDate(group.examDate))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primaryInk)
+                Spacer(minLength: 6)
+                Text(
+                    busy.isEmpty
+                        ? (isVI ? "Ngày trống" : "Free day")
+                        : (isVI ? "\(busy.count) lịch bận" : "\(busy.count) busy")
+                )
+                .font(.caption.weight(.medium))
+                .foregroundStyle(busy.isEmpty ? palette.success : palette.secondaryInk)
+            }
+
+            ExamDayRibbon(
+                busy: busy,
+                slots: visible.map { slot in
+                    ExamDayRibbon.Mark(
+                        id: slot.id,
+                        start: ExamSlotConflictChecker.minutes(fromClock: slot.startTime) ?? 0,
+                        end: ExamSlotConflictChecker.minutes(fromClock: slot.endTime) ?? 0,
+                        clashes: fit(slot, on: group.examDate).isConflict
+                    )
+                },
+                selectedID: selectedSlot?.id
+            )
+
+            if busy.isEmpty {
+                Text(
+                    store.timetableSync == .loaded
+                        ? (isVI ? "Bạn không có buổi học hay ca thi nào khác trong ngày này." : "No classes or other exams this day.")
+                        : (isVI ? "Chưa có dữ liệu lịch học để đối chiếu." : "No timetable data to compare yet.")
+                )
+                .font(.footnote)
+                .foregroundStyle(palette.secondaryInk)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(busy) { block in
+                        busyRow(block)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func busyRow(_ block: ExamBusyBlock) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Capsule()
+                .fill(block.kind == .exam ? palette.accentCopper : palette.secondaryInk.opacity(0.55))
+                .frame(width: 3, height: 30)
+            Text(block.timeText)
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .foregroundStyle(palette.primaryInk)
+                .frame(width: 92, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(block.title)
+                    .font(.footnote)
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                Text(
+                    [
+                        block.kind == .exam ? (isVI ? "Ca thi đã đăng ký" : "Booked exam") : block.periodLabel,
+                        block.room,
+                    ]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · ")
+                )
+                .font(.caption2)
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Filter
+
+    private func filterBar(_ group: ExamAvailableDateGroup) -> some View {
+        HStack(spacing: 2) {
+            ForEach(SlotFilter.allCases, id: \.self) { option in
+                let active = filter == option
+                let count = slots(in: group, for: option).count
+                Button {
+                    hapticTick += 1
+                    filter = option
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(option.title(isVI: isVI))
+                        Text("\(count)")
+                            .monospacedDigit()
+                            .foregroundStyle(active ? palette.canvas.opacity(0.7) : palette.tertiaryInk)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(active ? palette.canvas : palette.secondaryInk)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .background {
+                        if active {
+                            Capsule()
+                                .fill(palette.primaryInk)
+                                .matchedGeometryEffect(id: "exam-filter", in: filterSelection)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(palette.surface, in: Capsule())
+    }
+
+    // MARK: Slots
+
+    @ViewBuilder
+    private func slotList(_ group: ExamAvailableDateGroup) -> some View {
+        let visible = slots(in: group, for: filter)
+        if visible.isEmpty {
+            VStack(spacing: 6) {
+                Text(
+                    filter == .fits
+                        ? (isVI ? "Mọi ca còn chỗ đều trùng lịch của bạn" : "Every open slot clashes with your schedule")
+                        : (isVI ? "Ngày này đã hết chỗ" : "This day is fully booked")
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.primaryInk)
+                Text(
+                    filter == .fits
+                        ? (isVI ? "Thử ngày khác có vạch xanh, hoặc chọn \"Còn chỗ\" để xem cả ca trùng." : "Try a day with a green mark, or switch to Open.")
+                        : (isVI ? "Chọn ngày khác trên thanh lịch phía trên." : "Pick another day above.")
+                )
+                .font(.footnote)
+                .foregroundStyle(palette.secondaryInk)
+                .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+        } else {
+            VStack(spacing: 10) {
+                ForEach(visible) { slot in
+                    slotRow(slot, date: group.examDate)
+                }
+            }
+        }
+    }
+
+    private func slotRow(_ slot: ExamAvailableDateSlot, date: String) -> some View {
+        let full = !isOpen(slot)
+        let slotFit = fit(slot, on: date)
+        let chosen = selectedSlot?.id == slot.id
+        let startText = String(slot.startTime.prefix(5))
+        let endText = String(slot.endTime.prefix(5))
+        let duration: Int? = {
+            guard let s = ExamSlotConflictChecker.minutes(fromClock: slot.startTime),
+                  let e = ExamSlotConflictChecker.minutes(fromClock: slot.endTime), e > s
+            else { return nil }
+            return e - s
+        }()
+        let ring: Color = slotFit.isConflict ? palette.danger : palette.accentBlue
+
+        return Button {
+            hapticTick += 1
+            bookingError = nil
+            selectedSlot = chosen ? nil : slot
+        } label: {
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(startText)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.primaryInk)
+                    Text(endText)
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(palette.secondaryInk)
+                    if let duration {
+                        Text(isVI ? "\(duration) phút" : "\(duration) min")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(palette.tertiaryInk)
+                            .padding(.top, 2)
+                    }
+                }
+                .frame(width: 66, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        if let room = slot.roomName, !room.isEmpty {
+                            Label(RoomCodeNormalizer.displayCode(for: room) ?? room, systemImage: "mappin.and.ellipse")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(palette.primaryInk)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Text(capacityText(slot))
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(full ? palette.danger : palette.secondaryInk)
+                    }
+                    capacityBar(slot)
+                    fitLine(slotFit)
+                    if let note = slot.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption2)
+                            .foregroundStyle(palette.tertiaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(chosen ? ring : palette.hairline)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .padding(14)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(chosen ? ring : .clear, lineWidth: 1.5)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.obsidianPressable(scale: 0.985))
+        .disabled(full || isBooking)
+        .opacity(full ? 0.5 : 1)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func capacityText(_ slot: ExamAvailableDateSlot) -> String {
+        if slot.remainingCapacity <= 0 { return isVI ? "Hết chỗ" : "Full" }
+        if let total = slot.totalCapacity, total > 0 {
+            return isVI ? "Còn \(slot.remainingCapacity)/\(total)" : "\(slot.remainingCapacity)/\(total) left"
+        }
+        return isVI ? "Còn \(slot.remainingCapacity)" : "\(slot.remainingCapacity) left"
+    }
+
+    private func capacityBar(_ slot: ExamAvailableDateSlot) -> some View {
+        let total = max(slot.totalCapacity ?? 0, slot.remainingCapacity, 1)
+        let used = Double(total - max(0, slot.remainingCapacity)) / Double(total)
+        let remainingShare = 1 - used
+        let tint: Color = slot.remainingCapacity <= 0
+            ? palette.danger
+            : (remainingShare < 0.2 ? palette.warning : palette.success)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(palette.elevatedSurface)
+                Capsule()
+                    .fill(tint.opacity(0.85))
+                    .frame(width: max(4, geo.size.width * used))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func fitLine(_ slotFit: ExamSlotFit) -> some View {
+        switch slotFit {
+        case .free:
+            Label(isVI ? "Không trùng lịch học" : "No clash with classes", systemImage: "checkmark.circle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.success)
+        case let .tight(block, gap):
+            Label(
+                isVI
+                    ? "Sát giờ \(block.title) · cách \(gap) phút"
+                    : "Tight: \(gap) min from \(block.title)",
+                systemImage: "clock.badge.exclamationmark"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(palette.warning)
+            .lineLimit(2)
+        case let .conflict(blocks):
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(blocks.prefix(2)) { block in
+                    Label(
+                        isVI
+                            ? "Trùng \(block.title) · \(block.periodLabel ?? block.timeText)"
+                            : "Clashes with \(block.title) · \(block.periodLabel ?? block.timeText)",
+                        systemImage: block.kind == .exam ? "doc.text" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.danger)
+                    .lineLimit(2)
+                }
+                if blocks.count > 2 {
+                    Text(isVI ? "+\(blocks.count - 2) lịch khác" : "+\(blocks.count - 2) more")
+                        .font(.caption2)
+                        .foregroundStyle(palette.danger.opacity(0.8))
+                }
+            }
+        case .unknown:
+            Label(isVI ? "Chưa đối chiếu lịch học" : "Timetable not checked", systemImage: "questionmark.circle")
+                .font(.caption)
+                .foregroundStyle(palette.tertiaryInk)
+        }
+    }
+
+    // MARK: Confirm bar
+
+    private func confirmBar(slot: ExamAvailableDateSlot, date: String) -> some View {
+        let slotFit = fit(slot, on: date)
+        let clashes = slotFit.isConflict
+        let weekday = ExamSlotConflictChecker.vietnameseWeekday(isoDate: date)
+            .map { CourseScheduleConflict.shortDayLabel($0, language: language) } ?? ""
+        let room = slot.roomName.flatMap { RoomCodeNormalizer.displayCode(for: $0) ?? $0 }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(weekday) \(ExamPortalPresentation.formatDate(date).prefix(5)) · \(ExamPortalPresentation.timeRange(start: slot.startTime, end: slot.endTime))")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(palette.primaryInk)
+                    if let room, !room.isEmpty {
+                        Text(room)
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryInk)
+                    }
+                }
+                Spacer(minLength: 6)
+                Button {
+                    selectedSlot = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.secondaryInk)
+                        .frame(width: 30, height: 30)
+                        .background(palette.surface, in: Circle())
+                }
+                .buttonStyle(.obsidianPressable)
+                .accessibilityLabel(isVI ? "Bỏ chọn" : "Deselect")
+            }
+
+            if case let .conflict(blocks) = slotFit, let first = blocks.first {
+                Text(
+                    isVI
+                        ? "Ca này trùng \(first.title) (\(first.timeText)). Bạn sẽ phải xin vắng buổi đó."
+                        : "This overlaps \(first.title) (\(first.timeText))."
+                )
+                .font(.caption)
+                .foregroundStyle(palette.danger)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let bookingError {
+                Text(bookingError)
+                    .font(.caption)
+                    .foregroundStyle(palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                hapticTick += 1
+                showsConfirm = true
+            } label: {
+                HStack(spacing: 8) {
+                    if isBooking {
+                        ProgressView().tint(palette.onAccent)
+                    }
+                    Text(
+                        clashes
+                            ? (isVI ? "Vẫn đăng ký ca này" : "Register anyway")
+                            : (isVI ? "Đăng ký ca này" : "Register this slot")
+                    )
+                    .font(.body.weight(.semibold))
+                }
+                .foregroundStyle(palette.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(
+                    clashes ? palette.danger : palette.accentBlue,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+            }
+            .buttonStyle(.obsidianPressable)
+            .disabled(isBooking)
+        }
+        .padding(16)
+        .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(palette.isDark ? 0.4 : 0.12), radius: 18, y: 6)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func confirmMessage(slot: ExamAvailableDateSlot, date: String) -> String {
+        let when = "\(ExamPortalPresentation.formatDate(date)) · \(ExamPortalPresentation.timeRange(start: slot.startTime, end: slot.endTime))"
+        var lines = ["\(period.courseSectionName)", when]
+        if case let .conflict(blocks) = fit(slot, on: date), let first = blocks.first {
+            lines.append(isVI ? "Trùng: \(first.title) \(first.timeText)" : "Clashes: \(first.title) \(first.timeText)")
+        }
+        lines.append(isVI ? "Ca thi đã đăng ký không thể tự hủy." : "Booked exam slots cannot be cancelled.")
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: Loading
+
+    private var loadingSkeleton: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                ForEach(0..<5, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(palette.surface)
+                        .frame(width: 54, height: 86)
+                }
+            }
+            ForEach(0..<3, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(palette.surface)
+                    .frame(height: 96)
+            }
+        }
+        .redacted(reason: .placeholder)
+    }
+
+    private func pickInitialDateIfNeeded() {
+        guard selectedDate == nil, !dateGroups.isEmpty else { return }
+        selectedDate = dateGroups.first { health(of: $0) == .fits }?.examDate
+            ?? dateGroups.first { health(of: $0) == .clashesOnly }?.examDate
+            ?? dateGroups.first?.examDate
+        if let group = selectedGroup, health(of: group) == .fits {
+            filter = .open
+        }
     }
 
     private func loadSlots() async {
         isLoading = true
-        errorMessage = nil
+        loadError = nil
         do {
             dateGroups = try await store.fetchDates(
                 courseSectionID: period.courseSectionID,
@@ -1536,15 +2224,16 @@ private struct ExamSlotBookingSheet: View {
                 fromDate: period.startDate,
                 toDate: period.endDate
             )
+            .sorted { $0.examDate < $1.examDate }
         } catch {
-            errorMessage = error.localizedDescription
+            loadError = error.localizedDescription
         }
         isLoading = false
     }
 
     private func book(date: String, slot: ExamAvailableDateSlot) async {
         isBooking = true
-        errorMessage = nil
+        bookingError = nil
         defer { isBooking = false }
         do {
             try await store.registerSlot(
@@ -1559,8 +2248,81 @@ private struct ExamSlotBookingSheet: View {
             onBooked()
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
+            bookingError = error.localizedDescription
         }
+    }
+}
+
+/// A 06:30–21:30 strip of the chosen day: grey for lessons and booked exams,
+/// outlines for open exam slots, filled for the one the student picked.
+private struct ExamDayRibbon: View {
+    struct Mark: Identifiable, Hashable {
+        let id: String
+        let start: Int
+        let end: Int
+        let clashes: Bool
+    }
+
+    @Environment(\.vauPalette) private var palette
+
+    let busy: [ExamBusyBlock]
+    let slots: [Mark]
+    let selectedID: String?
+
+    private var range: ClosedRange<Int> {
+        let earliest = min(390, (busy.map(\.startMinutes) + slots.map(\.start)).min() ?? 390)
+        let latest = max(1290, (busy.map(\.endMinutes) + slots.map(\.end)).max() ?? 1290)
+        return earliest...latest
+    }
+
+    var body: some View {
+        let span = CGFloat(range.upperBound - range.lowerBound)
+        VStack(spacing: 4) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let x: (Int) -> CGFloat = { CGFloat($0 - range.lowerBound) / span * w }
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(palette.elevatedSurface)
+
+                    ForEach(busy) { block in
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(block.kind == .exam ? palette.accentCopper.opacity(0.45) : palette.secondaryInk.opacity(0.35))
+                            .frame(width: max(3, x(block.endMinutes) - x(block.startMinutes)), height: 14)
+                            .offset(x: x(block.startMinutes))
+                    }
+
+                    ForEach(slots) { mark in
+                        let chosen = mark.id == selectedID
+                        let tint = mark.clashes ? palette.danger : palette.accentBlue
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(chosen ? tint : tint.opacity(0.12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .strokeBorder(tint.opacity(chosen ? 0 : 0.6), lineWidth: 1)
+                            )
+                            .frame(width: max(4, x(mark.end) - x(mark.start)), height: chosen ? 22 : 18)
+                            .offset(x: x(mark.start))
+                    }
+                }
+                .frame(height: 24)
+            }
+            .frame(height: 24)
+
+            GeometryReader { geo in
+                let w = geo.size.width
+                ForEach(Array(stride(from: 7, through: 21, by: 2)), id: \.self) { hour in
+                    let pos = CGFloat(hour * 60 - range.lowerBound) / span * w
+                    Text("\(hour)h")
+                        .font(.system(size: 9, weight: .medium).monospacedDigit())
+                        .foregroundStyle(palette.tertiaryInk)
+                        .fixedSize()
+                        .position(x: pos, y: 6)
+                }
+            }
+            .frame(height: 12)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1702,6 +2464,19 @@ private enum ExamPortalPresentation {
             return "\(base) · \(language == .en ? "Try" : "Lần") \(sitting)"
         }
         return base
+    }
+
+    static func deadlineText(_ end: Date, language: AppLanguage, now: Date = Date()) -> String {
+        let isVI = language != .en
+        let seconds = end.timeIntervalSince(now)
+        if seconds <= 0 { return isVI ? "Đã đóng ĐK" : "Closed" }
+        let hours = Int(seconds / 3600)
+        if hours < 1 {
+            let minutes = max(1, Int(seconds / 60))
+            return isVI ? "Đóng sau \(minutes) phút" : "Closes in \(minutes)m"
+        }
+        if hours < 48 { return isVI ? "Đóng sau \(hours) giờ" : "Closes in \(hours)h" }
+        return isVI ? "Đóng sau \(hours / 24) ngày" : "Closes in \(hours / 24)d"
     }
 
     static func timeRange(start: String?, end: String?) -> String {

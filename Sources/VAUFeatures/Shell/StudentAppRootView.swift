@@ -350,6 +350,7 @@ public struct StudentAppRootView<
                     router: router,
                     preferencesStore: sessionStore.preferencesStore,
                     accountKey: sessionStore.currentIdentity?.studentCode ?? sessionStore.rememberedUsername,
+                    bellSchedule: sessionStore.preferences.fallbackBellSchedule,
                     onFocusRoom: { room in
                         router.openRoute(.campusMap(focusRoom: room))
                     }
