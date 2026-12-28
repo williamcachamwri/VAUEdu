@@ -547,3 +547,120 @@ struct ExamDayGroup: Identifiable {
         return order.map { ExamDayGroup(date: $0, exams: map[$0] ?? []) }
     }
 }
+
+struct ExamMonthGroup: Identifiable {
+    let key: String
+    let exams: [ExamRegistrationItem]
+    var id: String { key }
+
+    func title(language: AppLanguage) -> String {
+        let parts = key.split(separator: "-")
+        guard parts.count == 2, let month = Int(parts[1]) else { return key }
+        if language == .en {
+            let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+            return "\(names[max(0, min(11, month - 1))]) \(parts[0])"
+        }
+        return "Tháng \(month) · \(parts[0])"
+    }
+
+    static func group(_ exams: [ExamRegistrationItem]) -> [ExamMonthGroup] {
+        var order: [String] = []
+        var map: [String: [ExamRegistrationItem]] = [:]
+        for exam in exams {
+            let key = String((exam.examDate ?? "").prefix(7))
+            if map[key] == nil { order.append(key) }
+            map[key, default: []].append(exam)
+        }
+        return order.map { ExamMonthGroup(key: $0, exams: map[$0] ?? []) }
+    }
+}
+
+// MARK: - Sitting legs
+
+/// One exam sitting of a course: booked legs carry their date, open legs their
+/// deadline, closed legs step back.
+struct ExamSittingLeg: View {
+    @Environment(\.vauPalette) private var palette
+
+    let period: ExamAvailablePeriodItem
+    let language: AppLanguage
+
+    private var isVI: Bool { language != .en }
+
+    private enum State { case booked, open, scheduled, closed }
+
+    private var state: State {
+        if period.isRegistered { return .booked }
+        if period.canBookSlotNow { return .open }
+        if let start = period.registrationStartDate, start > Date() { return .scheduled }
+        return .closed
+    }
+
+    private var label: String {
+        let base = ExamPortalPresentation.sessionTypeLabel(period.sessionType, sitting: nil, language: language)
+            ?? period.examPeriodName
+        if let sitting = period.sittingNumber, sitting > 1 {
+            return "\(base) · L\(sitting)"
+        }
+        return base
+    }
+
+    private var value: String {
+        switch state {
+        case .booked:
+            guard let date = period.bookedDate else { return isVI ? "Đã đăng ký" : "Booked" }
+            let day = String(ExamPortalPresentation.formatDate(date).prefix(5))
+            let time = period.bookedStartTime.map { " " + String($0.prefix(5)) } ?? ""
+            return day + time
+        case .open:
+            return period.registrationEndDate.map { ExamPortalPresentation.deadlineText($0, language: language) }
+                ?? (isVI ? "Đang mở" : "Open")
+        case .scheduled:
+            return period.registrationStartDate.map {
+                (isVI ? "Mở " : "Opens ") + ExamPortalPresentation.formatShortDateTime($0)
+            } ?? (isVI ? "Sắp mở" : "Soon")
+        case .closed:
+            return isVI ? "Đã đóng" : "Closed"
+        }
+    }
+
+    var body: some View {
+        let tint: Color = switch state {
+        case .booked: palette.accentBlue
+        case .open: palette.success
+        case .scheduled: palette.secondaryInk
+        case .closed: palette.tertiaryInk
+        }
+        let fill: Color = switch state {
+        case .booked: palette.subtleBlueFill
+        case .open: palette.subtleSuccessFill
+        case .scheduled, .closed: palette.elevatedSurface
+        }
+
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Circle().fill(tint).frame(width: 5, height: 5)
+                Text(label)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(VAUType.code)
+                .foregroundStyle(state == .closed ? palette.tertiaryInk : palette.primaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(fill, in: .rect(cornerRadius: 12))
+        .overlay {
+            if state == .open {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(palette.success.opacity(0.45), lineWidth: 1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

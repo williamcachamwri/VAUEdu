@@ -755,12 +755,7 @@ public struct ExamPortalView: View {
                     : nil
             )
         } else {
-            if upcoming.isEmpty {
-                Text(isVI ? "Không còn ca thi nào sắp diễn ra trong kỳ đã chọn." : "Nothing left to sit this term.")
-                    .font(.footnote)
-                    .foregroundStyle(palette.secondaryInk)
-                    .padding(.vertical, 4)
-            } else {
+            if !upcoming.isEmpty {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(Array(ExamDayGroup.group(upcoming).enumerated()), id: \.element.id) { idx, day in
                         HStack(alignment: .top, spacing: 10) {
@@ -778,90 +773,175 @@ public struct ExamPortalView: View {
             }
 
             if !done.isEmpty {
-                completedSection(done)
+                completedSection(done, alwaysOpen: upcoming.isEmpty)
             }
         }
     }
 
-    private func completedSection(_ done: [ExamRegistrationItem]) -> some View {
+    private func publishedResult(for exam: ExamRegistrationItem) -> ExamReviewableResultItem? {
+        let results = store.overview.reviewableResults
+        if let match = results.first(where: { $0.examRegistrationID == exam.id }) { return match }
+        let day = exam.examDate.map { String($0.prefix(10)) }
+        return results.first {
+            $0.courseSectionCode == exam.courseSectionCode
+                && ($0.examPeriodName == exam.examPeriodName || ($0.examDate.map { String($0.prefix(10)) } == day && day != nil))
+        }
+    }
+
+    /// Completed exams read as a logbook: grouped by month, each line ending in the
+    /// published score, so "đã thi" and "có điểm chưa" are answered in one place.
+    private func completedSection(_ done: [ExamRegistrationItem], alwaysOpen: Bool) -> some View {
         let isVI = language != .en
-        return VStack(alignment: .leading, spacing: 8) {
+        let scored = done.filter { publishedResult(for: $0) != nil }.count
+        let expanded = alwaysOpen || showsCompleted
+        let months = ExamMonthGroup.group(done)
+
+        return VStack(alignment: .leading, spacing: 12) {
             Button {
+                guard !alwaysOpen else { return }
                 hapticTick += 1
                 withAnimation(reduceMotion ? nil : VAUAnimation.snappy) { showsCompleted.toggle() }
             } label: {
-                HStack(spacing: 6) {
-                    Text(isVI ? "Đã thi" : "Completed")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.primaryInk)
-                    Text("\(done.count)")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(palette.tertiaryInk)
-                    Spacer()
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(palette.secondaryInk)
-                        .rotationEffect(.degrees(showsCompleted ? 180 : 0))
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(isVI ? "Đã thi" : "Completed")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(palette.primaryInk)
+                        Text("\(done.count)")
+                            .font(.title3.monospacedDigit())
+                            .foregroundStyle(palette.tertiaryInk)
+                            .contentTransition(reduceMotion ? .opacity : .numericText())
+                        Spacer(minLength: 4)
+                        if !alwaysOpen {
+                            VAUIcon("chevron.down")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.secondaryInk)
+                                .rotationEffect(.degrees(expanded ? 180 : 0))
+                        }
+                    }
+                    HStack(spacing: 10) {
+                        ScoreScale(fraction: hasAppeared ? Double(scored) / Double(max(done.count, 1)) : 0)
+                        Text(isVI ? "\(scored)/\(done.count) có điểm" : "\(scored)/\(done.count) scored")
+                            .font(VAUType.code)
+                            .foregroundStyle(palette.secondaryInk)
+                            .fixedSize()
+                    }
                 }
-                .padding(.vertical, 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(alwaysOpen ? [] : .isButton)
 
-            if showsCompleted {
-                VStack(spacing: 0) {
-                    ForEach(Array(done.enumerated()), id: \.element.id) { idx, exam in
-                        if idx > 0 { ObsidianDivider(inset: 62) }
-                        completedRow(exam)
+            if expanded {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Array(months.enumerated()), id: \.element.id) { idx, month in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(month.title(language: language))
+                                .font(VAUType.footnoteMedium)
+                                .foregroundStyle(palette.secondaryInk)
+                                .padding(.leading, 4)
+                            VStack(spacing: 0) {
+                                ForEach(Array(month.exams.enumerated()), id: \.element.id) { rowIndex, exam in
+                                    if rowIndex > 0 { ObsidianDivider(inset: 70) }
+                                    completedRow(exam)
+                                }
+                            }
+                            .background(palette.surface, in: .rect(cornerRadius: 22))
+                        }
+                        .vauEntrance(visible: hasAppeared, index: min(idx + 1, 6))
                     }
                 }
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.top, 8)
+        .padding(.top, 4)
     }
 
     private func completedRow(_ exam: ExamRegistrationItem) -> some View {
+        let isVI = language != .en
         let parts = ExamClock.dateParts(exam.examDate ?? "", language: language)
+        let isFinal = exam.examSessionType?.uppercased() == "FINAL"
+        let tone = isFinal ? palette.accentCopper : palette.accentBlue
+        let session = ExamPortalPresentation.sessionTypeLabel(exam.examSessionType, sitting: exam.sittingNumber, language: language)
         let detail = [
-            ExamPortalPresentation.sessionTypeLabel(exam.examSessionType, sitting: exam.sittingNumber, language: language),
             exam.examStartTime.map { String($0.prefix(5)) },
-            RoomCodeNormalizer.displayCode(for: exam.roomName),
+            RoomCodeNormalizer.displayCode(for: exam.roomName) ?? exam.roomName,
         ]
         .compactMap { $0 }
         .filter { !$0.isEmpty }
         .joined(separator: " · ")
+        let result = publishedResult(for: exam)
+        let score = result.flatMap { $0.finalScore ?? $0.originalScore }
 
-        return HStack(spacing: 12) {
-            VStack(spacing: 0) {
-                Text(parts.day)
-                    .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(palette.secondaryInk)
-                Text(language == .en ? parts.month : "Th\(parts.month)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(palette.tertiaryInk)
+        return Button {
+            guard result != nil else { return }
+            hapticTick += 1
+            withAnimation(reduceMotion ? nil : VAUAnimation.snappy) {
+                store.searchQuery = exam.courseSectionName
+                showsSearch = true
+                store.selectedTab = .results
             }
-            .frame(width: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(exam.courseSectionName)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(palette.primaryInk)
+        } label: {
+            HStack(spacing: 12) {
+                Capsule()
+                    .fill(tone)
+                    .frame(width: 3, height: 34)
+                VStack(spacing: 0) {
+                    Text(parts.day)
+                        .font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.primaryInk)
+                    Text(parts.weekday)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(palette.tertiaryInk)
+                }
+                .frame(width: 30)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(exam.courseSectionName)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(palette.primaryInk)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 6) {
+                        if let session {
+                            Text(session)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(tone)
+                        }
+                        if !detail.isEmpty {
+                            Text(detail)
+                                .font(VAUType.code)
+                                .foregroundStyle(palette.secondaryInk)
+                        }
+                    }
                     .lineLimit(1)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption2)
-                        .foregroundStyle(palette.secondaryInk)
-                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let score {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(String(format: "%.1f", score))
+                            .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(palette.primaryInk)
+                        if let letter = result?.letterGrade, !letter.isEmpty {
+                            Text(letter)
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(score < 5 ? palette.danger : palette.secondaryInk)
+                        }
+                    }
+                } else {
+                    Text(isVI ? "Chờ điểm" : "Pending")
+                        .font(VAUType.code)
+                        .foregroundStyle(palette.tertiaryInk)
                 }
             }
-            Spacer(minLength: 4)
-            Image(systemName: "checkmark")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(palette.tertiaryInk)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .buttonStyle(.obsidianPressable(scale: 0.985))
+        .disabled(result == nil)
+        .accessibilityHint(result == nil ? "" : (isVI ? "Xem điểm môn này" : "Show this score"))
     }
 
     // MARK: - Tab 2: Exam Registration
@@ -892,77 +972,136 @@ public struct ExamPortalView: View {
                     : "Học phần có mở chọn ca thi trong học kỳ đã chọn sẽ hiện ở đây."
             )
         } else if !groups.isEmpty {
-            SectionHeader(
-                language == .en ? "By Course" : "Theo học phần",
-                subtitle: "\(groups.count)"
-            )
-            VStack(spacing: 0) {
-                ForEach(Array(groups.enumerated()), id: \.element.id) { idx, course in
-                    if idx > 0 { ObsidianDivider(inset: 66) }
-                    courseGroupRow(course)
-                }
+            let isVI = language != .en
+            let needsAction = groups.filter { courseStage($0) == .needsBooking }
+            let booked = groups.filter { courseStage($0) == .booked }
+            let closed = groups.filter { courseStage($0) == .closed }
+
+            VStack(alignment: .leading, spacing: 18) {
+                courseSection(
+                    title: isVI ? "Cần chọn ca" : "Needs a slot",
+                    tint: palette.success,
+                    courses: needsAction,
+                    entranceOffset: 0
+                )
+                courseSection(
+                    title: isVI ? "Đã chốt ca" : "Booked",
+                    tint: palette.accentBlue,
+                    courses: booked,
+                    entranceOffset: 1
+                )
+                courseSection(
+                    title: isVI ? "Đã đóng đăng ký" : "Closed",
+                    tint: palette.tertiaryInk,
+                    courses: closed,
+                    entranceOffset: 2
+                )
             }
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous))
         }
     }
 
+    private enum CourseStage { case needsBooking, booked, closed }
+
+    private func courseStage(_ course: ExamCoursePeriodGroup) -> CourseStage {
+        let periods = store.periods(for: course.courseSectionID)
+        if periods.contains(where: { $0.canBookSlotNow && !$0.isRegistered })
+            || (periods.isEmpty && course.hasOpenRegistration) {
+            return .needsBooking
+        }
+        if periods.contains(where: \.isRegistered) || periods.contains(where: \.canBookSlotNow) {
+            return .booked
+        }
+        return .closed
+    }
+
+    @ViewBuilder
+    private func courseSection(title: String, tint: Color, courses: [ExamCoursePeriodGroup], entranceOffset: Int) -> some View {
+        if !courses.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Circle().fill(tint).frame(width: 6, height: 6)
+                    Text(title)
+                        .font(VAUType.footnoteMedium)
+                        .foregroundStyle(palette.secondaryInk)
+                    Text("\(courses.count)")
+                        .font(VAUType.code)
+                        .foregroundStyle(palette.tertiaryInk)
+                }
+                .padding(.leading, 4)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(courses.enumerated()), id: \.element.id) { idx, course in
+                        if idx > 0 { ObsidianDivider(inset: 14) }
+                        courseGroupRow(course)
+                    }
+                }
+                .background(palette.surface, in: .rect(cornerRadius: 22))
+            }
+            .vauEntrance(visible: hasAppeared, index: min(entranceOffset + 2, 6))
+        }
+    }
+
+    /// Each course shows its exam sittings as legs of one route: booked legs carry
+    /// their date, open legs their deadline, closed legs fade out.
     private func courseGroupRow(_ course: ExamCoursePeriodGroup) -> some View {
         let isVI = language != .en
         let periods = store.periods(for: course.courseSectionID)
-        let booked = periods.filter(\.isRegistered).count
-        let total = max(course.periodCount, periods.count, booked, 1)
-        let openNow = course.hasOpenRegistration || periods.contains(where: \.canBookSlotNow)
-        let tint: Color = openNow ? palette.success : (booked > 0 ? palette.accentBlue : palette.tertiaryInk)
-        let status = openNow
-            ? (isVI ? "Đang mở" : "Open")
-            : (booked > 0 ? (isVI ? "Đã đăng ký" : "Booked") : (isVI ? "Đã đóng" : "Closed"))
+            .sorted { ($0.startDate ?? "") < ($1.startDate ?? "") }
+        let stage = courseStage(course)
+        let status: (String, Color) = switch stage {
+        case .needsBooking: (isVI ? "Chọn ca" : "Pick slot", palette.success)
+        case .booked: (isVI ? "Đã chốt" : "Booked", palette.accentBlue)
+        case .closed: (isVI ? "Đã đóng" : "Closed", palette.tertiaryInk)
+        }
 
         return Button {
             hapticTick += 1
             selectedCourseGroup = course
         } label: {
-            HStack(spacing: 14) {
-                ZStack {
-                    Circle().stroke(palette.elevatedSurface, lineWidth: 3)
-                    Circle()
-                        .trim(from: 0, to: CGFloat(booked) / CGFloat(total))
-                        .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    Text("\(booked)/\(total)")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(palette.primaryInk)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(course.courseSectionName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(palette.primaryInk)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            [course.courseSectionCode, course.semesterName]
+                                .compactMap { $0 }
+                                .filter { !$0.isEmpty }
+                                .joined(separator: " · ")
+                        )
+                        .font(VAUType.code)
+                        .foregroundStyle(palette.tertiaryInk)
+                        .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 4) {
+                        Text(status.0)
+                            .font(VAUType.code)
+                            .foregroundStyle(status.1)
+                        VAUIcon.disclosure
+                    }
                 }
-                .frame(width: 38, height: 38)
-                .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(course.courseSectionName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(palette.primaryInk)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                    Text(
-                        [course.courseSectionCode, course.semesterName]
-                            .compactMap { $0 }
-                            .filter { !$0.isEmpty }
-                            .joined(separator: " · ")
-                    )
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(palette.secondaryInk)
-                    .lineLimit(1)
+                if periods.isEmpty {
+                    Text(isVI ? "\(course.periodCount) đợt thi · chạm để xem" : "\(course.periodCount) sittings · tap to view")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryInk)
+                } else {
+                    HStack(spacing: 6) {
+                        ForEach(periods) { period in
+                            ExamSittingLeg(period: period, language: language)
+                        }
+                    }
                 }
-                Spacer(minLength: 6)
-                Text(status)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(tint)
-                VAUIcon.disclosure
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(14)
             .contentShape(Rectangle())
         }
         .buttonStyle(.obsidianPressable(scale: 0.985))
-        .accessibilityLabel("\(course.courseSectionName), \(status), \(booked)/\(total)")
+        .accessibilityLabel("\(course.courseSectionName), \(status.0)")
     }
 
     private func openPeriodRow(_ period: ExamAvailablePeriodItem) -> some View {
