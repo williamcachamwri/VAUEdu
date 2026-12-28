@@ -221,7 +221,7 @@ private struct ScoreCard: View {
 }
 
 /// Animate only the mask and marker, leaving both scales static.
-private struct ScoreScale: View {
+struct ScoreScale: View {
     @Environment(\.vauPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fraction: Double

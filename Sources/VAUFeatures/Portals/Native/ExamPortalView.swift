@@ -411,10 +411,14 @@ public struct ExamPortalView: View {
                         route: .webPortal(.examPortal)
                     )
 
-                    ExamNextFlightCard(
+                    ExamNextCard(
                         exam: ExamClock.nextExam(in: store.overview.registrations),
                         language: language,
-                        onFocusRoom: onFocusRoom
+                        onFocusRoom: onFocusRoom,
+                        onOpenSchedule: {
+                            hapticTick += 1
+                            store.selectedTab = .schedule
+                        }
                     )
                     .vauEntrance(visible: hasAppeared, index: 0)
 
@@ -1082,12 +1086,14 @@ public struct ExamPortalView: View {
                 title: isVI ? "Chưa có điểm thi được công bố" : "No published exam scores"
             )
         } else {
-            VStack(spacing: 10) {
+            VStack(spacing: 0) {
                 ForEach(Array(results.enumerated()), id: \.element.id) { idx, item in
+                    if idx > 0 { ObsidianDivider(inset: 14) }
                     resultRow(item)
-                        .vauEntrance(visible: hasAppeared, index: min(idx, 6))
                 }
             }
+            .background(palette.surface, in: .rect(cornerRadius: 22))
+            .vauEntrance(visible: hasAppeared, index: 2)
         }
     }
 
@@ -1097,43 +1103,55 @@ public struct ExamPortalView: View {
         let passed = scores.filter { $0 >= 5 }.count
         let reviewable = results.filter { $0.canSubmitReview && !$0.alreadyRequested }.count
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .bottom, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(isVI ? "ĐIỂM THI TRUNG BÌNH" : "AVERAGE EXAM SCORE")
-                        .font(.caption2.weight(.bold))
-                        .tracking(1)
-                        .foregroundStyle(palette.tertiaryInk)
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(String(format: "%.2f", average))
-                            .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(palette.primaryInk)
-                        Text("/10")
-                            .font(.footnote.monospacedDigit())
-                            .foregroundStyle(palette.tertiaryInk)
-                    }
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(isVI ? "\(passed)/\(scores.count) môn đạt" : "\(passed)/\(scores.count) passed")
-                        .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(passed == scores.count ? palette.success : palette.primaryInk)
-                    if reviewable > 0 {
-                        Text(isVI ? "\(reviewable) môn còn phúc khảo được" : "\(reviewable) open for review")
-                            .font(.caption)
-                            .foregroundStyle(palette.accentBlue)
-                    }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 5) {
+                VAUIcon("chart.bar")
+                    .symbolVariant(.fill)
+                    .font(.body)
+                    .frame(width: 22, height: 22)
+                    .foregroundStyle(palette.accentBlue)
+                Text(isVI ? "Điểm thi trung bình" : "Average exam score")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primaryInk)
+                Spacer(minLength: 0)
+            }
+            HStack(alignment: .lastTextBaseline, spacing: 5) {
+                Text(hasAppeared ? String(format: "%.2f", average) : "—")
+                    .font(.system(size: 36, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .tracking(-1)
+                    .foregroundStyle(palette.primaryInk)
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                Text("/ 10")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(palette.secondaryInk)
+            }
+            .animation(reduceMotion ? nil : VAUAnimation.smooth, value: hasAppeared)
+
+            ScoreScale(fraction: hasAppeared ? average / 10 : 0)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(isVI ? "\(passed)/\(scores.count) môn đạt" : "\(passed)/\(scores.count) passed")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(passed == scores.count ? palette.success : palette.primaryInk)
+                if reviewable > 0 {
+                    Text(isVI ? "\(reviewable) môn còn phúc khảo được" : "\(reviewable) still open for review")
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondaryInk)
                 }
             }
-            ExamScoreRail(scores: scores)
         }
-        .padding(16)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.vertical, 15)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surface, in: .rect(cornerRadius: 22))
+        .vauEntrance(visible: hasAppeared, index: 1)
     }
 
     private func resultRow(_ item: ExamReviewableResultItem) -> some View {
         let isVI = language != .en
         let score = item.finalScore ?? item.originalScore
+        let failing = (score ?? 10) < 5
         let meta = [
             ExamPortalPresentation.sessionTypeLabel(item.sessionType, sitting: nil, language: language),
             item.examPeriodName,
@@ -1142,78 +1160,87 @@ public struct ExamPortalView: View {
         .compactMap { $0 }
         .filter { !$0.isEmpty }
         .joined(separator: " · ")
+        let revised: String? = {
+            guard let original = item.originalScore, let final = item.finalScore, abs(original - final) > 0.001 else { return nil }
+            return "\(String(format: "%.1f", original)) → \(String(format: "%.1f", final))"
+        }()
+        let accuracy: String? = {
+            guard let correct = item.correctAnswers, let total = item.totalQuestions, total > 0 else { return nil }
+            return isVI ? "\(correct)/\(total) câu đúng" : "\(correct)/\(total) correct"
+        }()
 
-        return HStack(alignment: .top, spacing: 14) {
-            ExamScoreDial(score: score, letter: item.letterGrade)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.courseSectionName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(2)
-                if !meta.isEmpty {
-                    Text(meta)
-                        .font(.caption)
-                        .foregroundStyle(palette.secondaryInk)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.courseSectionName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.primaryInk)
                         .lineLimit(2)
-                }
-                if let original = item.originalScore, let final = item.finalScore, abs(original - final) > 0.001 {
-                    Text(
-                        isVI
-                            ? "Điểm gốc \(String(format: "%.1f", original)) → \(String(format: "%.1f", final))"
-                            : "Original \(String(format: "%.1f", original)) → \(String(format: "%.1f", final))"
-                    )
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(palette.tertiaryInk)
-                }
-                if let correct = item.correctAnswers, let total = item.totalQuestions, total > 0 {
-                    VStack(alignment: .leading, spacing: 3) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(palette.elevatedSurface)
-                                Capsule()
-                                    .fill(palette.accentBlue.opacity(0.8))
-                                    .frame(width: geo.size.width * min(1, CGFloat(correct) / CGFloat(total)))
-                            }
-                        }
-                        .frame(height: 4)
-                        Text(isVI ? "\(correct)/\(total) câu đúng" : "\(correct)/\(total) correct")
-                            .font(.caption2.monospacedDigit())
+                    if !meta.isEmpty {
+                        Text(meta)
+                            .font(.footnote)
                             .foregroundStyle(palette.secondaryInk)
+                            .lineLimit(2)
                     }
                 }
-                reviewAction(item)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    Text(score.map { String(format: "%.1f", $0) } ?? "—")
+                        .font(.system(size: 26, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.primaryInk)
+                    if let letter = item.letterGrade, !letter.isEmpty {
+                        Text(letter)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(failing ? palette.danger : palette.secondaryInk)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let score {
+                ScoreScale(fraction: hasAppeared ? score / 10 : 0)
+            }
+
+            let hasFooter = accuracy != nil || revised != nil || item.alreadyRequested || item.canSubmitReview
+            if hasFooter {
+                HStack(spacing: 10) {
+                    if let accuracy {
+                        Text(accuracy)
+                            .font(VAUType.code)
+                            .foregroundStyle(palette.secondaryInk)
+                    }
+                    if let revised {
+                        Text(revised)
+                            .font(VAUType.code)
+                            .foregroundStyle(palette.tertiaryInk)
+                    }
+                    Spacer(minLength: 4)
+                    reviewAction(item)
+                }
+            }
         }
         .padding(14)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private func reviewAction(_ item: ExamReviewableResultItem) -> some View {
         let isVI = language != .en
         if item.alreadyRequested {
-            Label(isVI ? "Đã gửi phúc khảo" : "Review requested", systemImage: "clock.arrow.circlepath")
-                .font(.caption.weight(.semibold))
+            Text(isVI ? "Đã gửi phúc khảo" : "Review sent")
+                .font(VAUType.code)
                 .foregroundStyle(palette.accentCopper)
         } else if item.canSubmitReview {
             Button {
                 hapticTick += 1
                 reviewTarget = item
             } label: {
-                HStack(spacing: 5) {
-                    Text(isVI ? "Phúc khảo" : "Request review")
-                    if let fee = item.fee, fee > 0 {
-                        Text("· \(ExamPortalPresentation.vnd(fee))")
-                            .foregroundStyle(palette.accentBlue.opacity(0.7))
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.accentBlue)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(palette.subtleBlueFill, in: Capsule())
+                Label(isVI ? "Phúc khảo" : "Review", systemImage: "arrow.up.right")
+                    .font(VAUType.code)
+                    .foregroundStyle(palette.accentBlue)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.obsidianPressable)
         }
@@ -2534,8 +2561,7 @@ private struct ExamReviewComposerSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .center, spacing: 14) {
-                        ExamScoreDial(score: result.finalScore ?? result.originalScore, letter: result.letterGrade, size: 60)
+                    HStack(alignment: .top, spacing: 14) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(result.courseSectionName)
                                 .font(.headline)
@@ -2547,11 +2573,21 @@ private struct ExamReviewComposerSheet: View {
                                 .lineLimit(2)
                             if let fee = result.fee, fee > 0 {
                                 Text(language == .en ? "Fee \(ExamPortalPresentation.vnd(fee))" : "Lệ phí \(ExamPortalPresentation.vnd(fee))")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .font(VAUType.code)
                                     .foregroundStyle(palette.accentCopper)
                             }
                         }
-                        Spacer(minLength: 0)
+                        Spacer(minLength: 8)
+                        HStack(alignment: .lastTextBaseline, spacing: 4) {
+                            Text((result.finalScore ?? result.originalScore).map { String(format: "%.1f", $0) } ?? "—")
+                                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .tracking(-1)
+                                .foregroundStyle(palette.primaryInk)
+                            Text("/ 10")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(palette.secondaryInk)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 10) {

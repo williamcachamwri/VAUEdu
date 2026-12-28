@@ -84,193 +84,202 @@ enum ExamClock {
     }
 }
 
-// MARK: - Next exam boarding pass
+// MARK: - Next exam
 
-/// The one exam that matters right now, printed like a boarding pass.
-struct ExamNextFlightCard: View {
+/// Same anatomy as the Home "next class" card, so an exam reads like any other
+/// item on the student's day: status line, title, divider, time and room.
+struct ExamNextCard: View {
     @Environment(\.vauPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let exam: ExamRegistrationItem?
     let language: AppLanguage
     let onFocusRoom: ((String) -> Void)?
+    let onOpenSchedule: () -> Void
 
     private var isVI: Bool { language != .en }
 
     var body: some View {
         if let exam, let start = exam.resolvedStartDate() {
-            pass(exam, start: start)
-        } else {
-            emptyStrip
-        }
-    }
-
-    private var emptyStrip: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "airplane.circle")
-                .font(.system(size: 26, weight: .light))
-                .foregroundStyle(palette.tertiaryInk)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isVI ? "Chưa có ca thi sắp tới" : "No upcoming exams")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(palette.primaryInk)
-                Text(isVI ? "Ca thi bạn đăng ký sẽ hiện ở đây, kèm phòng và số máy." : "Booked exams show up here with room and seat.")
-                    .font(.caption)
-                    .foregroundStyle(palette.secondaryInk)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                card(exam, start: start, now: context.date)
             }
-            Spacer(minLength: 0)
+        } else {
+            emptyCard
         }
-        .padding(16)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func pass(_ exam: ExamRegistrationItem, start: Date) -> some View {
+    private func card(_ exam: ExamRegistrationItem, start: Date, now: Date) -> some View {
         let end = ExamClock.endDate(for: exam)
-        let date = exam.examDate ?? ""
-        let parts = ExamClock.dateParts(date, language: language)
+        let ongoing = now >= start && end.map { now < $0 } == true
+        let session = ExamPortalPresentation.sessionTypeLabel(exam.examSessionType, sitting: exam.sittingNumber, language: language)
+        let label = [isVI ? (ongoing ? "Đang thi" : "Ca thi kế tiếp") : (ongoing ? "In progress" : "Next exam"), session]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        let countdown = countdownText(start: start, end: end, now: now, ongoing: ongoing)
+        let progress: Double? = {
+            guard ongoing, let end else { return nil }
+            let total = end.timeIntervalSince(start)
+            guard total > 0 else { return nil }
+            return min(max(now.timeIntervalSince(start) / total, 0), 1)
+        }()
+        let detail = [exam.examFormatTitle, exam.examPeriodName]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+
+        return VStack(spacing: 0) {
+            Button(action: onOpenSchedule) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 6) {
+                        VAUIcon(ongoing ? "waveform" : "doc.text")
+                        Text(label)
+                            .font(VAUType.footnoteMedium)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 2)
+                        Text(countdown)
+                            .font(VAUType.code)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
+                            .animation(reduceMotion ? nil : VAUAnimation.smooth, value: countdown)
+                    }
+                    .foregroundStyle(palette.accentBlue)
+
+                    Text(exam.courseSectionName)
+                        .vauTextStyle(.title)
+                        .foregroundStyle(palette.primaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(VAUType.subheadline)
+                            .foregroundStyle(palette.secondaryInk)
+                    }
+
+                    if let progress {
+                        ProgressView(value: progress)
+                            .tint(palette.accentBlue)
+                            .accessibilityLabel(Text(label))
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 18)
+                .padding(.top, 18)
+                .padding(.bottom, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.obsidianPressable)
+
+            Divider()
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    timeBlock(exam).fixedSize()
+                    Spacer(minLength: 4)
+                    actions(exam).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    timeBlock(exam)
+                    actions(exam)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 6)
+            .padding(.bottom, 14)
+        }
+        .background(palette.surface, in: .rect(cornerRadius: 22))
+    }
+
+    private func timeBlock(_ exam: ExamRegistrationItem) -> some View {
+        let range = ExamPortalPresentation.timeRange(start: exam.examStartTime, end: exam.examEndTime)
+        let weekday = exam.examDate
+            .flatMap { ExamSlotConflictChecker.vietnameseWeekday(isoDate: $0) }
+            .map { CourseScheduleConflict.dayLabel($0, language: language) }
+        let date = exam.examDate.map { ExamPortalPresentation.formatDate($0) }
+        return VStack(alignment: .leading, spacing: 3) {
+            if !range.isEmpty {
+                Text(range)
+                    .font(VAUType.codeLarge)
+                    .foregroundStyle(palette.primaryInk)
+            }
+            Text([weekday, date].compactMap { $0 }.joined(separator: ", "))
+                .font(VAUType.footnote)
+                .foregroundStyle(palette.secondaryInk)
+        }
+    }
+
+    private func actions(_ exam: ExamRegistrationItem) -> some View {
         let room = RoomCodeNormalizer.displayCode(for: exam.roomName) ?? exam.roomName
         let seat = exam.computerName.flatMap { $0.isEmpty ? nil : $0 }
-        let session = ExamPortalPresentation.sessionTypeLabel(exam.examSessionType, sitting: exam.sittingNumber, language: language)
-        let startText = String((exam.examStartTime ?? "").prefix(5))
-        let endText = String((exam.examEndTime ?? "").prefix(5))
-        let ink = Color.white
-        let muted = Color.white.opacity(0.62)
-
-        return VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center) {
-                    Text(isVI ? "CA THI KẾ TIẾP" : "NEXT EXAM")
-                        .font(.caption2.weight(.bold))
-                        .tracking(1.4)
-                        .foregroundStyle(muted)
-                    Spacer(minLength: 8)
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        Text(ExamClock.countdown(to: start, end: end, now: context.date, language: language))
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(ink)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(.white.opacity(0.14), in: Capsule())
-                            .contentTransition(.numericText(countsDown: true))
-                    }
+        return HStack(spacing: 12) {
+            if let seat {
+                Text(isVI ? "Máy \(seat)" : "Seat \(seat)")
+                    .font(VAUType.code)
+                    .foregroundStyle(palette.accentCopper)
+            }
+            if let room, !room.isEmpty {
+                Button {
+                    onFocusRoom?(room)
+                } label: {
+                    Label(room, systemImage: "mappin")
+                        .font(VAUType.codeLarge)
+                        .foregroundStyle(palette.canvas)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 44)
+                        .background(palette.primaryInk, in: .rect(cornerRadius: 10))
                 }
-
-                Text(exam.courseSectionName)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(ink)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                HStack(alignment: .lastTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(startText.isEmpty ? "--:--" : startText)
-                            .font(.system(size: 42, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(ink)
-                        Text(
-                            [
-                                "\(parts.weekday) \(parts.day)/\(parts.month)",
-                                endText.isEmpty ? nil : (isVI ? "đến \(endText)" : "until \(endText)"),
-                            ]
-                            .compactMap { $0 }
-                            .joined(separator: " · ")
-                        )
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(muted)
-                    }
-                    Spacer(minLength: 8)
-                    if let room, !room.isEmpty {
-                        Button {
-                            onFocusRoom?(room)
-                        } label: {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                HStack(spacing: 3) {
-                                    Text(isVI ? "PHÒNG" : "ROOM")
-                                    Image(systemName: "arrow.up.right")
-                                }
-                                .font(.caption2.weight(.bold))
-                                .tracking(1)
-                                .foregroundStyle(muted)
-                                Text(room)
-                                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .foregroundStyle(ink)
-                            }
-                        }
-                        .buttonStyle(.obsidianPressable)
-                        .disabled(onFocusRoom == nil || room.localizedCaseInsensitiveContains("online"))
-                        .accessibilityLabel(isVI ? "Chỉ đường đến phòng \(room)" : "Directions to room \(room)")
-                    }
-                }
-            }
-            .padding(20)
-
-            ExamPerforation(color: palette.canvas)
-                .frame(height: 16)
-
-            HStack(alignment: .top, spacing: 0) {
-                stubField(isVI ? "MÁY" : "SEAT", seat ?? "—", accent: seat != nil)
-                stubField(isVI ? "LOẠI" : "TYPE", session ?? "—")
-                stubField(isVI ? "HÌNH THỨC" : "FORMAT", shortFormat(exam) ?? "—")
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 6)
-            .padding(.bottom, 18)
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [PassPrint.blue.opacity(0.92), PassPrint.blue, PassPrint.navy],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .accessibilityElement(children: .contain)
-    }
-
-    private func stubField(_ label: String, _ value: String, accent: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.caption2.weight(.bold))
-                .tracking(1)
-                .foregroundStyle(.white.opacity(0.55))
-            Text(value)
-                .font(.footnote.weight(.semibold).monospacedDigit())
-                .foregroundStyle(accent ? PassPrint.signal : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func shortFormat(_ exam: ExamRegistrationItem) -> String? {
-        switch exam.examFormat?.uppercased() {
-        case "MCQ_ONLINE": return isVI ? "Trắc nghiệm máy" : "Online MCQ"
-        case "ESSAY", "WRITTEN": return isVI ? "Tự luận" : "Written"
-        case "ORAL": return isVI ? "Vấn đáp" : "Oral"
-        case "PRACTICE", "PRACTICAL": return isVI ? "Thực hành" : "Practical"
-        default:
-            return exam.examFormatTitle ?? exam.examFormat
-        }
-    }
-}
-
-/// Dashed tear line with half-moon notches cut out of both edges.
-struct ExamPerforation: View {
-    let color: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let y = size.height / 2
-            var line = Path()
-            line.move(to: CGPoint(x: 14, y: y))
-            line.addLine(to: CGPoint(x: size.width - 14, y: y))
-            context.stroke(line, with: .color(.white.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
-            for x in [CGFloat(0), size.width] {
-                context.fill(Path(ellipseIn: CGRect(x: x - 9, y: y - 9, width: 18, height: 18)), with: .color(color))
+                .disabled(onFocusRoom == nil)
+                .accessibilityHint(isVI ? "Chỉ đường đến phòng thi" : "Directions to the exam room")
             }
         }
-        .accessibilityHidden(true)
+        .buttonStyle(.obsidianPressable)
+    }
+
+    private var emptyCard: some View {
+        HStack(spacing: 14) {
+            VAUIcon("calendar", role: .row)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(isVI ? "Chưa có ca thi sắp tới" : "No upcoming exams")
+                    .font(VAUType.headline)
+                    .foregroundStyle(palette.primaryInk)
+                Text(isVI ? "Ca thi đã đăng ký sẽ hiện ở đây" : "Booked exams appear here")
+                    .font(VAUType.subheadline)
+                    .foregroundStyle(palette.secondaryInk)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .background(palette.surface, in: .rect(cornerRadius: 22))
+    }
+
+    private func countdownText(start: Date, end: Date?, now: Date, ongoing: Bool) -> String {
+        if ongoing, let end {
+            return LiveClassCountdownCard.formattedCountdown(
+                remainingSeconds: end.timeIntervalSince(now),
+                isOngoing: true,
+                language: language
+            )
+        }
+        let seconds = start.timeIntervalSince(now)
+        if seconds < 86_400 {
+            return LiveClassCountdownCard.formattedCountdown(
+                remainingSeconds: max(60, seconds),
+                isOngoing: false,
+                language: language
+            )
+        }
+        let hours = Int(seconds / 3600)
+        let days = hours / 24
+        let rest = hours % 24
+        if rest == 0 || days >= 3 {
+            return isVI ? "\(days) ngày" : "\(days)d"
+        }
+        return isVI ? "\(days) ngày \(rest)h" : "\(days)d \(rest)h"
     }
 }
 
@@ -520,49 +529,7 @@ struct ExamDayStamp: View {
     }
 }
 
-// MARK: - Scores
-
-struct ExamScoreDial: View {
-    @Environment(\.vauPalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    let score: Double?
-    let letter: String?
-    var size: CGFloat = 56
-
-    @State private var drawn = false
-
-    var body: some View {
-        let value = score ?? 0
-        let tint: Color = score == nil ? palette.tertiaryInk : (value >= 5 ? palette.success : palette.danger)
-        ZStack {
-            Circle()
-                .stroke(palette.elevatedSurface, lineWidth: 4)
-            Circle()
-                .trim(from: 0, to: drawn ? min(max(value / 10, 0), 1) : 0)
-                .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: 0) {
-                Text(score.map { String(format: "%.1f", $0) } ?? "—")
-                    .font(.system(size: size * 0.32, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(palette.primaryInk)
-                if let letter, !letter.isEmpty {
-                    Text(letter)
-                        .font(.system(size: size * 0.18, weight: .bold))
-                        .foregroundStyle(tint)
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .onAppear {
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.8).delay(0.1)) { drawn = true }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(score.map { String(format: "%.1f", $0) } ?? "—")
-    }
-}
-
-// MARK: - Grouping & score rail
+// MARK: - Grouping
 
 struct ExamDayGroup: Identifiable {
     let date: String
@@ -578,52 +545,5 @@ struct ExamDayGroup: Identifiable {
             map[day, default: []].append(exam)
         }
         return order.map { ExamDayGroup(date: $0, exams: map[$0] ?? []) }
-    }
-}
-
-/// Every score as a dot on a 0–10 line, with the 5.0 pass mark drawn in.
-struct ExamScoreRail: View {
-    @Environment(\.vauPalette) private var palette
-
-    let scores: [Double]
-
-    var body: some View {
-        VStack(spacing: 4) {
-            GeometryReader { geo in
-                let w = geo.size.width
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(palette.elevatedSurface)
-                        .frame(height: 6)
-                    Capsule()
-                        .fill(palette.danger.opacity(0.18))
-                        .frame(width: w * 0.5, height: 6)
-                    Rectangle()
-                        .fill(palette.secondaryInk.opacity(0.5))
-                        .frame(width: 1, height: 14)
-                        .offset(x: w * 0.5)
-                    ForEach(Array(scores.enumerated()), id: \.offset) { _, score in
-                        Circle()
-                            .fill(score >= 5 ? palette.success : palette.danger)
-                            .overlay(Circle().stroke(palette.surface, lineWidth: 1.5))
-                            .frame(width: 10, height: 10)
-                            .offset(x: w * min(max(score / 10, 0), 1) - 5)
-                    }
-                }
-                .frame(height: 14)
-            }
-            .frame(height: 14)
-
-            HStack {
-                Text("0")
-                Spacer()
-                Text("5")
-                Spacer()
-                Text("10")
-            }
-            .font(.system(size: 9, weight: .medium).monospacedDigit())
-            .foregroundStyle(palette.tertiaryInk)
-        }
-        .accessibilityHidden(true)
     }
 }
