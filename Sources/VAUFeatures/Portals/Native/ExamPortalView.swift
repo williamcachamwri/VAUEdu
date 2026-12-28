@@ -266,14 +266,24 @@ final class ExamPortalStore {
 
         if let preferencesStore, let accountKey, !accountKey.isEmpty {
             let previous = await preferencesStore.loadKnownExamOpenPeriodIDs(forAccount: accountKey)
-            let (alerts, updated) = data.detectNewOpenExamRegistrationAlerts(
+            let (openAlerts, updated) = data.detectNewOpenExamRegistrationAlerts(
                 previousKnownIDs: previous,
                 enabled: enabled,
                 now: now
             )
             await preferencesStore.saveKnownExamOpenPeriodIDs(updated, forAccount: accountKey)
-            if !alerts.isEmpty {
-                try? await platformBridge.postImmediateExamPortalNotifications(alerts)
+
+            let previousStatuses = await preferencesStore.loadKnownExamStatuses(forAccount: accountKey)
+            let (statusAlerts, updatedStatuses) = data.detectExamStatusChangeAlerts(
+                previousStatuses: previousStatuses,
+                enabled: enabled,
+                now: now
+            )
+            await preferencesStore.saveKnownExamStatuses(updatedStatuses, forAccount: accountKey)
+
+            let combined = openAlerts + statusAlerts
+            if !combined.isEmpty {
+                try? await platformBridge.postImmediateExamPortalNotifications(combined)
             }
         }
     }
@@ -306,8 +316,8 @@ final class ExamPortalStore {
         examDate: String,
         startTime: String,
         endTime: String
-    ) async throws {
-        try await endpoints.createExamRegistration(
+    ) async throws -> ExamRegistrationReceipt {
+        let receipt = try await endpoints.createExamRegistration(
             courseSectionID: courseSectionID,
             examPeriodID: examPeriodID,
             examSkillCode: examSkillCode,
@@ -317,6 +327,7 @@ final class ExamPortalStore {
             endTime: endTime
         )
         await load(force: true)
+        return receipt
     }
 
     func submitReview(examReviewPeriodID: String, examResultID: String, reason: String) async throws {
@@ -477,8 +488,12 @@ public struct ExamPortalView: View {
                 course: course,
                 store: store,
                 language: language,
-                onBooked: {
-                    toasts.show(language == .en ? "Exam slot registered!" : "Đăng ký ca thi thành công!")
+                onBooked: { receipt in
+                    toasts.show(ExamPortalPresentation.bookingToastMessage(for: receipt, language: language))
+                },
+                onOpenSchedule: {
+                    hapticTick += 1
+                    store.selectedTab = .schedule
                 }
             )
         }
@@ -487,8 +502,8 @@ public struct ExamPortalView: View {
                 period: period,
                 store: store,
                 language: language,
-                onBooked: {
-                    toasts.show(language == .en ? "Exam slot registered!" : "Đăng ký ca thi thành công!")
+                onBooked: { receipt in
+                    toasts.show(ExamPortalPresentation.bookingToastMessage(for: receipt, language: language))
                 }
             )
         }
@@ -974,6 +989,7 @@ public struct ExamPortalView: View {
         } else if !groups.isEmpty {
             let isVI = language != .en
             let needsAction = groups.filter { courseStage($0) == .needsBooking }
+            let pending = groups.filter { courseStage($0) == .pendingApproval }
             let booked = groups.filter { courseStage($0) == .booked }
             let closed = groups.filter { courseStage($0) == .closed }
 
@@ -985,30 +1001,39 @@ public struct ExamPortalView: View {
                     entranceOffset: 0
                 )
                 courseSection(
-                    title: isVI ? "Đã chốt ca" : "Booked",
+                    title: isVI ? "Chờ duyệt" : "Pending approval",
+                    tint: palette.warning,
+                    courses: pending,
+                    entranceOffset: 1
+                )
+                courseSection(
+                    title: isVI ? "Đã chốt ca" : "Approved",
                     tint: palette.accentBlue,
                     courses: booked,
-                    entranceOffset: 1
+                    entranceOffset: 2
                 )
                 courseSection(
                     title: isVI ? "Đã đóng đăng ký" : "Closed",
                     tint: palette.tertiaryInk,
                     courses: closed,
-                    entranceOffset: 2
+                    entranceOffset: 3
                 )
             }
         }
     }
 
-    private enum CourseStage { case needsBooking, booked, closed }
+    private enum CourseStage { case needsBooking, pendingApproval, booked, closed }
 
     private func courseStage(_ course: ExamCoursePeriodGroup) -> CourseStage {
         let periods = store.periods(for: course.courseSectionID)
-        if periods.contains(where: { $0.canBookSlotNow && !$0.isRegistered })
+        if periods.contains(where: \.canBookSlotNow)
             || (periods.isEmpty && course.hasOpenRegistration) {
             return .needsBooking
         }
-        if periods.contains(where: \.isRegistered) || periods.contains(where: \.canBookSlotNow) {
+        if periods.contains(where: \.isPendingApproval) {
+            return .pendingApproval
+        }
+        if periods.contains(where: \.hasActiveRegistration) {
             return .booked
         }
         return .closed
@@ -1048,9 +1073,17 @@ public struct ExamPortalView: View {
         let periods = store.periods(for: course.courseSectionID)
             .sorted { ($0.startDate ?? "") < ($1.startDate ?? "") }
         let stage = courseStage(course)
+        let hasExplicitApproval = periods.contains { $0.approvalStatus == .approved || $0.approvalStatus == .completed }
         let status: (String, Color) = switch stage {
         case .needsBooking: (isVI ? "Chọn ca" : "Pick slot", palette.success)
-        case .booked: (isVI ? "Đã chốt" : "Booked", palette.accentBlue)
+        case .pendingApproval: (isVI ? "Chờ duyệt" : "Pending", palette.warning)
+        case .booked:
+            (
+                hasExplicitApproval
+                    ? (isVI ? "Đã duyệt" : "Approved")
+                    : (isVI ? "Đã chốt" : "Booked"),
+                palette.accentBlue
+            )
         case .closed: (isVI ? "Đã đóng" : "Closed", palette.tertiaryInk)
         }
 
@@ -1176,6 +1209,17 @@ public struct ExamPortalView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(palette.secondaryInk)
                     .lineLimit(1)
+                    if period.canRebookAfterRejectionOrCancellation {
+                        let rejected = period.approvalStatus == .rejected
+                        Text(
+                            rejected
+                                ? (isVI ? "Đơn trước bị từ chối · Chạm để đăng ký lại" : "Previous slot rejected · Tap to re-book")
+                                : (isVI ? "Ca trước đã hủy · Chạm để đăng ký lại" : "Previous slot cancelled · Tap to re-book")
+                        )
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(rejected ? palette.danger : palette.warning)
+                        .lineLimit(1)
+                    }
                 }
 
                 VAUIcon.disclosure
@@ -1569,7 +1613,8 @@ private struct ExamCoursePeriodsSheet: View {
     let course: ExamCoursePeriodGroup
     let store: ExamPortalStore
     let language: AppLanguage
-    let onBooked: () -> Void
+    let onBooked: (ExamRegistrationReceipt) -> Void
+    let onOpenSchedule: () -> Void
 
     @State private var periods: [ExamAvailablePeriodItem] = []
     @State private var isLoading = true
@@ -1637,8 +1682,8 @@ private struct ExamCoursePeriodsSheet: View {
                     period: period,
                     store: store,
                     language: language,
-                    onBooked: {
-                        onBooked()
+                    onBooked: { receipt in
+                        onBooked(receipt)
                         Task { await reload() }
                     }
                 )
@@ -1650,19 +1695,39 @@ private struct ExamCoursePeriodsSheet: View {
 
     private func periodCard(_ period: ExamAvailablePeriodItem) -> some View {
         let isVI = language != .en
-        let booked = period.isRegistered && !period.canBookSlotNow
-        let stateText = booked
-            ? (isVI ? "Đã đăng ký" : "Booked")
-            : (period.canBookSlotNow ? (isVI ? "Đang mở" : "Open") : (isVI ? "Đã đóng" : "Closed"))
-        let stateTint: Color = booked ? palette.accentBlue : (period.canBookSlotNow ? palette.success : palette.tertiaryInk)
+        let activeBooked = period.hasActiveRegistration
+        let isPending = period.isPendingApproval
+        let statusVisual: (text: String, tint: Color) = {
+            if let approval = period.approvalStatus {
+                switch approval {
+                case .pending:
+                    return (isVI ? "Chờ duyệt" : "Pending approval", palette.warning)
+                case .approved:
+                    return (isVI ? "Đã duyệt" : "Approved", palette.accentBlue)
+                case .completed:
+                    return (isVI ? "Đã hoàn thành" : "Completed", palette.success)
+                case .rejected:
+                    return (isVI ? "Từ chối" : "Rejected", palette.danger)
+                case .cancelled:
+                    return (isVI ? "Đã hủy" : "Cancelled", palette.warning)
+                }
+            }
+            if activeBooked {
+                return (isVI ? "Đã đăng ký" : "Booked", palette.accentBlue)
+            }
+            if period.canBookSlotNow {
+                return (isVI ? "Đang mở" : "Open", palette.success)
+            }
+            return (isVI ? "Đã đóng" : "Closed", palette.tertiaryInk)
+        }()
         let session = ExamPortalPresentation.sessionTypeLabel(period.sessionType, sitting: period.sittingNumber, language: language)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Circle().fill(stateTint).frame(width: 7, height: 7)
-                Text(stateText)
+                Circle().fill(statusVisual.tint).frame(width: 7, height: 7)
+                Text(statusVisual.text)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(stateTint)
+                    .foregroundStyle(statusVisual.tint)
                 if let session {
                     Text("· \(session)")
                         .font(.caption)
@@ -1698,15 +1763,61 @@ private struct ExamCoursePeriodsSheet: View {
                 }
             }
 
-            if booked {
+            if activeBooked {
                 bookedStub(period)
+                if isPending {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "clock")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.warning)
+                            .padding(.top, 1)
+                        Text(
+                            isVI
+                                ? "Lịch thi chính thức sẽ có sau khung thời gian đăng ký thi từ 1–3 ngày."
+                                : "Official exam schedule & room assignment will be published 1–3 days after registration closes."
+                        )
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 2)
+                } else {
+                    Button {
+                        dismiss()
+                        onOpenSchedule()
+                    } label: {
+                        HStack {
+                            Text(isVI ? "Xem trên Lịch thi" : "View in Exam Schedule")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Image(systemName: "arrow.right")
+                                .font(.footnote.weight(.bold))
+                        }
+                        .foregroundStyle(palette.accentBlue)
+                        .padding(.horizontal, 14)
+                        .frame(height: 42)
+                        .background(palette.subtleBlueFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.obsidianPressable)
+                    .padding(.top, 2)
+                }
             } else if period.canBookSlotNow {
+                if let note = period.bookedNote, !note.isEmpty {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(period.approvalStatus == .rejected ? palette.danger : palette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button {
                     bookingPeriod = period
                 } label: {
                     HStack {
-                        Text(isVI ? "Chọn ngày & ca thi" : "Pick a date & slot")
-                            .font(.subheadline.weight(.semibold))
+                        Text(
+                            period.canRebookAfterRejectionOrCancellation
+                                ? (isVI ? "Đăng ký lại ca thi" : "Re-register exam slot")
+                                : (isVI ? "Chọn ngày & ca thi" : "Pick a date & slot")
+                        )
+                        .font(.subheadline.weight(.semibold))
                         Spacer()
                         if let end = period.registrationEndDate {
                             Text(ExamPortalPresentation.deadlineText(end, language: language))
@@ -1723,10 +1834,10 @@ private struct ExamCoursePeriodsSheet: View {
                 }
                 .buttonStyle(.obsidianPressable)
                 .padding(.top, 2)
-            } else if let reason = period.canRegisterReason ?? period.canExamReason, !reason.isEmpty {
+            } else if let reason = period.bookedNote ?? period.canRegisterReason ?? period.canExamReason, !reason.isEmpty {
                 Text(reason)
                     .font(.footnote)
-                    .foregroundStyle(palette.secondaryInk)
+                    .foregroundStyle(period.approvalStatus == .rejected ? palette.danger : palette.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1788,6 +1899,11 @@ private struct ExamCoursePeriodsSheet: View {
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(palette.accentCopper)
                     }
+                    if (room == nil || room?.isEmpty == true), seat == nil, period.isPendingApproval {
+                        Text(isVI ? "Chờ xếp phòng & số máy" : "Room & seat pending")
+                            .font(.caption)
+                            .foregroundStyle(palette.secondaryInk)
+                    }
                 }
                 if let note = period.bookedNote, !note.isEmpty {
                     Text(note)
@@ -1844,7 +1960,7 @@ private struct ExamSlotBookingSheet: View {
     let period: ExamAvailablePeriodItem
     let store: ExamPortalStore
     let language: AppLanguage
-    let onBooked: () -> Void
+    let onBooked: (ExamRegistrationReceipt) -> Void
 
     @State private var dateGroups: [ExamAvailableDateGroup] = []
     @State private var selectedDate: String?
@@ -2593,7 +2709,7 @@ private struct ExamSlotBookingSheet: View {
         bookingError = nil
         defer { isBooking = false }
         do {
-            try await store.registerSlot(
+            let receipt = try await store.registerSlot(
                 courseSectionID: period.courseSectionID,
                 examPeriodID: period.examPeriodID,
                 examSkillCode: period.examSkillCode,
@@ -2602,7 +2718,7 @@ private struct ExamSlotBookingSheet: View {
                 startTime: slot.startTime,
                 endTime: slot.endTime
             )
-            onBooked()
+            onBooked(receipt)
             dismiss()
         } catch {
             bookingError = error.localizedDescription
@@ -2889,5 +3005,53 @@ enum ExamPortalPresentation {
         let e = end.map { String($0.prefix(5)) } ?? ""
         if !s.isEmpty && !e.isEmpty { return "\(s) – \(e)" }
         return s.isEmpty ? e : s
+    }
+
+    static func bookingToastMessage(for receipt: ExamRegistrationReceipt, language: AppLanguage) -> String {
+        let isVI = language != .en
+        switch receipt.status {
+        case .pending:
+            return isVI
+                ? "Đã gửi đăng ký (Chờ duyệt) · Lịch thi sẽ có sau 1–3 ngày"
+                : "Registered (Pending approval) · Schedule posts in 1–3 days"
+        case .approved:
+            return isVI
+                ? "Đăng ký ca thi thành công · Đã duyệt"
+                : "Exam slot registered · Approved"
+        default:
+            return isVI ? "Đăng ký ca thi thành công!" : "Exam slot registered!"
+        }
+    }
+
+    static func eligibilityBadge(
+        for exam: ExamRegistrationItem,
+        language: AppLanguage,
+        palette: VAUColorTokens
+    ) -> (label: String, detail: String?, color: Color)? {
+        guard !exam.isCompletedSession else { return nil }
+        let isVI = language != .en
+        if exam.registrationApprovalStatus == .pending {
+            return (
+                isVI ? "Chờ duyệt" : "Pending",
+                isVI ? "Ca thi đang chờ phòng khảo thí duyệt" : "Waiting for exam office approval",
+                palette.warning
+            )
+        }
+        switch exam.eligibilityState {
+        case .notApplicable:
+            return nil
+        case .pendingReview:
+            return (
+                isVI ? "Chờ xét ĐK" : "Pending review",
+                isVI ? "Đang chờ xét điều kiện dự thi" : "Awaiting exam eligibility review",
+                palette.warning
+            )
+        case .approved:
+            return (isVI ? "Đã duyệt" : "Approved", nil, palette.accentBlue)
+        case let .unpaidTuition(reason):
+            return (isVI ? "Chưa đóng học phí" : "Tuition unpaid", reason, palette.danger)
+        case let .banned(reason):
+            return (isVI ? "Cấm thi" : "Banned", reason, palette.danger)
+        }
     }
 }

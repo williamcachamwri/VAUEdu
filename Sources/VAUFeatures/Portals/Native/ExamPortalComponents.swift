@@ -127,6 +127,22 @@ struct ExamNextCard: View {
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+        let statusNotice: (icon: String, text: String, color: Color)? = {
+            guard let badge = ExamPortalPresentation.eligibilityBadge(for: exam, language: language, palette: palette) else {
+                return nil
+            }
+            if exam.registrationApprovalStatus == .pending {
+                return ("clock", badge.detail ?? badge.label, badge.color)
+            }
+            switch exam.eligibilityState {
+            case .pendingReview:
+                return ("clock", badge.detail ?? badge.label, badge.color)
+            case .unpaidTuition, .banned:
+                return ("exclamationmark.triangle", badge.label, badge.color)
+            case .approved, .notApplicable:
+                return nil
+            }
+        }()
 
         return VStack(spacing: 0) {
             Button(action: onOpenSchedule) {
@@ -155,6 +171,17 @@ struct ExamNextCard: View {
                         Text(detail)
                             .font(VAUType.subheadline)
                             .foregroundStyle(palette.secondaryInk)
+                    }
+
+                    if let statusNotice {
+                        HStack(spacing: 6) {
+                            Image(systemName: statusNotice.icon)
+                                .font(.caption.weight(.semibold))
+                            Text(statusNotice.text)
+                                .font(VAUType.footnoteMedium)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(statusNotice.color)
                     }
 
                     if let progress {
@@ -376,6 +403,7 @@ struct ExamTicketRow: View {
         let room = RoomCodeNormalizer.displayCode(for: exam.roomName) ?? exam.roomName
         let seat = exam.computerName.flatMap { $0.isEmpty ? nil : $0 }
         let duration = ExamClock.durationMinutes(for: exam)
+        let statusBadge = ExamPortalPresentation.eligibilityBadge(for: exam, language: language, palette: palette)
 
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 1) {
@@ -409,10 +437,11 @@ struct ExamTicketRow: View {
                             .foregroundStyle(tone)
                     }
                     Spacer(minLength: 4)
-                    if !exam.canExam && !exam.isCompletedSession {
-                        Text(isVI ? "Chưa đủ ĐK" : "Not eligible")
+                    if let statusBadge {
+                        Text(statusBadge.label)
                             .font(.caption2.weight(.bold))
-                            .foregroundStyle(palette.danger)
+                            .foregroundStyle(statusBadge.color)
+                            .lineLimit(1)
                     }
                 }
 
@@ -459,10 +488,10 @@ struct ExamTicketRow: View {
                         .foregroundStyle(palette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !exam.canExam, let reason = exam.canExamReason, !reason.isEmpty {
-                    Text(reason)
+                if let detail = statusBadge?.detail, !detail.isEmpty {
+                    Text(detail)
                         .font(.caption2)
-                        .foregroundStyle(palette.danger)
+                        .foregroundStyle(statusBadge?.color ?? palette.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -577,8 +606,8 @@ struct ExamMonthGroup: Identifiable {
 
 // MARK: - Sitting legs
 
-/// One exam sitting of a course: booked legs carry their date, open legs their
-/// deadline, closed legs step back.
+/// One exam sitting of a course: pending legs carry their approval cue, booked legs
+/// carry their date, rebook/open legs surface action, closed legs step back.
 struct ExamSittingLeg: View {
     @Environment(\.vauPalette) private var palette
 
@@ -587,11 +616,27 @@ struct ExamSittingLeg: View {
 
     private var isVI: Bool { language != .en }
 
-    private enum State { case booked, open, scheduled, closed }
+    private enum State {
+        case pending
+        case booked
+        case rebookRejected
+        case rebookCancelled
+        case open
+        case rejected
+        case cancelled
+        case scheduled
+        case closed
+    }
 
     private var state: State {
-        if period.isRegistered { return .booked }
+        if period.isPendingApproval { return .pending }
+        if period.hasActiveRegistration { return .booked }
+        if period.canRebookAfterRejectionOrCancellation {
+            return period.approvalStatus == .rejected ? .rebookRejected : .rebookCancelled
+        }
         if period.canBookSlotNow { return .open }
+        if period.approvalStatus == .rejected { return .rejected }
+        if period.approvalStatus == .cancelled { return .cancelled }
         if let start = period.registrationStartDate, start > Date() { return .scheduled }
         return .closed
     }
@@ -605,16 +650,37 @@ struct ExamSittingLeg: View {
         return base
     }
 
+    private var statusTag: String? {
+        switch state {
+        case .pending: isVI ? "Chờ duyệt" : "Pending"
+        case .rebookRejected: isVI ? "Từ chối" : "Rejected"
+        case .rebookCancelled: isVI ? "Đã hủy" : "Cancelled"
+        default: nil
+        }
+    }
+
+    private var bookedTimeText: String? {
+        guard let date = period.bookedDate else { return nil }
+        let day = String(ExamPortalPresentation.formatDate(date).prefix(5))
+        let time = period.bookedStartTime.map { " " + String($0.prefix(5)) } ?? ""
+        return day + time
+    }
+
     private var value: String {
         switch state {
+        case .pending:
+            return bookedTimeText ?? (isVI ? "Chờ duyệt" : "Pending")
         case .booked:
-            guard let date = period.bookedDate else { return isVI ? "Đã đăng ký" : "Booked" }
-            let day = String(ExamPortalPresentation.formatDate(date).prefix(5))
-            let time = period.bookedStartTime.map { " " + String($0.prefix(5)) } ?? ""
-            return day + time
+            return bookedTimeText ?? (isVI ? "Đã duyệt" : "Approved")
+        case .rebookRejected, .rebookCancelled:
+            return isVI ? "Đăng ký lại" : "Re-book"
         case .open:
             return period.registrationEndDate.map { ExamPortalPresentation.deadlineText($0, language: language) }
                 ?? (isVI ? "Đang mở" : "Open")
+        case .rejected:
+            return isVI ? "Từ chối" : "Rejected"
+        case .cancelled:
+            return isVI ? "Đã hủy" : "Cancelled"
         case .scheduled:
             return period.registrationStartDate.map {
                 (isVI ? "Mở " : "Opens ") + ExamPortalPresentation.formatShortDateTime($0)
@@ -626,15 +692,26 @@ struct ExamSittingLeg: View {
 
     var body: some View {
         let tint: Color = switch state {
+        case .pending, .rebookCancelled, .cancelled: palette.warning
         case .booked: palette.accentBlue
+        case .rebookRejected, .rejected: palette.danger
         case .open: palette.success
         case .scheduled: palette.secondaryInk
         case .closed: palette.tertiaryInk
         }
         let fill: Color = switch state {
+        case .pending, .rebookCancelled: palette.subtleWarningFill
         case .booked: palette.subtleBlueFill
+        case .rebookRejected: palette.subtleDangerFill
         case .open: palette.subtleSuccessFill
-        case .scheduled, .closed: palette.elevatedSurface
+        case .rejected, .cancelled, .scheduled, .closed: palette.elevatedSurface
+        }
+        let borderColor: Color? = switch state {
+        case .open: palette.success.opacity(0.45)
+        case .pending: palette.warning.opacity(0.45)
+        case .rebookRejected: palette.danger.opacity(0.45)
+        case .rebookCancelled: palette.warning.opacity(0.45)
+        default: nil
         }
 
         VStack(alignment: .leading, spacing: 3) {
@@ -644,6 +721,17 @@ struct ExamSittingLeg: View {
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(tint)
                     .lineLimit(1)
+                Spacer(minLength: 2)
+                if let statusTag {
+                    Text(statusTag)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                } else if state == .booked, period.approvalStatus == .approved || period.approvalStatus == .completed {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(tint)
+                }
             }
             Text(value)
                 .font(VAUType.code)
@@ -656,9 +744,9 @@ struct ExamSittingLeg: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(fill, in: .rect(cornerRadius: 12))
         .overlay {
-            if state == .open {
+            if let borderColor {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(palette.success.opacity(0.45), lineWidth: 1)
+                    .strokeBorder(borderColor, lineWidth: 1)
             }
         }
         .accessibilityElement(children: .combine)
