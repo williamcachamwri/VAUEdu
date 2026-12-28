@@ -353,6 +353,9 @@ public struct ExamPortalView: View {
     @State private var showsSEBInfoSheet = false
     @State private var toasts = ToastQueue()
     @State private var hapticTick = 0
+    @State private var showsSearch = false
+    @State private var showsCompleted = false
+    @FocusState private var searchFocused: Bool
 
     public init(
         environment: AppEnvironment,
@@ -408,41 +411,20 @@ public struct ExamPortalView: View {
                         route: .webPortal(.examPortal)
                     )
 
-                    MetricStrip(
-                        items: [
-                            MetricTileItem(
-                                id: "exam-sched",
-                                label: language == .en ? "Exams" : "Lịch thi",
-                                value: "\(store.overview.registrations.count)",
-                                tone: .blue
-                            ),
-                            MetricTileItem(
-                                id: "exam-open",
-                                label: language == .en ? "Open Reg." : "Đang mở ĐK",
-                                value: "\(store.openRegistrationCount)",
-                                tone: .copper
-                            ),
-                            MetricTileItem(
-                                id: "exam-scores",
-                                label: language == .en ? "Scores" : "Điểm thi",
-                                value: "\(store.overview.reviewableResults.count)",
-                                tone: .success
-                            ),
-                            MetricTileItem(
-                                id: "exam-reviews",
-                                label: language == .en ? "Reviews" : "Phúc khảo",
-                                value: "\(store.overview.reviewRequests.count)",
-                                tone: .neutral
-                            ),
-                        ],
-                        style: .dividedCard,
-                        compact: true
+                    ExamNextFlightCard(
+                        exam: ExamClock.nextExam(in: store.overview.registrations),
+                        language: language,
+                        onFocusRoom: onFocusRoom
                     )
                     .vauEntrance(visible: hasAppeared, index: 0)
 
-                    FlightSelector(ExamPortalTab.allCases, value: $store.selectedTab) { tab in
-                        tab.title(language: language)
-                    }
+                    ExamPortalTabBar(
+                        tab: $store.selectedTab,
+                        upcomingCount: store.overview.registrations.filter { !$0.isCompletedSession }.count,
+                        openCount: store.openRegistrationCount,
+                        scoreCount: store.overview.reviewableResults.count,
+                        language: language
+                    )
                     .onChange(of: store.selectedTab) { _, _ in
                         hapticTick += 1
                     }
@@ -570,10 +552,7 @@ public struct ExamPortalView: View {
                 Task { await store.load(force: true) }
             }
         case .loaded:
-            if !store.overview.academicYears.isEmpty {
-                filterDropdownRow
-            }
-            inlineSearchField
+            termAndSearchRow
 
             switch store.selectedTab {
             case .schedule:
@@ -586,280 +565,299 @@ public struct ExamPortalView: View {
         }
     }
 
-    private var inlineSearchField: some View {
-        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-        return HStack(spacing: VAUSpacing.xs) {
-            VAUIcon("magnifyingglass")
-                .font(VAUType.footnote)
-                .foregroundStyle(palette.tertiaryInk)
-            TextField(
-                language == .en ? "Search subject, code, room..." : "Tìm môn thi, mã lớp, phòng, số máy...",
-                text: $store.searchQuery
-            )
-            .vauTextStyle(.callout)
-            .foregroundStyle(palette.primaryInk)
-            .autocorrectionDisabled()
-            if !store.searchQuery.isEmpty {
-                Button {
-                    store.searchQuery = ""
-                } label: {
-                    VAUIcon("xmark.circle.fill")
-                        .font(VAUType.footnote)
-                        .foregroundStyle(palette.tertiaryInk)
-                }
-                .buttonStyle(.plain)
-            }
+    private var searchPlaceholder: String {
+        let isVI = language != .en
+        switch store.selectedTab {
+        case .schedule: return isVI ? "Tìm môn, phòng, số máy…" : "Search course, room, seat…"
+        case .register: return isVI ? "Tìm học phần…" : "Search courses…"
+        case .results: return isVI ? "Tìm môn đã có điểm…" : "Search scored courses…"
         }
-        .padding(.horizontal, VAUSpacing.sm)
-        .padding(.vertical, 10)
-        .background(palette.elevatedSurface, in: shape)
-        .overlay { shape.strokeBorder(palette.hairline, lineWidth: VAURadius.hairline) }
+    }
+
+    private var termLabel: String {
+        let isVI = language != .en
+        if let semID = store.selectedSemesterID,
+           let sem = store.overview.semesters.first(where: { $0.id == semID }) {
+            if let year = sem.academicYearName, !year.isEmpty, !sem.name.contains(year) {
+                return "\(sem.name) · \(year)"
+            }
+            return sem.name
+        }
+        if let yearID = store.selectedYearID,
+           let year = store.overview.academicYears.first(where: { $0.id == yearID }) {
+            return isVI ? "Năm học \(year.name)" : year.name
+        }
+        return isVI ? "Mọi học kỳ" : "All terms"
+    }
+
+    private func selectTerm(yearID: String?, semesterID: String?) {
+        hapticTick += 1
+        store.selectedYearID = yearID
+        store.selectedSemesterID = semesterID
+        Task { await store.load(force: true) }
+    }
+
+    @ViewBuilder
+    private func menuLabel(_ text: String, checked: Bool) -> some View {
+        if checked {
+            Label(text, systemImage: "checkmark")
+        } else {
+            Text(text)
+        }
+    }
+
+    @ViewBuilder
+    private var termAndSearchRow: some View {
+        let isVI = language != .en
+        let years = store.overview.academicYears
+        let semesters = store.overview.semesters
+        let orphanSemesters = semesters.filter { sem in !years.contains { $0.id == sem.academicYearID } }
+
+        HStack(spacing: 8) {
+            if !years.isEmpty || !semesters.isEmpty {
+                Menu {
+                    Button {
+                        selectTerm(yearID: nil, semesterID: nil)
+                    } label: {
+                        menuLabel(
+                            isVI ? "Mọi học kỳ" : "All terms",
+                            checked: store.selectedYearID == nil && store.selectedSemesterID == nil
+                        )
+                    }
+                    ForEach(years) { year in
+                        Section(year.name) {
+                            Button {
+                                selectTerm(yearID: year.id, semesterID: nil)
+                            } label: {
+                                menuLabel(
+                                    isVI ? "Cả năm \(year.name)" : "Whole \(year.name)",
+                                    checked: store.selectedYearID == year.id && store.selectedSemesterID == nil
+                                )
+                            }
+                            ForEach(semesters.filter { $0.academicYearID == year.id }) { sem in
+                                Button {
+                                    selectTerm(yearID: year.id, semesterID: sem.id)
+                                } label: {
+                                    menuLabel(sem.name, checked: store.selectedSemesterID == sem.id)
+                                }
+                            }
+                        }
+                    }
+                    ForEach(orphanSemesters) { sem in
+                        Button {
+                            selectTerm(yearID: sem.academicYearID, semesterID: sem.id)
+                        } label: {
+                            menuLabel(sem.name, checked: store.selectedSemesterID == sem.id)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.accentBlue)
+                        Text(termLabel)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(palette.primaryInk)
+                            .lineLimit(1)
+                        if store.isRefreshing {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(palette.tertiaryInk)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 36)
+                    .background(palette.surface, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .accessibilityLabel(isVI ? "Chọn học kỳ: \(termLabel)" : "Term: \(termLabel)")
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                hapticTick += 1
+                withAnimation(reduceMotion ? nil : VAUAnimation.snappy) {
+                    showsSearch.toggle()
+                    if !showsSearch { store.searchQuery = "" }
+                }
+            } label: {
+                Image(systemName: showsSearch ? "xmark" : "magnifyingglass")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(store.searchQuery.isEmpty ? palette.primaryInk : palette.accentBlue)
+                    .frame(width: 36, height: 36)
+                    .background(palette.surface, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(.obsidianPressable)
+            .accessibilityLabel(showsSearch ? (isVI ? "Đóng tìm kiếm" : "Close search") : (isVI ? "Tìm kiếm" : "Search"))
+        }
+
+        if showsSearch {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.footnote)
+                    .foregroundStyle(palette.tertiaryInk)
+                TextField(searchPlaceholder, text: $store.searchQuery)
+                    .font(.subheadline)
+                    .foregroundStyle(palette.primaryInk)
+                    .autocorrectionDisabled()
+                    .focused($searchFocused)
+                    .submitLabel(.search)
+                if !store.searchQuery.isEmpty {
+                    Button {
+                        store.searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(palette.tertiaryInk)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .onAppear { searchFocused = true }
+        }
     }
 
     // MARK: - Tab 1: Exam Schedule
 
     @ViewBuilder
     private var scheduleTabContent: some View {
-        HStack(spacing: VAUSpacing.xs) {
-            ForEach(ExamScheduleStatusFilter.allCases, id: \.self) { filter in
-                let active = store.scheduleStatusFilter == filter
-                Button {
-                    hapticTick += 1
-                    withAnimation(VAUAnimation.reduced(VAUAnimation.snappy, reduceMotion: reduceMotion)) {
-                        store.scheduleStatusFilter = filter
-                    }
-                } label: {
-                    Text(filter.title(language: language))
-                        .vauTextStyle(.footnoteMedium)
-                        .foregroundStyle(active ? palette.onAccent : palette.secondaryInk)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(
-                            active ? palette.accentBlue : palette.elevatedSurface,
-                            in: Capsule()
-                        )
-                }
-                .buttonStyle(.obsidianPressable)
-            }
-            Spacer(minLength: 0)
-        }
-
+        let isVI = language != .en
         let items = store.filteredRegistrations
+        let upcoming = items
+            .filter { !$0.isCompletedSession }
+            .sorted { ($0.resolvedStartDate() ?? .distantFuture) < ($1.resolvedStartDate() ?? .distantFuture) }
+        let done = items
+            .filter(\.isCompletedSession)
+            .sorted { ($0.resolvedStartDate() ?? .distantPast) > ($1.resolvedStartDate() ?? .distantPast) }
+
         if items.isEmpty {
             VAUEmptyStateView(
                 systemImage: "calendar.badge.clock",
-                title: language == .en ? "No scheduled exams" : "Chưa có lịch thi",
-                message: language == .en
-                    ? "Your registered exam rooms and seats will appear here."
-                    : "Các ca thi, phòng thi và số máy bạn đã đăng ký trong học kỳ đã chọn sẽ hiển thị tại đây."
+                title: store.searchQuery.isEmpty
+                    ? (isVI ? "Chưa có lịch thi" : "No exams yet")
+                    : (isVI ? "Không tìm thấy ca thi" : "No matching exams"),
+                message: store.searchQuery.isEmpty
+                    ? (isVI
+                        ? "Ca thi, phòng thi và số máy của học kỳ đã chọn sẽ hiện ở đây."
+                        : "Exams, rooms and seats for the selected term appear here.")
+                    : nil
             )
         } else {
-            LazyVStack(spacing: VAUSpacing.sm) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { idx, exam in
-                    examScheduleCard(exam)
+            if upcoming.isEmpty {
+                Text(isVI ? "Không còn ca thi nào sắp diễn ra trong kỳ đã chọn." : "Nothing left to sit this term.")
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(Array(ExamDayGroup.group(upcoming).enumerated()), id: \.element.id) { idx, day in
+                        HStack(alignment: .top, spacing: 10) {
+                            ExamDayStamp(isoDate: day.date, language: language)
+                                .padding(.top, 10)
+                            VStack(spacing: 10) {
+                                ForEach(day.exams) { exam in
+                                    ExamTicketRow(exam: exam, language: language, onFocusRoom: onFocusRoom)
+                                }
+                            }
+                        }
                         .vauEntrance(visible: hasAppeared, index: min(idx, 6))
+                    }
                 }
+            }
+
+            if !done.isEmpty {
+                completedSection(done)
             }
         }
     }
 
-    private var filterDropdownRow: some View {
-        let selectedYearName = store.selectedYearID.flatMap { id in
-            store.overview.academicYears.first(where: { $0.id == id })?.name
-        }
-        let selectedSemName = store.selectedSemesterID.flatMap { id in
-            store.overview.semesters.first(where: { $0.id == id })?.name
-        }
-
-        return HStack(spacing: VAUSpacing.xs) {
-            Menu {
-                Button {
-                    hapticTick += 1
-                    store.selectedYearID = nil
-                    store.selectedSemesterID = nil
-                    Task { await store.load(force: true) }
-                } label: {
-                    if store.selectedYearID == nil {
-                        Label(language == .en ? "All years" : "Tất cả năm học", systemImage: "checkmark")
-                    } else {
-                        Text(language == .en ? "All years" : "Tất cả năm học")
-                    }
-                }
-                ForEach(store.overview.academicYears) { yr in
-                    Button {
-                        hapticTick += 1
-                        store.selectedYearID = yr.id
-                        store.selectedSemesterID = nil
-                        Task { await store.load(force: true) }
-                    } label: {
-                        if store.selectedYearID == yr.id {
-                            Label(yr.name, systemImage: "checkmark")
-                        } else {
-                            Text(yr.name)
-                        }
-                    }
-                }
+    private func completedSection(_ done: [ExamRegistrationItem]) -> some View {
+        let isVI = language != .en
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                hapticTick += 1
+                withAnimation(reduceMotion ? nil : VAUAnimation.snappy) { showsCompleted.toggle() }
             } label: {
-                dropdownCard(
-                    eyebrow: language == .en ? "Year" : "Năm học",
-                    value: selectedYearName ?? (language == .en ? "All" : "Tất cả"),
-                    systemImage: "calendar",
-                    active: store.selectedYearID != nil
-                )
-            }
-            .buttonStyle(.plain)
-
-            Menu {
-                Button {
-                    hapticTick += 1
-                    store.selectedSemesterID = nil
-                    Task { await store.load(force: true) }
-                } label: {
-                    if store.selectedSemesterID == nil {
-                        Label(language == .en ? "All semesters" : "Tất cả học kỳ", systemImage: "checkmark")
-                    } else {
-                        Text(language == .en ? "All semesters" : "Tất cả học kỳ")
-                    }
-                }
-                ForEach(store.availableSemesters) { sem in
-                    let label = sem.academicYearName.map { "\(sem.name) (\($0))" } ?? sem.name
-                    Button {
-                        hapticTick += 1
-                        store.selectedSemesterID = sem.id
-                        Task { await store.load(force: true) }
-                    } label: {
-                        if store.selectedSemesterID == sem.id {
-                            Label(label, systemImage: "checkmark")
-                        } else {
-                            Text(label)
-                        }
-                    }
-                }
-            } label: {
-                dropdownCard(
-                    eyebrow: language == .en ? "Semester" : "Học kỳ",
-                    value: selectedSemName ?? (language == .en ? "All" : "Tất cả"),
-                    systemImage: "clock",
-                    active: store.selectedSemesterID != nil
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func examScheduleCard(_ exam: ExamRegistrationItem) -> some View {
-        ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-            VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                HStack(spacing: VAUSpacing.xs) {
-                    if let sessionLabel = ExamPortalPresentation.sessionTypeLabel(
-                        exam.examSessionType,
-                        sitting: exam.sittingNumber,
-                        language: language
-                    ) {
-                        StatusPill(
-                            sessionLabel,
-                            tone: exam.examSessionType?.uppercased() == "FINAL" ? .copper : .blue,
-                            compact: true
-                        )
-                    } else if let format = exam.examFormatTitle ?? exam.examFormat, !format.isEmpty {
-                        StatusPill(format, tone: .blue, compact: true, flexible: true)
-                    }
-                    StatusPill(
-                        exam.isCompletedSession
-                            ? (language == .en ? "Done" : "Đã thi")
-                            : (exam.canExam
-                                ? (language == .en ? "Eligible" : "Đủ ĐK")
-                                : (language == .en ? "Ineligible" : "Chưa đủ ĐK")),
-                        tone: exam.isCompletedSession ? .neutral : (exam.canExam ? .success : .danger),
-                        compact: true
-                    )
-                    Spacer(minLength: 4)
-                    if let mins = exam.examDurationMinutes, mins > 0 {
-                        Text("\(mins)p")
-                            .vauTextStyle(.code)
-                            .foregroundStyle(palette.tertiaryInk)
-                    }
-                }
-
-                Text(exam.courseSectionName)
-                    .vauTextStyle(.bodyMedium)
-                    .foregroundStyle(palette.primaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-
                 HStack(spacing: 6) {
-                    if !exam.courseSectionCode.isEmpty {
-                        Text(exam.courseSectionCode)
-                            .vauTextStyle(.code)
-                            .foregroundStyle(palette.accentBlue)
-                    }
-                    Text("·")
+                    Text(isVI ? "Đã thi" : "Completed")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.primaryInk)
+                    Text("\(done.count)")
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(palette.tertiaryInk)
-                    Text(exam.examPeriodName)
-                        .vauTextStyle(.footnote)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.secondaryInk)
+                        .rotationEffect(.degrees(showsCompleted ? 180 : 0))
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showsCompleted {
+                VStack(spacing: 0) {
+                    ForEach(Array(done.enumerated()), id: \.element.id) { idx, exam in
+                        if idx > 0 { ObsidianDivider(inset: 62) }
+                        completedRow(exam)
+                    }
+                }
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func completedRow(_ exam: ExamRegistrationItem) -> some View {
+        let parts = ExamClock.dateParts(exam.examDate ?? "", language: language)
+        let detail = [
+            ExamPortalPresentation.sessionTypeLabel(exam.examSessionType, sitting: exam.sittingNumber, language: language),
+            exam.examStartTime.map { String($0.prefix(5)) },
+            RoomCodeNormalizer.displayCode(for: exam.roomName),
+        ]
+        .compactMap { $0 }
+        .filter { !$0.isEmpty }
+        .joined(separator: " · ")
+
+        return HStack(spacing: 12) {
+            VStack(spacing: 0) {
+                Text(parts.day)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.secondaryInk)
+                Text(language == .en ? parts.month : "Th\(parts.month)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(palette.tertiaryInk)
+            }
+            .frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(exam.courseSectionName)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(1)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption2)
                         .foregroundStyle(palette.secondaryInk)
                         .lineLimit(1)
                 }
-
-                if let date = exam.examDate, !date.isEmpty {
-                    let timeRange = ExamPortalPresentation.timeRange(start: exam.examStartTime, end: exam.examEndTime)
-                    let sessionPart = exam.examSessionName.map { " · \($0)" } ?? ""
-                    Label(
-                        "\(ExamPortalPresentation.formatDate(date))\(timeRange.isEmpty ? "" : " · \(timeRange)")\(sessionPart)",
-                        systemImage: "calendar.badge.clock"
-                    )
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.primaryInk)
-                }
-
-                if exam.roomName != nil || exam.computerName != nil || exam.examFormatTitle != nil {
-                    ObsidianDivider()
-                    HStack(spacing: VAUSpacing.sm) {
-                        if let room = RoomCodeNormalizer.displayCode(for: exam.roomName), !room.isEmpty {
-                            Button {
-                                hapticTick += 1
-                                onFocusRoom?(room)
-                            } label: {
-                                Label(room, systemImage: "mappin.and.ellipse")
-                                    .vauTextStyle(.footnoteMedium)
-                                    .foregroundStyle(palette.accentBlue)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if let pc = exam.computerName, !pc.isEmpty {
-                            Label(
-                                "\(language == .en ? "Seat" : "Máy") \(pc)",
-                                systemImage: "desktopcomputer"
-                            )
-                            .vauTextStyle(.code)
-                            .foregroundStyle(palette.accentCopper)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(palette.accentCopper.opacity(0.12), in: Capsule())
-                        }
-                        Spacer(minLength: 0)
-                        if let format = exam.examFormatTitle, !format.isEmpty {
-                            Text(format)
-                                .vauTextStyle(.timestamp)
-                                .foregroundStyle(palette.tertiaryInk)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-
-                if let note = exam.note ?? exam.documentNote, !note.isEmpty {
-                    Text(note)
-                        .vauTextStyle(.timestamp)
-                        .foregroundStyle(palette.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !exam.canExam, let reason = exam.canExamReason, !reason.isEmpty {
-                    Text(reason)
-                        .vauTextStyle(.timestamp)
-                        .foregroundStyle(palette.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
+            Spacer(minLength: 4)
+            Image(systemName: "checkmark")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(palette.tertiaryInk)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Tab 2: Exam Registration
@@ -886,71 +884,81 @@ public struct ExamPortalView: View {
                 systemImage: "list.bullet.clipboard",
                 title: language == .en ? "No exam periods available" : "Chưa có đợt đăng ký thi",
                 message: language == .en
-                    ? "Your enrolled courses eligible for exam slot booking will appear here."
-                    : "Các học phần thuộc học kỳ đã chọn có mở đăng ký ca thi sẽ xuất hiện tại đây."
+                    ? "Courses that open exam slot booking for the selected term appear here."
+                    : "Học phần có mở chọn ca thi trong học kỳ đã chọn sẽ hiện ở đây."
             )
         } else if !groups.isEmpty {
-            if !openPeriods.isEmpty {
-                SectionHeader(
-                    language == .en ? "Courses & Exam Periods" : "Theo lớp học phần",
-                    subtitle: "\(groups.count)"
-                )
-            }
-            LazyVStack(spacing: VAUSpacing.sm) {
+            SectionHeader(
+                language == .en ? "By Course" : "Theo học phần",
+                subtitle: "\(groups.count)"
+            )
+            VStack(spacing: 0) {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { idx, course in
-                    let coursePeriods = store.periods(for: course.courseSectionID)
-                    let bookedCount = coursePeriods.filter(\.isRegistered).count
-                    let openNow = course.hasOpenRegistration || coursePeriods.contains(where: \.canBookSlotNow)
-
-                    Button {
-                        hapticTick += 1
-                        selectedCourseGroup = course
-                    } label: {
-                        ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                            HStack(spacing: VAUSpacing.sm) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: VAUSpacing.xs) {
-                                        StatusPill(
-                                            openNow
-                                                ? (language == .en ? "Open" : "Đang mở ĐK")
-                                                : (bookedCount > 0
-                                                    ? (language == .en ? "Registered \(bookedCount)/\(max(course.periodCount, bookedCount))" : "Đã ĐK \(bookedCount)/\(max(course.periodCount, bookedCount))")
-                                                    : (language == .en ? "Closed" : "Đã đóng ĐK")),
-                                            tone: openNow ? .success : (bookedCount > 0 ? .blue : .neutral),
-                                            compact: true
-                                        )
-                                        if course.periodCount > 0 {
-                                            Text("\(course.periodCount) \(language == .en ? "periods" : "đợt thi")")
-                                                .vauTextStyle(.code)
-                                                .foregroundStyle(palette.tertiaryInk)
-                                        }
-                                    }
-
-                                    Text(course.courseSectionName)
-                                        .vauTextStyle(.bodyMedium)
-                                        .foregroundStyle(palette.primaryInk)
-                                        .multilineTextAlignment(.leading)
-
-                                    Text(
-                                        [course.courseSectionCode, course.semesterName, course.academicYearName]
-                                            .compactMap { $0 }
-                                            .filter { !$0.isEmpty }
-                                            .joined(separator: " · ")
-                                    )
-                                    .vauTextStyle(.timestamp)
-                                    .foregroundStyle(palette.secondaryInk)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                VAUIcon.disclosure
-                            }
-                        }
-                    }
-                    .buttonStyle(.obsidianPressable)
-                    .vauEntrance(visible: hasAppeared, index: min(idx, 6))
+                    if idx > 0 { ObsidianDivider(inset: 66) }
+                    courseGroupRow(course)
                 }
             }
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous))
         }
+    }
+
+    private func courseGroupRow(_ course: ExamCoursePeriodGroup) -> some View {
+        let isVI = language != .en
+        let periods = store.periods(for: course.courseSectionID)
+        let booked = periods.filter(\.isRegistered).count
+        let total = max(course.periodCount, periods.count, booked, 1)
+        let openNow = course.hasOpenRegistration || periods.contains(where: \.canBookSlotNow)
+        let tint: Color = openNow ? palette.success : (booked > 0 ? palette.accentBlue : palette.tertiaryInk)
+        let status = openNow
+            ? (isVI ? "Đang mở" : "Open")
+            : (booked > 0 ? (isVI ? "Đã đăng ký" : "Booked") : (isVI ? "Đã đóng" : "Closed"))
+
+        return Button {
+            hapticTick += 1
+            selectedCourseGroup = course
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(palette.elevatedSurface, lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(booked) / CGFloat(total))
+                        .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("\(booked)/\(total)")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.primaryInk)
+                }
+                .frame(width: 38, height: 38)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(course.courseSectionName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.primaryInk)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                    Text(
+                        [course.courseSectionCode, course.semesterName]
+                            .compactMap { $0 }
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " · ")
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Text(status)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(tint)
+                VAUIcon.disclosure
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.obsidianPressable(scale: 0.985))
+        .accessibilityLabel("\(course.courseSectionName), \(status), \(booked)/\(total)")
     }
 
     private func openPeriodRow(_ period: ExamAvailablePeriodItem) -> some View {
@@ -1041,180 +1049,305 @@ public struct ExamPortalView: View {
 
     @ViewBuilder
     private var resultsTabContent: some View {
+        let isVI = language != .en
+        let results = store.filteredResults
+        let scores = results.compactMap { $0.finalScore ?? $0.originalScore }
+
+        if !scores.isEmpty {
+            resultsSummary(results: results, scores: scores)
+        }
+
         if !store.overview.reviewRequests.isEmpty {
             SectionHeader(
-                language == .en ? "My Review Requests" : "Đơn phúc khảo đã gửi",
+                isVI ? "Đơn phúc khảo" : "Review Requests",
                 subtitle: "\(store.overview.reviewRequests.count)"
             )
-            LazyVStack(spacing: VAUSpacing.sm) {
-                ForEach(store.overview.reviewRequests) { req in
-                    ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                            HStack(alignment: .top) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(req.courseSectionName)
-                                        .vauTextStyle(.bodyMedium)
-                                        .foregroundStyle(palette.primaryInk)
-                                    Text(req.courseSectionCode)
-                                        .vauTextStyle(.code)
-                                        .foregroundStyle(palette.tertiaryInk)
-                                }
-                                Spacer()
-                                StatusPill(req.status, tone: .copper, compact: true)
-                            }
-                            if let reason = req.reason, !reason.isEmpty {
-                                Text(reason)
-                                    .vauTextStyle(.footnote)
-                                    .foregroundStyle(palette.secondaryInk)
-                            }
-                            if req.canCancel {
-                                Button(role: .destructive) {
-                                    pendingCancelReview = req
-                                } label: {
-                                    Label(language == .en ? "Cancel Request" : "Hủy đơn phúc khảo", systemImage: "xmark.circle")
-                                        .vauTextStyle(.footnoteMedium)
-                                        .foregroundStyle(palette.danger)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
+            VStack(spacing: 0) {
+                ForEach(Array(store.overview.reviewRequests.enumerated()), id: \.element.id) { idx, req in
+                    if idx > 0 { ObsidianDivider(inset: 14) }
+                    reviewRequestRow(req)
                 }
             }
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: VAURadius.card, style: .continuous))
         }
 
         SectionHeader(
-            language == .en ? "Published Exam Scores" : "Điểm thi đã công bố",
-            subtitle: "\(store.filteredResults.count)"
+            isVI ? "Điểm đã công bố" : "Published Scores",
+            subtitle: "\(results.count)"
         )
 
-        let results = store.filteredResults
         if results.isEmpty {
             VAUEmptyStateView(
                 systemImage: "doc.text.magnifyingglass",
-                title: language == .en ? "No published exam scores" : "Chưa có điểm thi được công bố"
+                title: isVI ? "Chưa có điểm thi được công bố" : "No published exam scores"
             )
         } else {
-            LazyVStack(spacing: VAUSpacing.sm) {
+            VStack(spacing: 10) {
                 ForEach(Array(results.enumerated()), id: \.element.id) { idx, item in
-                    ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                        HStack(alignment: .center, spacing: VAUSpacing.sm) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.courseSectionName)
-                                    .vauTextStyle(.bodyMedium)
-                                    .foregroundStyle(palette.primaryInk)
-                                    .lineLimit(2)
-
-                                Text(
-                                    [
-                                        ExamPortalPresentation.sessionTypeLabel(item.sessionType, sitting: nil, language: language),
-                                        item.semesterName,
-                                        item.examPeriodName,
-                                        item.examSessionName,
-                                    ]
-                                        .compactMap { $0 }
-                                        .filter { !$0.isEmpty }
-                                        .joined(separator: " · ")
-                                )
-                                .vauTextStyle(.timestamp)
-                                .foregroundStyle(palette.secondaryInk)
-
-                                HStack(spacing: VAUSpacing.xs) {
-                                    if let date = item.examDate {
-                                        Text(ExamPortalPresentation.formatDate(date))
-                                            .vauTextStyle(.timestamp)
-                                            .foregroundStyle(palette.tertiaryInk)
-                                    }
-                                    if let correct = item.correctAnswers, let total = item.totalQuestions, total > 0 {
-                                        Text("· \(correct)/\(total) \(language == .en ? "correct" : "câu đúng")")
-                                            .vauTextStyle(.code)
-                                            .foregroundStyle(palette.accentBlue)
-                                    }
-                                    if item.alreadyRequested {
-                                        StatusPill(language == .en ? "Review requested" : "Đã gửi phúc khảo", tone: .copper, compact: true)
-                                    } else if item.canSubmitReview {
-                                        Button {
-                                            hapticTick += 1
-                                            reviewTarget = item
-                                        } label: {
-                                            Text(language == .en ? "Request Review" : "Đăng ký phúc khảo")
-                                                .vauTextStyle(.footnoteMedium)
-                                                .foregroundStyle(palette.accentBlue)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            if let score = item.finalScore ?? item.originalScore {
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(String(format: "%.1f", score))
-                                        .vauTextStyle(.metric)
-                                        .foregroundStyle(score >= 5.0 ? palette.success : palette.danger)
-                                    if let letter = item.letterGrade, !letter.isEmpty {
-                                        Text(letter)
-                                            .vauTextStyle(.code)
-                                            .foregroundStyle(palette.secondaryInk)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .vauEntrance(visible: hasAppeared, index: min(idx, 6))
+                    resultRow(item)
+                        .vauEntrance(visible: hasAppeared, index: min(idx, 6))
                 }
             }
         }
     }
 
-    private var examGuideSheet: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                    ObsidianCard {
-                        VStack(alignment: .leading, spacing: VAUSpacing.sm) {
-                            Label(
-                                language == .en ? "Official Exam Environment" : "Quy định vào phòng thi trực tuyến",
-                                systemImage: "lock.shield"
-                            )
-                            .vauTextStyle(.headline)
-                            .foregroundStyle(palette.accentBlue)
+    private func resultsSummary(results: [ExamReviewableResultItem], scores: [Double]) -> some View {
+        let isVI = language != .en
+        let average = scores.reduce(0, +) / Double(scores.count)
+        let passed = scores.filter { $0 >= 5 }.count
+        let reviewable = results.filter { $0.canSubmitReview && !$0.alreadyRequested }.count
 
-                            Text(
-                                language == .en
-                                    ? "Online MCQ exams at VAU require Safe Exam Browser (SEB) on designated lab computers. Use this native portal to check your schedule, room, PC seat number, book slots, and review scores."
-                                    : "Kỳ thi trắc nghiệm trực tuyến tại Học viện Hàng không Việt Nam bắt buộc sử dụng Safe Exam Browser (SEB) trên máy tính tại phòng thi. Bạn dùng Cổng thi native này để xem lịch thi, phòng thi, số máy, đăng ký ca thi và tra cứu điểm/phúc khảo."
-                            )
-                            .vauTextStyle(.callout)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isVI ? "ĐIỂM THI TRUNG BÌNH" : "AVERAGE EXAM SCORE")
+                        .font(.caption2.weight(.bold))
+                        .tracking(1)
+                        .foregroundStyle(palette.tertiaryInk)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(String(format: "%.2f", average))
+                            .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(palette.primaryInk)
+                        Text("/10")
+                            .font(.footnote.monospacedDigit())
+                            .foregroundStyle(palette.tertiaryInk)
+                    }
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(isVI ? "\(passed)/\(scores.count) môn đạt" : "\(passed)/\(scores.count) passed")
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(passed == scores.count ? palette.success : palette.primaryInk)
+                    if reviewable > 0 {
+                        Text(isVI ? "\(reviewable) môn còn phúc khảo được" : "\(reviewable) open for review")
+                            .font(.caption)
+                            .foregroundStyle(palette.accentBlue)
+                    }
+                }
+            }
+            ExamScoreRail(scores: scores)
+        }
+        .padding(16)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func resultRow(_ item: ExamReviewableResultItem) -> some View {
+        let isVI = language != .en
+        let score = item.finalScore ?? item.originalScore
+        let meta = [
+            ExamPortalPresentation.sessionTypeLabel(item.sessionType, sitting: nil, language: language),
+            item.examPeriodName,
+            item.examDate.map { ExamPortalPresentation.formatDate($0) },
+        ]
+        .compactMap { $0 }
+        .filter { !$0.isEmpty }
+        .joined(separator: " · ")
+
+        return HStack(alignment: .top, spacing: 14) {
+            ExamScoreDial(score: score, letter: item.letterGrade)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.courseSectionName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(2)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(2)
+                }
+                if let original = item.originalScore, let final = item.finalScore, abs(original - final) > 0.001 {
+                    Text(
+                        isVI
+                            ? "Điểm gốc \(String(format: "%.1f", original)) → \(String(format: "%.1f", final))"
+                            : "Original \(String(format: "%.1f", original)) → \(String(format: "%.1f", final))"
+                    )
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(palette.tertiaryInk)
+                }
+                if let correct = item.correctAnswers, let total = item.totalQuestions, total > 0 {
+                    VStack(alignment: .leading, spacing: 3) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(palette.elevatedSurface)
+                                Capsule()
+                                    .fill(palette.accentBlue.opacity(0.8))
+                                    .frame(width: geo.size.width * min(1, CGFloat(correct) / CGFloat(total)))
+                            }
+                        }
+                        .frame(height: 4)
+                        Text(isVI ? "\(correct)/\(total) câu đúng" : "\(correct)/\(total) correct")
+                            .font(.caption2.monospacedDigit())
                             .foregroundStyle(palette.secondaryInk)
-                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                reviewAction(item)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func reviewAction(_ item: ExamReviewableResultItem) -> some View {
+        let isVI = language != .en
+        if item.alreadyRequested {
+            Label(isVI ? "Đã gửi phúc khảo" : "Review requested", systemImage: "clock.arrow.circlepath")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.accentCopper)
+        } else if item.canSubmitReview {
+            Button {
+                hapticTick += 1
+                reviewTarget = item
+            } label: {
+                HStack(spacing: 5) {
+                    Text(isVI ? "Phúc khảo" : "Request review")
+                    if let fee = item.fee, fee > 0 {
+                        Text("· \(ExamPortalPresentation.vnd(fee))")
+                            .foregroundStyle(palette.accentBlue.opacity(0.7))
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.accentBlue)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(palette.subtleBlueFill, in: Capsule())
+            }
+            .buttonStyle(.obsidianPressable)
+        }
+    }
+
+    private func reviewRequestRow(_ req: ExamReviewRequestItem) -> some View {
+        let isVI = language != .en
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(req.courseSectionName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primaryInk)
+                    .lineLimit(2)
+                Text(
+                    [req.courseSectionCode, req.examPeriodName]
+                        .compactMap { $0 }
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                if let original = req.originalScore {
+                    HStack(spacing: 6) {
+                        Text(String(format: "%.1f", original))
+                            .foregroundStyle(palette.secondaryInk)
+                        if let reviewed = req.reviewedScore {
+                            Image(systemName: "arrow.right")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(palette.tertiaryInk)
+                            Text(String(format: "%.1f", reviewed))
+                                .foregroundStyle(reviewed > original ? palette.success : palette.primaryInk)
                         }
                     }
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                }
+                if let reason = req.reason, !reason.isEmpty {
+                    Text("“\(reason)”")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(3)
+                }
+                if req.canCancel {
+                    Button(role: .destructive) {
+                        pendingCancelReview = req
+                    } label: {
+                        Text(isVI ? "Hủy đơn" : "Cancel request")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.danger)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 6)
+            Text(req.status)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(palette.accentCopper)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(palette.subtleCopperFill, in: Capsule())
+                .lineLimit(1)
+        }
+        .padding(14)
+    }
+
+    private var examGuideSheet: some View {
+        let isVI = language != .en
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Image(systemName: "lock.shield")
+                            .font(.system(size: 26, weight: .medium))
+                            .foregroundStyle(palette.accentBlue)
+                            .frame(width: 52, height: 52)
+                            .background(palette.subtleBlueFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        Text(isVI ? "Thi trắc nghiệm trên máy" : "Computer-based exams")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(palette.primaryInk)
+                        Text(
+                            isVI
+                                ? "Bài thi trắc nghiệm trực tuyến tại VAU bắt buộc làm trên Safe Exam Browser (SEB), trên máy tính tại phòng thi."
+                                : "Online MCQ exams at VAU run only inside Safe Exam Browser (SEB) on the exam room's computers."
+                        )
+                        .font(.callout)
+                        .foregroundStyle(palette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    VStack(spacing: 0) {
+                        guideRow(
+                            icon: "shield.lefthalf.filled",
+                            title: "Safe Exam Browser",
+                            detail: isVI ? "Đề thi chỉ mở được trong SEB, không dùng trình duyệt khác." : "The paper opens only inside SEB."
+                        )
+                        ObsidianDivider(inset: 52)
+                        guideRow(
+                            icon: "desktopcomputer",
+                            title: isVI ? "Ngồi đúng số máy" : "Use your assigned seat",
+                            detail: isVI ? "Số máy được xếp in trên thẻ ca thi ở tab Lịch thi." : "Your seat number is printed on the exam ticket."
+                        )
+                        ObsidianDivider(inset: 52)
+                        guideRow(
+                            icon: "map",
+                            title: isVI ? "Tìm phòng thi" : "Find the room",
+                            detail: isVI ? "Chạm mã phòng trên thẻ ca thi để mở bản đồ chỉ đường." : "Tap the room code to open campus directions."
+                        )
+                    }
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
                     Button {
                         let url = environment.examPortalBaseURL.appending(path: "user-guide")
                         Task { _ = await platformBridge.openExternalURL(url) }
                     } label: {
                         HStack {
-                            Label(
-                                language == .en ? "Open Official VAU Exam Guide" : "Mở tài liệu hướng dẫn thi chính thức",
-                                systemImage: "doc.richtext"
-                            )
-                            .vauTextStyle(.headline)
+                            Text(isVI ? "Tài liệu hướng dẫn chính thức" : "Official exam guide")
+                                .font(.body.weight(.semibold))
                             Spacer()
-                            VAUIcon("arrow.up.right.square")
+                            Image(systemName: "arrow.up.right")
+                                .font(.footnote.weight(.bold))
                         }
                         .foregroundStyle(palette.onAccent)
-                        .padding(.horizontal, VAUSpacing.md)
-                        .padding(.vertical, 13)
-                        .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
+                        .padding(.horizontal, 16)
+                        .frame(height: 50)
+                        .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.obsidianPressable)
                 }
-                .padding(VAUSpacing.md)
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.vertical, VAUSpacing.md)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(language == .en ? "Exam Guide" : "Hướng dẫn thi")
+            .navigationTitle(isVI ? "Hướng dẫn thi" : "Exam Guide")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -1226,8 +1359,29 @@ public struct ExamPortalView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func guideRow(icon: String, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.body)
+                .foregroundStyle(palette.accentBlue)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primaryInk)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func applyRequestedTab(_ tab: ExamPortalInitialTab) {
@@ -1238,49 +1392,6 @@ public struct ExamPortalView: View {
         }
     }
 
-    private func dropdownCard(
-        eyebrow: String,
-        value: String,
-        systemImage: String,
-        active: Bool
-    ) -> some View {
-        let accent = palette.accentBlue
-        let shape = RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous)
-        return HStack(spacing: VAUSpacing.xs) {
-            VAUIcon(systemImage)
-                .font(.body)
-                .foregroundStyle(active ? accent : palette.secondaryInk)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(eyebrow)
-                    .vauTextStyle(.timestamp)
-                    .foregroundStyle(active ? accent : palette.tertiaryInk)
-                    .lineLimit(1)
-                Text(value)
-                    .vauTextStyle(.footnoteMedium)
-                    .foregroundStyle(palette.primaryInk)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VAUIcon("chevron.up.chevron.down")
-                .font(.system(size: 10))
-                .foregroundStyle(active ? accent : palette.tertiaryInk)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .background(active ? accent.opacity(0.08) : palette.surface, in: shape)
-        .overlay {
-            shape.strokeBorder(
-                active ? accent.opacity(0.4) : palette.hairline,
-                lineWidth: active ? 1 : VAURadius.hairline
-            )
-        }
-    }
 }
 
 // MARK: - Course Exam Periods & Slot Booking Sheets
@@ -1302,7 +1413,22 @@ private struct ExamCoursePeriodsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: VAUSpacing.md) {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(course.courseSectionName)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(palette.primaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(
+                            [course.courseSectionCode, course.semesterName]
+                                .compactMap { $0 }
+                                .filter { !$0.isEmpty }
+                                .joined(separator: " · ")
+                        )
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(palette.secondaryInk)
+                    }
+                    .padding(.bottom, 4)
                     if isLoading {
                         HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, VAUSpacing.xl)
                     } else if let loadError {
@@ -1320,104 +1446,15 @@ private struct ExamCoursePeriodsSheet: View {
                         )
                     } else {
                         ForEach(periods) { period in
-                            ObsidianCard(padding: VAUSpacing.md, cornerRadius: VAURadius.card) {
-                                VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                                    HStack(spacing: VAUSpacing.xs) {
-                                        StatusPill(
-                                            period.isRegistered && !period.canBookSlotNow
-                                                ? (language == .en ? "Registered" : "Đã đăng ký")
-                                                : (period.canBookSlotNow ? (language == .en ? "Open" : "Mở đăng ký") : (language == .en ? "Closed" : "Đã đóng")),
-                                            tone: period.isRegistered && !period.canBookSlotNow ? .blue : (period.canBookSlotNow ? .success : .neutral),
-                                            compact: true
-                                        )
-                                        if let sessionLabel = ExamPortalPresentation.sessionTypeLabel(
-                                            period.sessionType,
-                                            sitting: period.sittingNumber,
-                                            language: language
-                                        ) {
-                                            StatusPill(sessionLabel, tone: .copper, compact: true)
-                                        }
-                                        StatusPill(
-                                            period.canExam
-                                                ? (language == .en ? "Eligible" : "Đủ ĐK thi")
-                                                : (language == .en ? "Ineligible" : "Chưa đủ ĐK"),
-                                            tone: period.canExam ? .success : .danger,
-                                            compact: true
-                                        )
-                                    }
-
-                                    Text(period.examPeriodName)
-                                        .vauTextStyle(.headline)
-                                        .foregroundStyle(palette.primaryInk)
-
-                                    if let regStart = period.registrationStartDate, let regEnd = period.registrationEndDate {
-                                        Text(
-                                            "\(language == .en ? "Registration" : "Cổng ĐK"): \(ExamPortalPresentation.formatShortDateTime(regStart)) – \(ExamPortalPresentation.formatShortDateTime(regEnd))"
-                                        )
-                                        .vauTextStyle(.timestamp)
-                                        .foregroundStyle(palette.secondaryInk)
-                                    }
-
-                                    if let s = period.startDate, let e = period.endDate {
-                                        Text(
-                                            "\(language == .en ? "Exam window" : "Lịch thi đợt"): \(ExamPortalPresentation.formatDate(s)) – \(ExamPortalPresentation.formatDate(e))"
-                                        )
-                                        .vauTextStyle(.timestamp)
-                                        .foregroundStyle(palette.tertiaryInk)
-                                    }
-
-                                    if period.isRegistered && !period.canBookSlotNow {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            if let d = period.bookedDate {
-                                                let tr = ExamPortalPresentation.timeRange(start: period.bookedStartTime, end: period.bookedEndTime)
-                                                Label("\(ExamPortalPresentation.formatDate(d)) \(tr)", systemImage: "calendar.badge.clock")
-                                                    .vauTextStyle(.footnoteMedium)
-                                                    .foregroundStyle(palette.primaryInk)
-                                            }
-                                            if let room = period.bookedRoomName, !room.isEmpty {
-                                                Label(
-                                                    [room, period.bookedComputerName.flatMap { $0.isEmpty ? nil : "Máy \($0)" }].compactMap { $0 }.joined(separator: " · "),
-                                                    systemImage: "desktopcomputer"
-                                                )
-                                                .vauTextStyle(.footnote)
-                                                .foregroundStyle(palette.accentBlue)
-                                            }
-                                            if let note = period.bookedNote ?? period.canRegisterReason, !note.isEmpty {
-                                                Text(note)
-                                                    .vauTextStyle(.timestamp)
-                                                    .foregroundStyle(palette.secondaryInk)
-                                            }
-                                        }
-                                    } else if period.canBookSlotNow {
-                                        Button {
-                                            bookingPeriod = period
-                                        } label: {
-                                            HStack {
-                                                VAUIcon("calendar.badge.plus")
-                                                Text(language == .en ? "Choose Exam Time Slot" : "Chọn ngày & khung giờ thi")
-                                                    .vauTextStyle(.footnoteMedium)
-                                            }
-                                            .foregroundStyle(palette.onAccent)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 10)
-                                            .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
-                                        }
-                                        .buttonStyle(.obsidianPressable)
-                                        .padding(.top, 4)
-                                    } else if let reason = period.canRegisterReason ?? period.canExamReason, !reason.isEmpty {
-                                        Text(reason)
-                                            .vauTextStyle(.footnote)
-                                            .foregroundStyle(palette.secondaryInk)
-                                    }
-                                }
-                            }
+                            periodCard(period)
                         }
                     }
                 }
-                .padding(VAUSpacing.md)
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.vertical, VAUSpacing.md)
             }
             .background(palette.canvas.ignoresSafeArea())
-            .navigationTitle(course.courseSectionName)
+            .navigationTitle(language == .en ? "Exam periods" : "Các đợt thi")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -1443,6 +1480,160 @@ private struct ExamCoursePeriodsSheet: View {
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func periodCard(_ period: ExamAvailablePeriodItem) -> some View {
+        let isVI = language != .en
+        let booked = period.isRegistered && !period.canBookSlotNow
+        let stateText = booked
+            ? (isVI ? "Đã đăng ký" : "Booked")
+            : (period.canBookSlotNow ? (isVI ? "Đang mở" : "Open") : (isVI ? "Đã đóng" : "Closed"))
+        let stateTint: Color = booked ? palette.accentBlue : (period.canBookSlotNow ? palette.success : palette.tertiaryInk)
+        let session = ExamPortalPresentation.sessionTypeLabel(period.sessionType, sitting: period.sittingNumber, language: language)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle().fill(stateTint).frame(width: 7, height: 7)
+                Text(stateText)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(stateTint)
+                if let session {
+                    Text("· \(session)")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryInk)
+                }
+                Spacer(minLength: 4)
+                if !period.canExam {
+                    Text(isVI ? "Chưa đủ ĐK thi" : "Not eligible")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(palette.danger)
+                }
+            }
+
+            Text(period.examPeriodName)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(palette.primaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                if let regStart = period.registrationStartDate, let regEnd = period.registrationEndDate {
+                    infoLine(
+                        icon: "door.left.hand.open",
+                        label: isVI ? "Mở đăng ký" : "Registration",
+                        value: "\(ExamPortalPresentation.formatShortDateTime(regStart)) – \(ExamPortalPresentation.formatShortDateTime(regEnd))"
+                    )
+                }
+                if let s = period.startDate, let e = period.endDate {
+                    infoLine(
+                        icon: "calendar",
+                        label: isVI ? "Thời gian thi" : "Exam window",
+                        value: "\(ExamPortalPresentation.formatDate(s).prefix(5)) – \(ExamPortalPresentation.formatDate(e))"
+                    )
+                }
+            }
+
+            if booked {
+                bookedStub(period)
+            } else if period.canBookSlotNow {
+                Button {
+                    bookingPeriod = period
+                } label: {
+                    HStack {
+                        Text(isVI ? "Chọn ngày & ca thi" : "Pick a date & slot")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        if let end = period.registrationEndDate {
+                            Text(ExamPortalPresentation.deadlineText(end, language: language))
+                                .font(.caption.weight(.medium).monospacedDigit())
+                                .opacity(0.8)
+                        }
+                        Image(systemName: "arrow.right")
+                            .font(.footnote.weight(.bold))
+                    }
+                    .foregroundStyle(palette.onAccent)
+                    .padding(.horizontal, 16)
+                    .frame(height: 46)
+                    .background(palette.accentBlue, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.obsidianPressable)
+                .padding(.top, 2)
+            } else if let reason = period.canRegisterReason ?? period.canExamReason, !reason.isEmpty {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func infoLine(icon: String, label: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.caption)
+                .foregroundStyle(palette.tertiaryInk)
+                .frame(width: 16)
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(palette.secondaryInk)
+            Spacer(minLength: 6)
+            Text(value)
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(palette.primaryInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+        }
+    }
+
+    private func bookedStub(_ period: ExamAvailablePeriodItem) -> some View {
+        let isVI = language != .en
+        let room = RoomCodeNormalizer.displayCode(for: period.bookedRoomName) ?? period.bookedRoomName
+        let seat = period.bookedComputerName.flatMap { $0.isEmpty ? nil : $0 }
+
+        return HStack(alignment: .center, spacing: 14) {
+            if let date = period.bookedDate {
+                let parts = ExamClock.dateParts(date, language: language)
+                VStack(spacing: 0) {
+                    Text(parts.weekday)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(palette.secondaryInk)
+                    Text(parts.day)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.primaryInk)
+                    Text(isVI ? "Th\(parts.month)" : parts.month)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(palette.tertiaryInk)
+                }
+                .frame(width: 44)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(ExamPortalPresentation.timeRange(start: period.bookedStartTime, end: period.bookedEndTime))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(palette.primaryInk)
+                HStack(spacing: 6) {
+                    if let room, !room.isEmpty {
+                        Label(room, systemImage: "mappin.and.ellipse")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.accentBlue)
+                    }
+                    if let seat {
+                        Label(isVI ? "Máy \(seat)" : "Seat \(seat)", systemImage: "desktopcomputer")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(palette.accentCopper)
+                    }
+                }
+                if let note = period.bookedNote, !note.isEmpty {
+                    Text(note)
+                        .font(.caption2)
+                        .foregroundStyle(palette.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func reload() async {
@@ -2342,34 +2533,58 @@ private struct ExamReviewComposerSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: VAUSpacing.md) {
-                    ObsidianCard {
-                        VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .center, spacing: 14) {
+                        ExamScoreDial(score: result.finalScore ?? result.originalScore, letter: result.letterGrade, size: 60)
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(result.courseSectionName)
-                                .vauTextStyle(.headline)
+                                .font(.headline)
                                 .foregroundStyle(palette.primaryInk)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text("\(result.courseSectionCode) · \(result.examPeriodName)")
-                                .vauTextStyle(.timestamp)
+                                .font(.caption.monospacedDigit())
                                 .foregroundStyle(palette.secondaryInk)
-                            if let score = result.finalScore ?? result.originalScore {
-                                Text("\(language == .en ? "Score" : "Điểm hiện tại"): \(String(format: "%.1f", score))")
-                                    .vauTextStyle(.footnoteMedium)
-                                    .foregroundStyle(palette.accentBlue)
+                                .lineLimit(2)
+                            if let fee = result.fee, fee > 0 {
+                                Text(language == .en ? "Fee \(ExamPortalPresentation.vnd(fee))" : "Lệ phí \(ExamPortalPresentation.vnd(fee))")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(palette.accentCopper)
                             }
                         }
+                        Spacer(minLength: 0)
                     }
 
-                    ObsidianCard {
-                        VStack(alignment: .leading, spacing: VAUSpacing.xs) {
-                            Text(language == .en ? "Reason for Review" : "Lý do xin phúc khảo")
-                                .vauTextStyle(.headline)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(language == .en ? "Reason" : "Lý do phúc khảo")
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(palette.primaryInk)
-                            TextEditor(text: $reason)
-                                .frame(minHeight: 110)
-                                .scrollContentBackground(.hidden)
-                                .padding(VAUSpacing.xs)
-                                .background(palette.elevatedSurface, in: RoundedRectangle(cornerRadius: VAURadius.control, style: .continuous))
-                                .foregroundStyle(palette.primaryInk)
+                            Spacer()
+                            Text("\(reason.count)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(palette.tertiaryInk)
+                        }
+                        TextEditor(text: $reason)
+                            .frame(minHeight: 120)
+                            .scrollContentBackground(.hidden)
+                            .padding(10)
+                            .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .foregroundStyle(palette.primaryInk)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(quickReasons, id: \.self) { option in
+                                Button {
+                                    reason = reason.isEmpty ? option : reason + " " + option
+                                } label: {
+                                    Text(option)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(palette.secondaryInk)
+                                        .multilineTextAlignment(.leading)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(palette.surface, in: Capsule())
+                                }
+                                .buttonStyle(.obsidianPressable)
+                            }
                         }
                     }
 
@@ -2395,7 +2610,8 @@ private struct ExamReviewComposerSheet: View {
                     .buttonStyle(.obsidianPressable)
                     .disabled(isSubmitting)
                 }
-                .padding(VAUSpacing.md)
+                .padding(.horizontal, VAUSpacing.screenHorizontal)
+                .padding(.vertical, VAUSpacing.md)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(palette.canvas.ignoresSafeArea())
@@ -2413,6 +2629,12 @@ private struct ExamReviewComposerSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var quickReasons: [String] {
+        language == .en
+            ? ["The score doesn't reflect my answers.", "I suspect a grading or entry error.", "My correct-answer count looks wrong."]
+            : ["Điểm chưa phản ánh đúng bài làm của em.", "Em nghi có nhầm lẫn khi chấm hoặc nhập điểm.", "Số câu đúng chưa khớp với bài làm."]
     }
 
     private func submit() async {
@@ -2435,7 +2657,7 @@ private struct ExamReviewComposerSheet: View {
     }
 }
 
-private enum ExamPortalPresentation {
+enum ExamPortalPresentation {
     static func formatDate(_ raw: String) -> String {
         let prefix = String(raw.prefix(10))
         let parts = prefix.split(separator: "-")
@@ -2477,6 +2699,14 @@ private enum ExamPortalPresentation {
         }
         if hours < 48 { return isVI ? "Đóng sau \(hours) giờ" : "Closes in \(hours)h" }
         return isVI ? "Đóng sau \(hours / 24) ngày" : "Closes in \(hours / 24)d"
+    }
+
+    static func vnd(_ amount: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = "."
+        let value = formatter.string(from: NSNumber(value: Int(amount.rounded()))) ?? "\(Int(amount.rounded()))"
+        return "\(value) đ"
     }
 
     static func timeRange(start: String?, end: String?) -> String {
